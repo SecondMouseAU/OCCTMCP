@@ -23,3 +23,8 @@ let C = ScriptContext.Colors.self
 try ctx.add(shape, id: "part", color: C.steel, name: "My Part")
 try ctx.emit(description: "Description of the model")
 ```
+
+The full ScriptHarness API an author writes against (every `ScriptContext` call with its signature,
+`Colors`, `ScriptError`, what a run does to the scene) is served by `get_api_reference` with
+`category: "script"` (SecondMouseAU/OCCTMCP#299), from `Sources/OCCTMCPCore/Tools/ScriptReference.swift`.
+A test holds it to the pinned OCCTSwiftScripts release and to the real `ScriptContext`.

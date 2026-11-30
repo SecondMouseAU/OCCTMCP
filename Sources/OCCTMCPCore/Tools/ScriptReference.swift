@@ -75,10 +75,11 @@ enum ScriptReference {
         edge) and addCompound throw ScriptError.conversionFailed(String) when the conversion fails.
 
         WHAT THE SERVER DOES WITH A RUN
-        A clean run replaces the scene with the bodies the script added: earlier bodies are \
-        removed. A script that fails to compile, exits non-zero or calls ctx.fail(_:) leaves the \
-        scene as it was. The first call builds the workspace and takes 60 seconds or more; later \
-        calls take a second or two. get_script returns the last source.
+        By default a clean run replaces the scene with the bodies the script added: earlier \
+        bodies are removed (a host that embeds this server can promote the output its own way). \
+        A script that fails to compile, exits non-zero or calls ctx.fail(_:) leaves the scene as \
+        it was. The first call builds the workspace and takes 60 seconds or more; later calls \
+        take a second or two. get_script returns the last source.
 
         OCCTSwift NOTES
         Fallible factories return optionals: unwrap with guard let, never force-unwrap.

@@ -56,17 +56,17 @@ struct GetSceneListingTests {
 
         let text = await CoreTools.getScene(store: store).text
         #expect(!text.contains("Output files:"), "the unlabelled list is back")
-        let listing = try #require(line(starting: "Output directory contents", in: text), text)
+        let listing = try #require(line(starting: "Output directory contents", in: text), "\(text)")
         #expect(listing.contains("not the scene"))
         #expect(listing.contains("only the manifest above is the scene"))
         #expect(listing.contains("manifest.json.prev"), "the label names the usual leftover")
         // The list itself is still the whole directory, sorted, with the manifest in it.
         #expect(
             listing.hasSuffix(
-                ": current.brep, earlier.brep, manifest.json, manifest.json.prev"), listing)
+                ": current.brep, earlier.brep, manifest.json, manifest.json.prev"), "\(listing)")
         // The manifest comes first, above the list, and the scene's body is in it.
-        let manifestAt = try #require(text.range(of: "\"current\""), text)
-        let listingAt = try #require(text.range(of: "Output directory contents"), text)
+        let manifestAt = try #require(text.range(of: "\"current\""), "\(text)")
+        let listingAt = try #require(text.range(of: "Output directory contents"), "\(text)")
         #expect(manifestAt.lowerBound < listingAt.lowerBound)
     }
 
@@ -82,12 +82,12 @@ struct GetSceneListingTests {
         defer { try? FileManager.default.removeItem(atPath: (store.path as NSString).deletingLastPathComponent) }
 
         let text = await CoreTools.getScene(store: store).text
-        let unnamed = try #require(line(starting: "Not named by the manifest", in: text), text)
+        let unnamed = try #require(line(starting: "Not named by the manifest", in: text), "\(text)")
         #expect(
-            unnamed.hasSuffix(": annotations.json, earlier.brep, manifest.json.prev"), unnamed)
+            unnamed.hasSuffix(": annotations.json, earlier.brep, manifest.json.prev"), "\(unnamed)")
         // The positive control for the negatives: the named files and the manifest are in the
         // full list, and not in this one.
-        let listing = try #require(line(starting: "Output directory contents", in: text), text)
+        let listing = try #require(line(starting: "Output directory contents", in: text), "\(text)")
         let listed = items(of: listing)
         let apart = items(of: unnamed)
         for named in ["current.brep", "graph-0.json", "manifest.json"] {
@@ -103,8 +103,8 @@ struct GetSceneListingTests {
         defer { try? FileManager.default.removeItem(atPath: (store.path as NSString).deletingLastPathComponent) }
 
         let text = await CoreTools.getScene(store: store).text
-        #expect(line(starting: "Output directory contents", in: text) != nil, text)
-        #expect(!text.contains("Not named by the manifest"), text)
+        #expect(line(starting: "Output directory contents", in: text) != nil, "\(text)")
+        #expect(!text.contains("Not named by the manifest"), "\(text)")
     }
 
     @Test("the get_scene description says what the list is and that the scene has no unit")

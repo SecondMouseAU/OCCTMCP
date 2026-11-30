@@ -21,9 +21,16 @@ struct AssemblyInspectBodyTests {
         let first = try #require(Shape.box(width: 10, height: 10, depth: 10))
         let second = try #require(Shape.box(width: 20, height: 5, depth: 5))
         try Exporter.writeBREP(shape: first, to: URL(fileURLWithPath: "\(dir)/plain.brep"))
+        // A real assembly: two parts, placed as the components of one assembly label, so the
+        // tree is deeper than one level and `depth` has something to cut.
         let doc = try #require(Document.create())
-        _ = doc.addShape(first)
-        _ = doc.addShape(second)
+        let partA = doc.addShape(first, makeAssembly: false)
+        let partB = doc.addShape(second, makeAssembly: false)
+        let assembly = doc.newShapeLabel()
+        try #require(partA >= 0 && partB >= 0 && assembly >= 0, "the fixture assembly was not built")
+        doc.addComponent(assemblyLabelId: assembly, shapeLabelId: partA)
+        doc.addComponent(assemblyLabelId: assembly, shapeLabelId: partB, translation: (20, 0, 0))
+        doc.updateAssemblies()
         try doc.writeSTEP(to: URL(fileURLWithPath: "\(dir)/assy.step"), progress: nil)
         try Data("not read".utf8).write(to: URL(fileURLWithPath: "\(dir)/old.igs"))
         let store = ManifestStore(path: "\(dir)/manifest.json")
@@ -59,7 +66,7 @@ struct AssemblyInspectBodyTests {
         #expect(components > 1, "a STEP assembly body is not a single-node answer: \(components)")
         let root = try #require(step["root"] as? [String: Any])
         let children = try #require(root["children"] as? [Any])
-        #expect(children.count == 2, "the two parts of the assembly are its children")
+        #expect(children.count >= 2, "the two parts of the assembly are in its tree")
 
         // The same file by inputPath gives the same tree: the extension decides, not the way in.
         let byPath = try report(
@@ -88,12 +95,12 @@ struct AssemblyInspectBodyTests {
 
         let body = await AssemblyTools.inspectAssembly(bodyId: "old", store: store)
         #expect(body.isError)
-        #expect(body.text.contains("Unsupported extension 'igs'"), body.text)
+        #expect(body.text.contains("Unsupported extension 'igs'"), "\(body.text)")
 
         let path = "\((store.path as NSString).deletingLastPathComponent)/old.igs"
         let byPath = await AssemblyTools.inspectAssembly(inputPath: path)
         #expect(byPath.isError)
-        #expect(byPath.text.contains("Unsupported extension 'igs'"), byPath.text)
+        #expect(byPath.text.contains("Unsupported extension 'igs'"), "\(byPath.text)")
     }
 
     @Test("the description says what a body id does, and no longer says IGES or that a body id is single-node")

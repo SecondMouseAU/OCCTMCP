@@ -95,12 +95,14 @@ struct ToolDescriptionUnitsTests {
             return bounds.max.x - bounds.min.x
         }
         // Control: the millimetre file reads as 10 mm.
-        #expect(abs(try extent(mm) - 10) < 1e-6)
+        let millimetreExtent = try extent(mm)
+        #expect(abs(millimetreExtent - 10) < 1e-6, "\(millimetreExtent)")
 
         let metres = "\(dir)/metres.step"
         try original.replacingOccurrences(of: milli, with: "$,.METRE.")
             .write(toFile: metres, atomically: true, encoding: .utf8)
         // 10 m is 10_000 mm: the reader scales the declared unit into the 1 mm target.
-        #expect(abs(try extent(metres) - 10_000) < 1e-3)
+        let metreExtent = try extent(metres)
+        #expect(abs(metreExtent - 10_000) < 1e-3, "\(metreExtent)")
     }
 }
