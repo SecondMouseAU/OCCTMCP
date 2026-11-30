@@ -167,10 +167,10 @@ struct MeasureDistanceParallelTests {
         return answer.value
     }
 
-    @Test("the tolerance is 1e-4 radians, OCCTSwift's own default")
-    func toleranceValue() {
-        #expect(IntrospectionTools.parallelToleranceRadians == 1e-4)
-    }
+    /// The tolerance the tool description and the reference state. It is written out here, not
+    /// read from `IntrospectionTools`, so a change to the code's constant moves the verdicts
+    /// below and fails them.
+    static let documentedTolerance = 1e-4
 
     /// A tilt a hair inside or outside the tolerance, off parallel or off antiparallel.
     struct Boundary: Sendable, CustomTestStringConvertible {
@@ -192,7 +192,7 @@ struct MeasureDistanceParallelTests {
 
     @Test("just inside the tolerance is parallel, just outside is not", arguments: Boundary.all, [false, true])
     func boundary(_ edge: Boundary, computeContacts: Bool) async throws {
-        let radians = IntrospectionTools.parallelToleranceRadians * edge.scale
+        let radians = Self.documentedTolerance * edge.scale
         let answer = try await nearParallel(
             radians: radians, flipped: edge.flipped, computeContacts: computeContacts)
         #expect(answer == edge.expected, "\(radians) rad off: expected \(edge.expected)")
@@ -200,7 +200,7 @@ struct MeasureDistanceParallelTests {
 
     @Test("a tilt to either side of parallel is judged by its size, not its sign")
     func boundaryNegativeTilt() async throws {
-        let tol = IntrospectionTools.parallelToleranceRadians
+        let tol = Self.documentedTolerance
         for (scale, expected) in [(0.999, true), (1.001, false)] {
             let flat = try #require(Shape.box(width: 40, height: 30, depth: 10))
             let tilted = try #require(
