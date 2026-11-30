@@ -162,6 +162,27 @@ struct NumericArgumentTests {
         #expect(reply.text.hasPrefix("query_topology: "), "\(reply.text)")
     }
 
+    @Test("a bound that is NaN or infinite is an error, never a bound that matches everything", arguments: ["query_topology", "select_topology"], [Double.nan, .infinity, -.infinity])
+    func nonFiniteBoundIsAnError(_ tool: String, _ bound: Double) async throws {
+        // JSON text cannot carry one (a decoder refuses NaN and 1e999), but a host that calls
+        // dispatch in process can. `a < NaN` is false for every face, so a NaN bound that got
+        // through would be a bound that drops nothing: the defect this suite exists for.
+        let id = freshId("nf")
+        let dir = try makeBoxScene(id: id)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let args: [String: Value] = [
+            "bodyId": .string(id), "entity": .string("face"), "kind": .string("face"),
+            "filter": .object(["minArea": .double(bound)]),
+        ]
+        let result = await OCCTMCPPaths.withOutputDirectory(dir) {
+            await dispatch(callName: tool, arguments: args)
+        }
+        var text = ""
+        if case .text(let t, _, _) = result.content.first { text = t }
+        #expect(result.isError == true, "accepted \(bound): \(text)")
+        #expect(text.contains("`filter.minArea` must be a number"), "\(text)")
+    }
+
     @Test("query_topology: total counts the entities scanned, results the ones that matched")
     func queryTotalIsTheScannedCount() async throws {
         let id = freshId("qt")
