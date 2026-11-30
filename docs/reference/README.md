@@ -15,6 +15,17 @@ single JSON-object argument, and get JSON text back. The **Swift** server (`occt
 canonical 83-tool surface documented here; the **Node** server exposes a 37-tool subset, and each tool
 notes its Node availability.
 
+**Numbers.** Wherever a tool takes a number, a whole number (`50000`) and a decimal (`50000.5`) read
+the same way: a JSON integer is not a different type to the server (SecondMouseAU/OCCTMCP#296). On
+the Swift server, a value of another type (a string, a boolean, an array, an object) is an error that
+names the field, never an ignored argument, for these: `select_topology`'s and `query_topology`'s
+`filter` bounds, `check_thickness`'s `minAcceptable`, `set_appearance`'s `opacity`, `roughness` and
+`metallic`, `transform_body`'s `scale`, `mirror_or_pattern`'s `params.totalAngle`,
+`generate_mesh`'s and `simplify_mesh`'s `linearDeflection` and `angularDeflection`,
+`simplify_mesh`'s `targetReduction` and `maxHausdorffDistance`, `set_assembly_metadata`'s
+`metadata.weight`, and the drawing tools' numeric arguments. A number inside an array (`color`,
+`translate`, `rotateAxisAngle`) is read the same way.
+
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.
 - [README tool table](https://github.com/SecondMouseAU/OCCTMCP#mcp-tools): the one-line catalog.
