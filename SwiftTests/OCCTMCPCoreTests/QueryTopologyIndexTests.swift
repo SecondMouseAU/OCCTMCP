@@ -261,6 +261,9 @@ struct QueryTopologyIndexTests {
             // builds is empty; the conflict is still seen in the arguments as sent.
             ("index and integer filter", ["index": 3, "filter": ["minArea": 10]]),
             ("index and limit", ["index": 0, "limit": 1]),
+            // `limit` is read with `intValue`, so a limit that is not an integer is dropped by
+            // the parser; the conflict is still seen in the arguments as sent.
+            ("index and non-integer limit", ["index": 0, "limit": "5"]),
             ("indices and limit", ["indices": [0, 1], "limit": 5]),
             ("empty indices and limit", ["indices": [], "limit": 1]),
             ("empty indices and filter", ["indices": [], "filter": ["surfaceType": "plane"]]),
