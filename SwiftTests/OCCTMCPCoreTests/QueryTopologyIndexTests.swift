@@ -252,7 +252,7 @@ struct QueryTopologyIndexTests {
 
         let conflicts: [(label: String, extra: [String: Value])] = [
             ("index and filter", ["index": 0, "filter": ["surfaceType": "plane"]]),
-            ("indices and filter", ["indices": [0, 1], "filter": ["minArea": 1]]),
+            ("indices and filter", ["indices": [0, 1], "filter": ["minArea": 1.5]]),
             ("index and limit", ["index": 0, "limit": 1]),
             ("indices and limit", ["indices": [0, 1], "limit": 5]),
             ("empty indices and limit", ["indices": [], "limit": 1]),
