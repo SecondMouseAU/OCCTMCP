@@ -295,7 +295,7 @@ struct QueryTopologyIndexTests {
         #expect(refused.isError && refused.text.contains("needs a `limit` or a `filter`"), "\(refused.text)")
         let one = try await query(
             client, "box", "face", guarded.merging(["index": 1]) { _, new in new })
-        #expect(!one.isError && one.rows.count == 1, "\(one.text)")
+        try #require(!one.isError && one.rows.count == 1, "\(one.text)")
         #expect(same(one.rows[0], full.rows[1]))
 
         // The relation options still need the entity to be a face.
