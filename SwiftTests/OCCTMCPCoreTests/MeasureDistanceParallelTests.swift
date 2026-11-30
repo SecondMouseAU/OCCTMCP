@@ -172,22 +172,30 @@ struct MeasureDistanceParallelTests {
         #expect(IntrospectionTools.parallelToleranceRadians == 1e-4)
     }
 
-    @Test(
-        "just inside the tolerance is parallel, just outside is not",
-        arguments: [
-            (scale: 0.999, expected: true), (scale: 1.001, expected: false),
-        ],
-        [false, true], [false, true])
-    func boundary(
-        _ edge: (scale: Double, expected: Bool), flipped: Bool, computeContacts: Bool
-    ) async throws {
+    /// A tilt a hair inside or outside the tolerance, off parallel or off antiparallel.
+    struct Boundary: Sendable, CustomTestStringConvertible {
+        let scale: Double
+        let expected: Bool
+        let flipped: Bool
+
+        var testDescription: String {
+            "\(scale) x tolerance off \(flipped ? "antiparallel" : "parallel")"
+        }
+
+        static let all = [
+            Boundary(scale: 0.999, expected: true, flipped: false),
+            Boundary(scale: 1.001, expected: false, flipped: false),
+            Boundary(scale: 0.999, expected: true, flipped: true),
+            Boundary(scale: 1.001, expected: false, flipped: true),
+        ]
+    }
+
+    @Test("just inside the tolerance is parallel, just outside is not", arguments: Boundary.all, [false, true])
+    func boundary(_ edge: Boundary, computeContacts: Bool) async throws {
         let radians = IntrospectionTools.parallelToleranceRadians * edge.scale
         let answer = try await nearParallel(
-            radians: radians, flipped: flipped, computeContacts: computeContacts)
-        #expect(
-            answer == edge.expected,
-            "\(radians) rad off \(flipped ? "antiparallel" : "parallel"): expected \(edge.expected)"
-        )
+            radians: radians, flipped: edge.flipped, computeContacts: computeContacts)
+        #expect(answer == edge.expected, "\(radians) rad off: expected \(edge.expected)")
     }
 
     @Test("a tilt to either side of parallel is judged by its size, not its sign")
