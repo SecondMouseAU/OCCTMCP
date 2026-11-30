@@ -127,7 +127,16 @@ Read the current scene manifest (bodies, colors, materials).
 No parameters.
 
 **Returns**: The contents of `manifest.json`: the list of bodies currently in the scene, each
-with its `id`, `name`, `color`, material, and BREP file reference.
+with its `id`, `name`, `color`, material, and BREP file reference. The text then lists the output
+directory's contents, labelled as such, and a second line, `Not named by the manifest`, names the
+listed files that no body or graph in the manifest refers to (it is left out when there are none).
+The manifest is the scene and the directory listing is not: a replace removes the files the
+previous manifest listed, but a file the scene never listed, a `manifest.json.prev`, or a sidecar
+such as `annotations.json` stays in the directory, and a body file an earlier scene left behind
+there is not a body of this one. The second line is by name only: it cannot tell a leftover from a
+sidecar, so read it as "not part of the scene", not as "safe to delete".
+
+**Units**: the scene has no unit of its own. See [Units](#units).
 
 **Example**
 
@@ -182,19 +191,27 @@ files.
 
 ## `get_api_reference`
 
-Returns a catalog of every MCP tool this server exposes (`category=mcp_tools`), or a pointer to
+Returns a catalog of every MCP tool this server exposes (`category=mcp_tools`), or the script API
+an `execute_script` author writes against (`category=script`, Swift server), or a pointer to
 OCCTSwift docs for the OCCT API categories.
 
-**Server:** Swift + Node
+**Server:** Swift + Node (the Node server's categories are the generated OCCTSwift signature lists
+and `mcp_tools`; `script` is Swift only)
 
 **Parameters**
 
 | name | type | required | description |
 |------|------|:--------:|-------------|
-| `category` | string | no | `'mcp_tools'` for the live tool catalog; any other value returns a pointer to the OCCTSwift sources / docs. |
+| `category` | string | no | `'mcp_tools'` for the live tool catalog (the default); `'script'` for the `execute_script` script API (`ScriptContext` and what the harness provides); any other value returns a pointer to the OCCTSwift sources / docs. |
 
 **Returns**: When `category` is `"mcp_tools"`: the full JSON Schema of every registered tool,
-suitable for LLM auto-discovery. Otherwise: a pointer to OCCTSwift source documentation.
+suitable for LLM auto-discovery. When it is `"script"`: plain text, a few KB, naming the template,
+every `ScriptContext` call with its signature, `ScriptContext.Colors`, `ScriptError`, what the
+server does with a run (a clean run replaces the scene; a failing, non-zero or `ctx.fail` run leaves
+it as it was) and the OCCTSwift habits a script needs (optionals unwrapped with `guard let`, the
+`-`, `+` and `&` boolean operators). It lists ScriptHarness only and does not copy OCCTSwift's own
+API, which moves with every kernel release; look that up in the OCCTSwift repository. Otherwise: a
+pointer to OCCTSwift source documentation.
 
 **Example**
 
@@ -217,7 +234,12 @@ suitable for LLM auto-discovery. Otherwise: a pointer to OCCTSwift source docume
 ```
 
 **Notes**: Call this at session start with `category: "mcp_tools"` to let the LLM discover the
-full tool surface without relying on static documentation.
+full tool surface without relying on static documentation. The `mcp_tools` answer is large (it is
+every tool's description and JSON Schema in one text, well over 100 KB), which some clients refuse
+to show inline: read the tool descriptions from the client's own tool list when it has one, and
+call `get_api_reference` with `category: "script"` before writing `execute_script` code. The
+`script` text is written from the pinned OCCTSwiftScripts `ScriptContext`
+(`ScriptReference.checkedAgainst`), and a test fails when the pin moves until it is re-read.
 
 ---
 
@@ -421,6 +443,31 @@ let server = await makeOCCTMCPServer(
 - `toolCallObserver` receives events one at a time, in order, on its own task: a slow observer never
   delays a tool result. Events carry a `callID` that ties a start to its finish.
 - With neither set (the default) behaviour is unchanged.
+
+## Units
+
+The scene has no unit of its own, and no tool converts or labels one. A scene body is a BREP or a
+mesh, and neither stores a unit, so every length a tool reports (a distance, a radius, a bounding
+box, a coordinate), every area and every volume is in the unit the body was authored in: its model
+units. An area is in the square of the length unit and a volume in its cube.
+
+- **STEP is millimetres.** It is the one place this server sets a unit: `import_file` and a body
+  whose format is `step` read the file with a 1 mm target unit, so OCCT scales whatever unit the
+  file declares into millimetres (`IOTools.loadShape`; the `unitInMeters: 0.001` argument).
+- **A script body is in whatever its script drew in.** `ScriptContext` has no unit either. The
+  examples in these docs draw in millimetres.
+- **IGES, STL, OBJ and BREP are taken as the reader returns them.** This server applies no
+  conversion to them.
+- **Tools that name a unit state it.** The mesh tools put `mm` in field and parameter names
+  (`lengthMm`, `areaMm2`, `toleranceMm`); those are the mesh's own coordinate units too, with no
+  conversion (see [Mesh analysis](mesh-analysis.md)). The drawing read tools read the drawing's
+  declared units and report millimetres per unit ([Drawing read](drawing-read.md)).
+
+The descriptions of `get_scene`, `compute_metrics`, `measure_distance`, `measure_deviation`,
+`deviation_histogram`, `signed_deviation_heatmap`, `measure_vertex_fit`,
+`symmetric_difference_volume`, `show_bounding_box`, `check_thickness` and `analyze_clearance` carry
+one shared sentence saying this (`ModelUnits` in the Swift server; the Node server carries it on the
+tools it has), and `import_file`'s description says what a STEP read does.
 
 ## Body formats, and supplying a body's shape
 

@@ -68,3 +68,65 @@ describe("mcp_tools catalog", () => {
     assert.deepEqual(names, sorted);
   });
 });
+
+// SecondMouseAU/OCCTMCP#299: the descriptions say what unit the numbers are in, what the
+// get_scene directory listing is, and what inspect_assembly does for a body id.
+describe("tool descriptions (SecondMouseAU/OCCTMCP#299)", () => {
+  const description = (name) => {
+    const tool = catalog.tools.find((t) => t.name === name);
+    assert.ok(tool, `missing tool: ${name}`);
+    return tool.description;
+  };
+
+  const LENGTHS =
+    "Lengths are in model units (millimetres for a body that came from STEP, which is read " +
+    "at 1 mm; otherwise the unit it was authored in; nothing is converted or labelled).";
+  const LENGTHS_AREAS_VOLUMES =
+    LENGTHS + " Areas are in the square of that unit and volumes in its cube.";
+
+  it("the measuring tools state the unit, with the same sentence the Swift server uses", () => {
+    const withAreas = ["get_scene", "compute_metrics"];
+    const lengthsOnly = [
+      "measure_distance",
+      "measure_deviation",
+      "check_thickness",
+      "analyze_clearance",
+    ];
+    assert.equal(withAreas.length + lengthsOnly.length, 6);
+    for (const name of withAreas) {
+      assert.ok(description(name).includes(LENGTHS_AREAS_VOLUMES), `${name} states no unit`);
+    }
+    for (const name of lengthsOnly) {
+      assert.ok(description(name).includes(LENGTHS), `${name} states no unit`);
+    }
+    assert.ok(!LENGTHS.includes("square"), "a length sentence says nothing about areas");
+  });
+
+  it("import_file says a STEP file is read at 1 mm", () => {
+    assert.ok(
+      description("import_file").includes(
+        "A STEP file is read at a 1 mm target unit whatever unit it declares"
+      )
+    );
+  });
+
+  it("get_scene says its list is the directory's, not the scene's", () => {
+    const text = description("get_scene");
+    assert.ok(text.includes("output directory's contents, which are not the scene"));
+    assert.ok(text.includes("only the manifest is"));
+    assert.ok(text.includes("a replace can leave an earlier scene's files"));
+    assert.ok(text.includes("The scene has no unit of its own."));
+  });
+
+  it("inspect_assembly says the extension decides, for a bodyId too, and names no IGES", () => {
+    const text = description("inspect_assembly");
+    assert.ok(text.includes("the file's extension decides the answer either way"));
+    assert.ok(text.includes("a bodyId reads that body's own file"));
+    assert.ok(text.includes("a STEP assembly body gives the whole tree"));
+    assert.ok(text.includes("pass depth to cut it"));
+    assert.ok(!text.includes("IGES"), "occtkit inspect-assembly refuses IGES");
+    assert.ok(!text.includes("degenerate"), "the old single-node claim for a bodyId is back");
+    const tool = catalog.tools.find((t) => t.name === "inspect_assembly");
+    assert.ok(!JSON.stringify(tool.inputSchema).includes("IGES"));
+  });
+});

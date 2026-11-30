@@ -45,6 +45,16 @@ import {
   simplifyMesh,
 } from "./verb-tools.js";
 
+// What unit the scene's numbers are in (SecondMouseAU/OCCTMCP#299). A scene body is a BREP or
+// a mesh, neither of which stores a unit, and no tool converts or labels one; the one place a
+// unit is set is a STEP read, at a 1 mm target unit (`occtkit import`, as the Swift server's
+// `import_file`). Same wording as the Swift server's ModelUnits.
+const LENGTH_UNITS =
+  "Lengths are in model units (millimetres for a body that came from STEP, which is read " +
+  "at 1 mm; otherwise the unit it was authored in; nothing is converted or labelled).";
+const LENGTH_AREA_VOLUME_UNITS =
+  LENGTH_UNITS + " Areas are in the square of that unit and volumes in its cube.";
+
 export function createServer(): McpServer {
   const server = new McpServer({
     name: "occtmcp",
@@ -88,7 +98,12 @@ server.tool(
 server.tool(
   "get_scene",
   "Read the current scene manifest from OCCTSwiftScripts output. " +
-    "Returns the list of bodies, their IDs, colors, materials, and metadata.",
+    "Returns the list of bodies, their IDs, colors, materials, and metadata. " +
+    "The answer then lists the output directory's contents, which are not the scene: only " +
+    "the manifest is, and a replace can leave an earlier scene's files in the directory " +
+    "(a second line names the files the manifest does not). " +
+    "The scene has no unit of its own. " +
+    LENGTH_AREA_VOLUME_UNITS,
   {},
   async () => {
     return getScene();
@@ -460,7 +475,8 @@ server.tool(
   "Compute volume / surface area / center of mass / bounding box / principal " +
     "axes for a scene body. Wraps occtkit metrics. `boundingBox` is the default " +
     "Bnd_Box (control-point hull — over-reports curved B-spline geometry); " +
-    "request `boundingBoxOptimal` for a tight BRepBndLib::AddOptimal extent.",
+    "request `boundingBoxOptimal` for a tight BRepBndLib::AddOptimal extent. " +
+    LENGTH_AREA_VOLUME_UNITS,
   {
     bodyId: z.string().describe("Body to compute metrics for."),
     metrics: z
@@ -508,7 +524,8 @@ server.tool(
 server.tool(
   "measure_distance",
   "Minimum distance and (optionally) contacts between two scene bodies. Wraps " +
-    "occtkit measure-distance.",
+    "occtkit measure-distance. " +
+    LENGTH_UNITS,
   {
     fromBodyId: z.string(),
     toBodyId: z.string(),
@@ -532,7 +549,8 @@ server.tool(
     "samples each body's tessellated surface and reports the worst / RMS / mean " +
     "distance to the other in BOTH directions: fromToTo (over-extension) and " +
     "toToFrom (under-coverage), each with a worstPoint, plus symmetricHausdorff. " +
-    "Wraps occtkit measure-deviation.",
+    "Wraps occtkit measure-deviation. " +
+    LENGTH_UNITS,
   {
     fromBodyId: z.string(),
     toBodyId: z.string(),
@@ -558,7 +576,8 @@ server.tool(
 server.tool(
   "check_thickness",
   "Wall-thickness analysis (sheet metal / casting / 3D printing). Reports " +
-    "min/max/mean thickness and flags thin-wall regions. Wraps occtkit check-thickness.",
+    "min/max/mean thickness and flags thin-wall regions. Wraps occtkit check-thickness. " +
+    LENGTH_UNITS,
   {
     bodyId: z.string(),
     minAcceptable: z.number().positive().optional(),
@@ -572,7 +591,8 @@ server.tool(
 server.tool(
   "analyze_clearance",
   "Pairwise interference / minimum-clearance check between 2+ bodies. Wraps " +
-    "occtkit analyze-clearance.",
+    "occtkit analyze-clearance. " +
+    LENGTH_UNITS,
   {
     bodyIds: z.array(z.string()).min(2),
     minClearance: z.number().nonnegative().optional(),
@@ -729,7 +749,9 @@ server.tool(
   "import_file",
   "Multi-format CAD import (STEP / IGES / STL / OBJ / BREP) into the scene. " +
     "Wraps occtkit import; BREP (.brep / .brp) is routed to occtkit load-brep, " +
-    "which occtkit import itself does not handle.",
+    "which occtkit import itself does not handle. A STEP file is read at a 1 mm target " +
+    "unit whatever unit it declares, so its body is in millimetres; no unit conversion is " +
+    "applied to the other formats.",
   {
     inputPath: z.string(),
     format: z.enum(["auto", "step", "iges", "stl", "obj", "brep"]).optional(),
@@ -822,15 +844,18 @@ server.tool(
 server.tool(
   "inspect_assembly",
   "Walk an XCAF assembly hierarchy: components, instances, names, colors, " +
-    "materials, transforms. Pass either a scene bodyId (BREP — degenerate " +
-    "response since BREPs carry no XCAF metadata) or an inputPath (STEP / " +
-    "IGES / XBF for the full tree). Wraps occtkit inspect-assembly.",
+    "materials, transforms. Pass either a scene bodyId or an inputPath: the file's " +
+    "extension decides the answer either way, and a bodyId reads that body's own file. " +
+    "A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly " +
+    "body gives the whole tree, which can be large (pass depth to cut it); a .brep file " +
+    "carries no XCAF metadata and gives a single-node answer; any other extension is an " +
+    "error. Wraps occtkit inspect-assembly.",
   {
     bodyId: z.string().optional(),
     inputPath: z
       .string()
       .optional()
-      .describe("STEP / IGES / XBF / BREP file path. Mutually exclusive with bodyId."),
+      .describe("STEP / XBF / BREP file path. Mutually exclusive with bodyId."),
     depth: z.number().int().nonnegative().optional(),
   },
   async ({ bodyId, inputPath, depth }) => inspectAssembly(bodyId, inputPath, depth)

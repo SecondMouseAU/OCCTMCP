@@ -25,10 +25,12 @@ UV-grid sample each face and cast an inward ray to the opposite wall; reports mi
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | ID of the body to analyse. |
-| `minAcceptable` | number | no | Thickness threshold (mm). Samples below this are flagged as thin regions. |
+| `minAcceptable` | number | no | Thickness threshold (model units). Samples below this are flagged as thin regions. |
 | `samplingDensity` | string (`"coarse"` \| `"medium"` \| `"fine"`) | no | Ray-casting grid density per face. Defaults to `"medium"` when omitted. |
 
-**Returns**: JSON object with `min`, `max`, and `mean` thickness values (mm), plus a `thinRegions` array of sample locations where thickness fell below `minAcceptable`. Returns an error string if the body is not found.
+**Returns**: JSON object with `min`, `max`, and `mean` thickness values (model units), plus a `thinRegions` array of sample locations where thickness fell below `minAcceptable`. Returns an error string if the body is not found.
+
+**Units**: `min`, `max`, `mean`, `minAcceptable` and the sample locations are in model units: millimetres for a body that came from STEP, otherwise the unit the body was authored in (see [Units](core.md#units)).
 
 **Example**
 
@@ -65,7 +67,9 @@ Pairwise interference and minimum-clearance check between two or more bodies; ea
 | `bodyIds` | string[] (min 2) | yes | IDs of the bodies to check against each other. All pairs are evaluated. |
 | `computeContacts` | boolean | no | When `true`, include up to 16 contact / near-contact point pairs per body pair. |
 
-**Returns**: JSON array of pair results, each with `bodyA`, `bodyB`, `minDistance` (mm; ≈ 0 or negative indicates interference), and optionally `contacts` (array of point pairs). Returns an error string if fewer than two valid bodies are found.
+**Returns**: JSON array of pair results, each with `bodyA`, `bodyB`, `minDistance` (model units; ≈ 0 or negative indicates interference), and optionally `contacts` (array of point pairs). Returns an error string if fewer than two valid bodies are found.
+
+**Units**: `minDistance` and the contact points are in model units: millimetres for a body that came from STEP, otherwise the unit the body was authored in (see [Units](core.md#units)).
 
 **Example**
 
