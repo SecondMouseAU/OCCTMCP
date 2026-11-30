@@ -8,7 +8,7 @@ no dimensions) as a JWW version 700 file. SwiftJWW's tests build it in code; it 
 from that builder (`Tests/OCCTSwiftIOTests/Support/JWWFixture.swift` in OCCTSwiftIO), and committed as bytes so this
 repository does not carry a copy of the JWW layout.
 
-The other JWW files come from the same builder (`JWWFixture` in OCCTSwiftIO v2.0.0-beta.10) and are
+The other JWW files come from the same builder (`JWWFixture` in OCCTSwiftIO v2.0.0) and are
 committed as bytes the same way:
 
 - `dimensioned.jww`: a 10 x 6 outline drawn at 1:10 (so 100 x 60 at full size) with a dimension kept
@@ -29,6 +29,10 @@ committed as bytes the same way:
   group 0 (at 1:10), so group 1 holds no top-level element. Composed from the builder's `block`
   and `insert` items, like `both-dimensions.jww` (`blockGroup()` in the recipe below).
 - `solid.jww`: a 100 unit line and a solid fill (`solidFill()`).
+- `solid-in-block.jww`: a solid fill at the top level, and a block holding a line and a solid fill,
+  placed by two references (`solidInBlock()`). The loader counts the block's fill for each
+  placement (SecondMouseAU/OCCTSwiftIO#81), so it reports three fills where `solid.jww`, with one
+  fill and no block, reports one.
 - `dimension-in-block.jww`: the width at 1:10 with its dimension kept as loose pieces inside a
   block, placed once. Composed from the builder's `block` and `insert` items and the pieces of
   `dimensionedPlate()` (`dimensionInBlock()` in the recipe below).
@@ -59,7 +63,7 @@ of the JWW fixtures except `plate.jww` (see below).
 
 To rebuild them, or to audit them when OCCTSwiftIO's builder changes, take
 `Tests/OCCTSwiftIOTests/Support/JWWFixture.swift` from `SecondMouseAU/OCCTSwiftIO` at
-v2.0.0-beta.10 and save the program as `main.swift` beside it:
+v2.0.0 and save the program as `main.swift` beside it:
 
 ```swift
 import Foundation
@@ -157,6 +161,7 @@ let fixtures: [(String, Data)] = [
     ("dimension-in-block.jww", JWWFixture.dimensionInBlock()),
     ("stored-dimension-in-block.jww", JWWFixture.storedDimensionInBlock()),
     ("old-dimension-in-block.jww", JWWFixture.storedDimensionInBlock(version: 351)),
+    ("solid-in-block.jww", JWWFixture.solidInBlock()),
 ]
 for (name, data) in fixtures {
     try data.write(to: directory.appendingPathComponent(name))
@@ -172,10 +177,12 @@ for f in out/*.jww; do cmp "$f" "$FIXTURES/$(basename "$f")" && echo "same: $(ba
 ```
 
 The writer stamps nothing (no time, no random field), so the same builder gives the same bytes
-every time. Rebuilt this way against v2.0.0-beta.10 (commit `d1b7274`), all twelve files are
-byte-identical to the committed ones. If a later builder gives different bytes, the files are not
-wrong for that reason alone: read each pair through `read_drawing`, `list_drawing_dimensions` and
-`list_drawing_entities` and compare the entities, which is what the tests assert.
+every time. Rebuilt this way against v2.0.0 (commit `a7965cb`), all thirteen files are
+byte-identical to the committed ones, and the twelve before `solid-in-block.jww` are the bytes
+the v2.0.0-beta.10 builder (commit `d1b7274`) wrote. If a later builder gives different bytes,
+the files are not wrong for that reason alone: read each pair through `read_drawing`,
+`list_drawing_dimensions` and `list_drawing_entities` and compare the entities, which is what
+the tests assert.
 
 `plate.jww` is not in the program. It was written from an older revision of the builder, one that
 wrote a layer group scale of 0 where `plate()` now writes 1, and it differs from today's `plate()`
