@@ -1,0 +1,46 @@
+# Test fixtures
+
+`cylinder.brep` is the starter body of the Node end-to-end suite
+(`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
+its base at the origin, as OCCT BREP text (1,100 bytes, three faces). The suite copies it into a
+fresh scene directory as the body `cyl`.
+
+The suite prefers a `body-0.brep` in the owner's iCloud Drive when there is one, which a developer
+machine may have. A CI runner has none, so this file is what the nightly `integration` job runs on
+(SecondMouseAU/OCCTMCP#302).
+
+## Rebuilding it
+
+Save this as `cylinder.swift`:
+
+```swift
+// The starter body for tests/integration: a cylinder of radius 10 and height 20, along Z with its
+// base at the origin.
+
+import OCCTSwift
+import ScriptHarness
+
+let ctx = ScriptContext()
+
+guard let cylinder = Shape.cylinder(radius: 10, height: 20) else { fatalError("cylinder") }
+try ctx.add(cylinder, id: "cyl", name: "Cylinder")
+try ctx.emit(description: "Integration-test starter: a cylinder, radius 10, height 20")
+```
+
+Build and run it as the `Script` target of an OCCTSwiftScripts checkout, at the revision
+`scripts/pinned-revision.py occtswiftscripts` prints (the one the workflow builds `occtkit` from):
+
+```bash
+cp cylinder.swift Sources/Script/main.swift
+swift build -c release --product Script
+OCCTSWIFT_OUTPUT_DIR=$PWD/out .build/release/Script
+cp out/body-0.brep /path/to/OCCTMCP/tests/fixtures/cylinder.brep
+```
+
+`occtkit run cylinder.swift` compiles the same file in a cached workspace under the home directory
+and was not used here.
+
+The writer stamps nothing (no time, no random field), so two runs gave the same bytes. The file in
+this directory was written by OCCTSwift 4.0.0 (OCCT 8.0.2). A later kernel may write other digits
+for the same cylinder; that is not a reason to distrust the file, because the suite asserts what a
+cylinder is (a positive volume, three or more faces, a valid shape) and not its bytes.
