@@ -66,6 +66,11 @@ extension DrawingReadToolsTests {
         plateDirectory.appendingPathComponent("solid.jww").path
     }
 
+    /// A solid fill at the top level, and a block holding a line and a solid fill, placed twice.
+    static var solidInBlockJWW: String {
+        plateDirectory.appendingPathComponent("solid-in-block.jww").path
+    }
+
     /// A line in a layer group that states a scale of 0.
     static var unstatedScaleJWW: String {
         plateDirectory.appendingPathComponent("unstated.jww").path
@@ -354,6 +359,28 @@ extension DrawingReadToolsTests {
         #expect(skipped["byType"] as? [String: Int] == ["SOLID": 1], "\(skipped)")
         let byLayer = try #require(skipped["byLayer"] as? [String: Any])
         #expect(byLayer.isEmpty, "a JWW solid fill carries no layer: \(byLayer)")
+    }
+
+    @Test("a JWW solid fill inside a block is counted, once for each placement of the block")
+    func jwwSolidFillInBlockIsCounted() async throws {
+        // SecondMouseAU/OCCTMCP#303: the page said a fill in a block was not counted.
+        let r = try json(await call("read_drawing", ["inputPath": .string(Self.solidInBlockJWW)]))
+        // The block's line is placed twice, so the block was expanded for each reference: the
+        // fill in it is counted for each of them, beside the one fill at the top level.
+        let byType = try #require(r["byType"] as? [String: Int])
+        #expect(byType == ["line": 2], "\(byType)")
+        let skipped = try #require(r["skipped"] as? [String: Any])
+        #expect(skipped["total"] as? Int == 3, "\(skipped)")
+        #expect(skipped["byType"] as? [String: Int] == ["SOLID": 3], "\(skipped)")
+        let byLayer = try #require(skipped["byLayer"] as? [String: Any])
+        #expect(byLayer.isEmpty, "a JWW solid fill carries no layer: \(byLayer)")
+
+        // The control is `solid.jww`, the same fill at the top level and in no block, which the
+        // test above counts as one: the two more here are the block's fill, one for each
+        // reference, and not a second count of the top-level fill.
+        let top = try json(await call("read_drawing", ["inputPath": .string(Self.solidFillJWW)]))
+        let topSkipped = try #require(top["skipped"] as? [String: Any])
+        #expect(topSkipped["byType"] as? [String: Int] == ["SOLID": 1], "\(topSkipped)")
     }
 
     @Test("loose dimension pieces inside a block are not rebuilt, and nothing is lost")
