@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-11-30 (fix/302-integration-fixture)
+
+* **Update**: SecondMouseAU/OCCTMCP#302. The nightly `integration` job passes for the first time. It had failed on all 53 runs it had, in the first hook of `tests/integration/canonical-chain.test.mjs`, because the starter body the test looks for, `tests/fixtures/cylinder.brep`, was never added (the other candidate is a file in the owner's iCloud Drive, which a runner lacks), so none of its 21 tests ran. The fixture is a cylinder of radius 10 and height 20 written by OCCTSwift 4.0.0, with its script and rebuild steps in `tests/fixtures/README.md`. A manual run of the workflow on the branch passed all 21 tests in about six minutes, `export_scene` and `inspect_assembly` (which go through `occtkit run`) included. The job stays out of `ci-gate`: its header asks for a run of greens first, and this is the first.
+
 ## 2026-11-28 (chore/repin-occtswift-4.0.0)
 
 * **Update**: Release v1.37.1. `serverVersion` is bumped to match the tag and the pins page says "as of v1.37.1". It is the stable form of the v1.37.1 line: the five sibling floors are the stable tags (below), so it is taken with `from: "1.37.1"` and requires OCCTSwift 4.0.0 or later. Beyond v1.37.1-beta.10 it carries #291 (`ecosystem.yml` parses and names OCCTSwiftInteraction), #295 (`highlight_selection` reads a blank `question` as none, #293) and the adoption of SwiftDXF 0.6 and SwiftJWW 2.0 in the drawing read tools (#300).
