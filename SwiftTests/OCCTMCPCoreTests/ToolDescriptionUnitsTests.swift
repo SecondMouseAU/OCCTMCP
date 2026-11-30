@@ -58,8 +58,8 @@ struct ToolDescriptionUnitsTests {
         #expect(lengths.contains("model units"))
         #expect(lengths.contains("millimetres for a body that came from STEP"))
         #expect(lengths.contains("read at 1 mm"))
-        #expect(lengths.contains("otherwise the unit it was authored in"))
-        #expect(lengths.contains("nothing is converted or labelled"))
+        #expect(lengths.contains("otherwise the unit the body was made or read in"))
+        #expect(lengths.contains("nothing is converted or labelled after that"))
         #expect(!lengths.contains("square"), "a length sentence says nothing about areas")
         let full = ModelUnits.lengthsAreasVolumes
         #expect(full.hasPrefix(lengths), "the full sentence extends the length one")

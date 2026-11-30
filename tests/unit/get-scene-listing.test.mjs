@@ -59,12 +59,27 @@ describe("get_scene directory listing", () => {
         bodies: [{ id: "current", file: "current.brep" }],
         graphs: [{ id: "g", file: "graph-0.json" }],
       },
-      ["current.brep", "graph-0.json", "earlier.brep", "manifest.json.prev", "annotations.json"]
+      [
+        "current.brep",
+        "graph-0.json",
+        "graph-0.sqlite",
+        "output.step",
+        "earlier.brep",
+        "manifest.json.prev",
+        "annotations.json",
+      ]
     );
     const text = (await getScene()).content[0].text;
     const unnamed = line(text, "Not named by the manifest");
     assert.ok(unnamed, text);
-    assert.ok(unnamed.endsWith(": annotations.json, earlier.brep, manifest.json.prev"), unnamed);
+    // The run's own companion files are not named by the manifest either; the label says so.
+    assert.ok(
+      unnamed.endsWith(
+        ": annotations.json, earlier.brep, graph-0.sqlite, manifest.json.prev, output.step"
+      ),
+      unnamed
+    );
+    assert.ok(unnamed.includes("companion files such as output.step"), unnamed);
     const items = (l) => l.slice(l.lastIndexOf("): ") + 3).split(", ");
     const listing = items(line(text, "Output directory contents"));
     const apart = unnamed.slice(unnamed.indexOf("): ") + 3).split(", ");

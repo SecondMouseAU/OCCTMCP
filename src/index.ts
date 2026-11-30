@@ -51,7 +51,8 @@ import {
 // `import_file`). Same wording as the Swift server's ModelUnits.
 const LENGTH_UNITS =
   "Lengths are in model units (millimetres for a body that came from STEP, which is read " +
-  "at 1 mm; otherwise the unit it was authored in; nothing is converted or labelled).";
+  "at 1 mm; otherwise the unit the body was made or read in; nothing is converted or " +
+  "labelled after that).";
 const LENGTH_AREA_VOLUME_UNITS =
   LENGTH_UNITS + " Areas are in the square of that unit and volumes in its cube.";
 
@@ -100,7 +101,7 @@ server.tool(
   "Read the current scene manifest from OCCTSwiftScripts output. " +
     "Returns the list of bodies, their IDs, colors, materials, and metadata. " +
     "The answer then lists the output directory's contents, which are not the scene: only " +
-    "the manifest is, and a replace can leave an earlier scene's files in the directory " +
+    "the manifest is, and a host's own replace can leave an earlier scene's files in the directory " +
     "(a second line names the files the manifest does not). " +
     "The scene has no unit of its own. " +
     LENGTH_AREA_VOLUME_UNITS,
@@ -750,8 +751,8 @@ server.tool(
   "Multi-format CAD import (STEP / IGES / STL / OBJ / BREP) into the scene. " +
     "Wraps occtkit import; BREP (.brep / .brp) is routed to occtkit load-brep, " +
     "which occtkit import itself does not handle. A STEP file is read at a 1 mm target " +
-    "unit whatever unit it declares, so its body is in millimetres; no unit conversion is " +
-    "applied to the other formats.",
+    "unit whatever unit it declares, so its body is in millimetres; this server applies no " +
+    "unit conversion to the other formats.",
   {
     inputPath: z.string(),
     format: z.enum(["auto", "step", "iges", "stl", "obj", "brep"]).optional(),
@@ -849,7 +850,8 @@ server.tool(
     "A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly " +
     "body gives the whole tree, which can be large (pass depth to cut it); a .brep file " +
     "carries no XCAF metadata and gives a single-node answer; any other extension is an " +
-    "error. Wraps occtkit inspect-assembly.",
+    "error. import_file writes BREP bodies, so to see an imported assembly's tree pass " +
+    "the original STEP file as inputPath. Wraps occtkit inspect-assembly.",
   {
     bodyId: z.string().optional(),
     inputPath: z

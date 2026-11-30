@@ -76,15 +76,21 @@ struct GetSceneListingTests {
         let store = try directory(
             manifest: manifest(bodies: ["current"], graphs: [graph]),
             files: [
-                "current.brep", "graph-0.json", "earlier.brep", "manifest.json.prev",
-                "annotations.json",
+                "current.brep", "graph-0.json", "graph-0.sqlite", "output.step", "earlier.brep",
+                "manifest.json.prev", "annotations.json",
             ])
         defer { try? FileManager.default.removeItem(atPath: (store.path as NSString).deletingLastPathComponent) }
 
         let text = await CoreTools.getScene(store: store).text
         let unnamed = try #require(line(starting: "Not named by the manifest", in: text), "\(text)")
+        // output.step and a graph's .sqlite are the run's own companion files, not named by the
+        // manifest either (the default promotion copies them in): the line lists them by name
+        // and its label says what they are, so it does not call them leftovers alone.
         #expect(
-            unnamed.hasSuffix(": annotations.json, earlier.brep, manifest.json.prev"), "\(unnamed)")
+            unnamed.hasSuffix(
+                ": annotations.json, earlier.brep, graph-0.sqlite, manifest.json.prev, output.step"),
+            "\(unnamed)")
+        #expect(unnamed.contains("companion files such as output.step"), "\(unnamed)")
         // The positive control for the negatives: the named files and the manifest are in the
         // full list, and not in this one.
         let listing = try #require(line(starting: "Output directory contents", in: text), "\(text)")
@@ -113,7 +119,7 @@ struct GetSceneListingTests {
         let description = try #require(tool.description)
         #expect(description.contains("output directory's contents, which are not the scene"))
         #expect(description.contains("only the manifest is"))
-        #expect(description.contains("a replace can leave an earlier scene's files"))
+        #expect(description.contains("a host's own replace can leave an earlier scene's files"))
         #expect(description.contains("The scene has no unit of its own."))
         #expect(description.contains(ModelUnits.lengthsAreasVolumes))
     }

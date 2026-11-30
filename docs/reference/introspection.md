@@ -60,7 +60,7 @@ Compute volume, surface area, center of mass, bounding box, and/or principal axe
 
 **Returns**: JSON object keyed by requested metric name. `boundingBox` and `boundingBoxOptimal` each return `{ min: [x,y,z], max: [x,y,z] }`. `centerOfMass` returns `[x,y,z]`. `principalAxes` returns three orthogonal unit vectors. Returns an error string if the body is not found.
 
-**Units**: lengths and coordinates are in model units, `surfaceArea` in the square of that unit and `volume` in its cube; the unit is millimetres for a body that came from STEP and otherwise the unit the body was authored in (see [Units](core.md#units)).
+**Units**: lengths and coordinates are in model units, `surfaceArea` in the square of that unit and `volume` in its cube; the unit is millimetres for a body that came from STEP and otherwise the unit the body was made or read in (see [Units](core.md#units)).
 
 **Example**
 
@@ -145,7 +145,7 @@ Minimum distance between two scene bodies, or between two sub-shapes of them. Re
 
 **Returns**: JSON object with `minDistance` (minimum gap in model units), `isParallel` and `contacts`. `contacts` is empty unless `computeContacts` is true, in which case it holds up to 32 pairs, each with `fromPoint`, `toPoint` and `distance`. A sub-shape measurement returns the same shape.
 
-**Units**: `minDistance`, the contact points and each contact `distance` are in model units: millimetres for a body that came from STEP, otherwise the unit the body was authored in. Nothing is converted or labelled (see [Units](core.md#units)).
+**Units**: `minDistance`, the contact points and each contact `distance` are in model units: millimetres for a body that came from STEP, otherwise the unit the body was made or read in. Nothing is converted or labelled (see [Units](core.md#units)).
 
 A `face[N]` / `edge[N]` reference uses the `query_topology` labels, which are `Shape.faces()` / `Shape.edges()` order. A `selectionId` instead embeds a BRepGraph node index, and resolves through the body's retained graph; never hand-build one from a `face[N]` label. Vertices are measured through `selectionId` only. A `from` or `to` left out measures that side's whole body, and a reference that does not resolve is an error, never a silent whole-body measurement.
 
@@ -449,4 +449,4 @@ Walk an XCAF assembly hierarchy and return the component tree with transforms.
 }
 ```
 
-**Notes**: Pass `inputPath` or a `bodyId` whose file is STEP to get the full multi-level component tree from a STEP/XBF file. IGES is not read: the Swift server and `occtkit inspect-assembly` both refuse it as an unsupported extension. An `.xbf` input (for example the output of [`set_assembly_metadata`](io.md#set_assembly_metadata)) is read with the OCAF reader; an empty, non-OCAF or unreadable `.xbf` returns an error. Use [`import_file`](io.md#import_file) first if you want the assembly bodies added to the scene.
+**Notes**: Pass `inputPath` or a `bodyId` whose file is STEP to get the full multi-level component tree from a STEP/XBF file. IGES is not read: the Swift server and `occtkit inspect-assembly` both refuse it as an unsupported extension. A body whose file is STEP exists only when a host registers one (`import_file` and `occtkit import` write BREP bodies, one per solid), so to see the tree of an imported assembly pass the original STEP file as `inputPath`. An `.xbf` input (for example the output of [`set_assembly_metadata`](io.md#set_assembly_metadata)) is read with the OCAF reader; an empty, non-OCAF or unreadable `.xbf` returns an error. Use [`import_file`](io.md#import_file) first if you want the assembly bodies added to the scene.

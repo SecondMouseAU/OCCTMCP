@@ -426,7 +426,8 @@ is absent under `target: "selection"` and when a non-blank `question` made the r
 because the request carries no label then. `scheme` is there because an applied `remove` clears the
 attention marker instead of showing anything. All five are absent for `noHost`, where no request was
 written, and every other outcome (`timeout`, `error`, `cancelled` as well as the host's own) carries
-them. Fields are only added; `id`, `outcome`, `reason` and `target` read as before.
+them. An argument error (an unknown `kind`, `scheme` or `target`, a blank `label`, a failed write) is
+a plain-text error result with no outcome, and repeats nothing. Fields are only added; `id`, `outcome`, `reason` and `target` read as before.
 
 These are the request, not a read of the viewport: no tool reads the attention marker back
 (`get_selection` reads the human's selection from `selection.json`), so `applied` with these

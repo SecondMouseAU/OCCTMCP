@@ -197,6 +197,45 @@ extension SelectionBridgeToolsTests {
     }
 
     @Test(
+        "highlight_selection (SecondMouseAU/OCCTMCP#299): a cancelled request repeats the request too"
+    )
+    func cancelledAnswerRepeatsTheRequest() async throws {
+        let store = try scene([])
+        let dir = dirOf(store)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let lock = try #require(HeldLock(path: "\(dir)/host.lock"))
+        defer { lock.release() }
+
+        let task = Task {
+            await SelectionBridgeTools.highlightSelection(
+                bodyId: "cancelled-body", kind: "face", index: 5, scheme: "add", label: "hole wall",
+                store: store, timeoutSeconds: 30, pollIntervalSeconds: 0.02)
+        }
+        // Cancel once the request is on disk, so the poll is the thing that is interrupted.
+        let requestsDir = "\(dir)/highlight_requests"
+        var written = false
+        for _ in 0..<200 {
+            if let files = try? FileManager.default.contentsOfDirectory(atPath: requestsDir),
+                files.contains(where: { $0.hasSuffix(".json") })
+            {
+                written = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 15_000_000)
+        }
+        try #require(written, "highlight_selection never wrote a request file")
+        task.cancel()
+        let result = await task.value
+        let r = try JSONDecoder().decode(EchoMirror.self, from: Data(result.text.utf8))
+        #expect(r.outcome == "cancelled")
+        #expect(r.bodyId == "cancelled-body")
+        #expect(r.kind == "face")
+        #expect(r.index == 5)
+        #expect(r.scheme == "add")
+        #expect(r.label == "hole wall")
+    }
+
+    @Test(
         "highlight_selection (SecondMouseAU/OCCTMCP#299): noHost repeats nothing, because no request was written"
     )
     func noHostRepeatsNothing() async throws {

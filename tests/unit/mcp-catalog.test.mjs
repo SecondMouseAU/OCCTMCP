@@ -80,7 +80,8 @@ describe("tool descriptions (SecondMouseAU/OCCTMCP#299)", () => {
 
   const LENGTHS =
     "Lengths are in model units (millimetres for a body that came from STEP, which is read " +
-    "at 1 mm; otherwise the unit it was authored in; nothing is converted or labelled).";
+    "at 1 mm; otherwise the unit the body was made or read in; nothing is converted or " +
+    "labelled after that).";
   const LENGTHS_AREAS_VOLUMES =
     LENGTHS + " Areas are in the square of that unit and volumes in its cube.";
 
@@ -114,7 +115,7 @@ describe("tool descriptions (SecondMouseAU/OCCTMCP#299)", () => {
     const text = description("get_scene");
     assert.ok(text.includes("output directory's contents, which are not the scene"));
     assert.ok(text.includes("only the manifest is"));
-    assert.ok(text.includes("a replace can leave an earlier scene's files"));
+    assert.ok(text.includes("a host's own replace can leave an earlier scene's files"));
     assert.ok(text.includes("The scene has no unit of its own."));
   });
 
@@ -124,6 +125,11 @@ describe("tool descriptions (SecondMouseAU/OCCTMCP#299)", () => {
     assert.ok(text.includes("a bodyId reads that body's own file"));
     assert.ok(text.includes("a STEP assembly body gives the whole tree"));
     assert.ok(text.includes("pass depth to cut it"));
+    assert.ok(
+      text.includes(
+        "import_file writes BREP bodies, so to see an imported assembly's tree pass the original STEP file as inputPath"
+      )
+    );
     assert.ok(!text.includes("IGES"), "occtkit inspect-assembly refuses IGES");
     assert.ok(!text.includes("degenerate"), "the old single-node claim for a bodyId is back");
     const tool = catalog.tools.find((t) => t.name === "inspect_assembly");

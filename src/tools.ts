@@ -198,11 +198,12 @@ export async function getScene(): Promise<{
   const unnamed = files.filter((f) => f !== "manifest.json" && !named.has(f));
   let listing =
     "Output directory contents (the directory's files, not the scene: only the manifest " +
-    "above is the scene, and a replace can leave an earlier scene's files here, such as " +
-    `its body files and manifest.json.prev): ${files.join(", ")}`;
+    "above is the scene, and a host's own replace can leave an earlier scene's files " +
+    `here, such as its body files and manifest.json.prev): ${files.join(", ")}`;
   if (unnamed.length > 0) {
     listing +=
-      "\nNot named by the manifest (leftovers, or sidecars such as annotations.json): " +
+      "\nNot named by the manifest (leftovers, or companion files such as output.step, " +
+      "a graph's .sqlite and annotations.json): " +
       unnamed.join(", ");
   }
 

@@ -130,11 +130,14 @@ No parameters.
 with its `id`, `name`, `color`, material, and BREP file reference. The text then lists the output
 directory's contents, labelled as such, and a second line, `Not named by the manifest`, names the
 listed files that no body or graph in the manifest refers to (it is left out when there are none).
-The manifest is the scene and the directory listing is not: a replace removes the files the
-previous manifest listed, but a file the scene never listed, a `manifest.json.prev`, or a sidecar
-such as `annotations.json` stays in the directory, and a body file an earlier scene left behind
-there is not a body of this one. The second line is by name only: it cannot tell a leftover from a
-sidecar, so read it as "not part of the scene", not as "safe to delete".
+The manifest is the scene and the directory listing is not. The default replace removes the files
+the previous manifest listed, but a host that promotes a script's output itself can leave an earlier
+scene's body files and a `manifest.json.prev` behind (the case in SecondMouseAU/OCCTMCP#299), and a
+file the scene never listed stays whatever the promotion: a sidecar such as `annotations.json`, and
+the run's own companion files, `output.step` and a graph's `.sqlite`, which the default replace
+copies in but the manifest does not name. So the second line is non-empty after most runs. It is by
+name only: it cannot tell a leftover from a companion file, so read it as "not named by the
+manifest, so not a body of this scene", not as "stale" and not as "safe to delete".
 
 **Units**: the scene has no unit of its own. See [Units](#units).
 
@@ -448,7 +451,7 @@ let server = await makeOCCTMCPServer(
 
 The scene has no unit of its own, and no tool converts or labels one. A scene body is a BREP or a
 mesh, and neither stores a unit, so every length a tool reports (a distance, a radius, a bounding
-box, a coordinate), every area and every volume is in the unit the body was authored in: its model
+box, a coordinate), every area and every volume is in the unit the body was made or read in: its model
 units. An area is in the square of the length unit and a volume in its cube.
 
 - **STEP is millimetres.** It is the one place this server sets a unit: `import_file` and a body

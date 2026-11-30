@@ -113,6 +113,10 @@ struct AssemblyInspectBodyTests {
         #expect(description.contains("pass depth to cut it"))
         #expect(description.contains("a .brep file carries no XCAF metadata and gives a single-node answer"))
         #expect(description.contains("any other extension is an error"))
+        #expect(
+            description.contains(
+                "import_file writes BREP bodies, so to see an imported assembly's tree pass the original STEP file as inputPath"
+            ))
         #expect(!description.contains("IGES"), "IGES is refused as an unsupported extension")
         #expect(
             !description.contains("degenerate single-node response"),

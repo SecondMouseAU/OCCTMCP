@@ -160,8 +160,21 @@ struct GetApiReferenceScriptTests {
             "gray": C.gray, "steel": C.steel, "brass": C.brass, "copper": C.copper,
         ]
         #expect(colors.count == 12)
+        // The names are read off the "ScriptContext.Colors:" line, not searched for anywhere in
+        // the text: "steel" and "red" also appear in the template, so a search would pass with
+        // the color missing from its list.
+        let colorLine = try #require(
+            text.split(separator: "\n").map(String.init).first {
+                $0.hasPrefix("ScriptContext.Colors:")
+            },
+            "the answer has no ScriptContext.Colors line")
+        let listed = Set(
+            colorLine.dropFirst("ScriptContext.Colors:".count)
+                .components(separatedBy: ".")[0]
+                .components(separatedBy: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) })
+        #expect(listed == Set(colors.keys), "listed \(listed.sorted())")
         for (name, rgba) in colors {
-            #expect(text.contains(name), "the answer does not list the color \(name)")
             #expect(rgba.count == 4, "\(name) is not r, g, b, a")
         }
 
@@ -187,9 +200,16 @@ struct GetApiReferenceScriptTests {
         #expect(manifest.bodies.map(\.id) == ["cube", "body-1", "sketch", "rib", "pair"])
         #expect(manifest.graphs?.isEmpty == false, "addGraph wrote no graph descriptor")
 
-        // ScriptError's two cases are throwable, as the answer says.
-        #expect(throws: ScriptError.self) { throw ScriptError.message("x") }
-        #expect(throws: ScriptError.self) { throw ScriptError.conversionFailed("x") }
+        // ScriptError has exactly the two cases the answer names: an exhaustive switch stops
+        // compiling if one is added or renamed.
+        func detail(_ error: ScriptError) -> String {
+            switch error {
+            case .message(let text): return text
+            case .conversionFailed(let text): return text
+            }
+        }
+        #expect(detail(.message("m")) == "m")
+        #expect(detail(.conversionFailed("c")) == "c")
     }
 
     @Test("with exportSTEP false, emit writes no output.step, as the answer says")

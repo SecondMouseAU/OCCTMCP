@@ -30,7 +30,7 @@ UV-grid sample each face and cast an inward ray to the opposite wall; reports mi
 
 **Returns**: JSON object with `min`, `max`, and `mean` thickness values (model units), plus a `thinRegions` array of sample locations where thickness fell below `minAcceptable`. Returns an error string if the body is not found.
 
-**Units**: `min`, `max`, `mean`, `minAcceptable` and the sample locations are in model units: millimetres for a body that came from STEP, otherwise the unit the body was authored in (see [Units](core.md#units)).
+**Units**: `min`, `max`, `mean`, `minAcceptable` and the sample locations are in model units: millimetres for a body that came from STEP, otherwise the unit the body was made or read in (see [Units](core.md#units)).
 
 **Example**
 
@@ -69,7 +69,7 @@ Pairwise interference and minimum-clearance check between two or more bodies; ea
 
 **Returns**: JSON array of pair results, each with `bodyA`, `bodyB`, `minDistance` (model units; ≈ 0 or negative indicates interference), and optionally `contacts` (array of point pairs). Returns an error string if fewer than two valid bodies are found.
 
-**Units**: `minDistance` and the contact points are in model units: millimetres for a body that came from STEP, otherwise the unit the body was authored in (see [Units](core.md#units)).
+**Units**: `minDistance` and the contact points are in model units: millimetres for a body that came from STEP, otherwise the unit the body was made or read in (see [Units](core.md#units)).
 
 **Example**
 
