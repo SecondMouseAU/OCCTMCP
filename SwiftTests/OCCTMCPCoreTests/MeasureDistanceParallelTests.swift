@@ -120,7 +120,7 @@ struct MeasureDistanceParallelTests {
             to: try faceLabel(box, facing: SIMD3(1, 0, 0)), fromBody: "box",
             computeContacts: computeContacts)
         let answer = parallel(r)
-        #expect(answer.present, "a pair of planar faces always has an answer: \(r)")
+        #expect(answer.present, "two planar faces get a verdict, not an absent key: \(r)")
         #expect(answer.value == false, "\(r)")
     }
 
@@ -256,6 +256,33 @@ struct MeasureDistanceParallelTests {
             toBody: "two", computeContacts: computeContacts)
         #expect(abs(try #require(r["minDistance"] as? Double) - 30) < 1e-6)
         #expect(!parallel(r).present, "\(r)")
+    }
+
+    @Test("a body that is itself one planar face is measured as a face", arguments: [false, true])
+    func bodyIsOneFace(computeContacts: Bool) async throws {
+        let box = try #require(Shape.box(width: 40, height: 30, depth: 10))
+        let moved = try #require(box.translated(by: SIMD3(0, 0, 30)))
+        func sheet(_ solid: Shape, facing direction: SIMD3<Double>) throws -> Shape {
+            let label = try faceLabel(solid, facing: direction)
+            let face = try #require(solid.faces().first { "face[\($0.index)]" == label })
+            return try #require(Shape.fromFace(face))
+        }
+        let store = try scene([
+            ("lowTop", try sheet(box, facing: SIMD3(0, 0, 1))),
+            ("highTop", try sheet(moved, facing: SIMD3(0, 0, 1))),
+            ("lowSide", try sheet(box, facing: SIMD3(1, 0, 0))),
+        ])
+        let parallelPair = try report(
+            await IntrospectionTools.measureDistance(
+                fromBodyId: "lowTop", toBodyId: "highTop", computeContacts: computeContacts,
+                store: store))
+        let perpendicularPair = try report(
+            await IntrospectionTools.measureDistance(
+                fromBodyId: "lowTop", toBodyId: "lowSide", computeContacts: computeContacts,
+                store: store))
+        #expect(abs(try #require(parallelPair["minDistance"] as? Double) - 30) < 1e-6)
+        #expect(parallel(parallelPair).value == true, "\(parallelPair)")
+        #expect(parallel(perpendicularPair).value == false, "\(perpendicularPair)")
     }
 
     @Test("whole bodies, edges and a face against an edge leave the key out")
