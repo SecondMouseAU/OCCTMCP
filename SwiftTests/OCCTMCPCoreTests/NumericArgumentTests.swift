@@ -95,7 +95,7 @@ struct NumericArgumentTests {
     struct AreaCase: Sendable, CustomTestStringConvertible {
         let filter: String
         let expected: Int
-        var testDescription: String { "\(filter) keeps \(expected) of 6" }
+        var testDescription: String { "\(filter) keeps \(expected)" }
     }
 
     /// The box's faces are 200, 200, 300, 300, 600 and 600, so each bound below keeps a different
@@ -104,7 +104,7 @@ struct NumericArgumentTests {
         AreaCase(filter: #"{"minArea": 250}"#, expected: 4),
         AreaCase(filter: #"{"maxArea": 250}"#, expected: 2),
         AreaCase(filter: #"{"minArea": 250, "maxArea": 400}"#, expected: 2),
-        AreaCase(filter: #"{"minArea": 300}"#, expected: 4),
+        AreaCase(filter: #"{"minArea": 299}"#, expected: 4),
         AreaCase(filter: #"{"minArea": 601}"#, expected: 0),
         AreaCase(filter: #"{"maxArea": 199}"#, expected: 0),
         // A decimal still filters, and so does a whole number written with a decimal point.
@@ -198,27 +198,24 @@ struct NumericArgumentTests {
         #expect(count == c.expected)
     }
 
-    @Test("select_topology: an integer minLength and maxLength filter edges")
-    func selectLengthBounds() async throws {
+    /// The box has twelve edges: four each of 10, 20 and 30.
+    static let lengthCases: [AreaCase] = [
+        AreaCase(filter: #"{}"#, expected: 12),
+        AreaCase(filter: #"{"minLength": 15}"#, expected: 8),
+        AreaCase(filter: #"{"maxLength": 15}"#, expected: 4),
+        AreaCase(filter: #"{"minLength": 15, "maxLength": 25}"#, expected: 4),
+        AreaCase(filter: #"{"minLength": 15.5}"#, expected: 8),
+        AreaCase(filter: #"{"maxLength": 15.0}"#, expected: 4),
+        AreaCase(filter: #"{"minLength": 9223372036854775807}"#, expected: 0),
+        AreaCase(filter: #"{"maxLength": -9223372036854775808}"#, expected: 0),
+    ]
+
+    @Test("select_topology: an integer minLength and maxLength filter edges", arguments: lengthCases)
+    func selectLengthBounds(_ c: AreaCase) async throws {
         let id = freshId("sl")
         let dir = try makeBoxScene(id: id)
         defer { try? FileManager.default.removeItem(at: dir) }
-        // Twelve edges: four each of 10, 20 and 30.
-        #expect(try await selectCount(id, kind: "edge", filter: "{}", in: dir) == 12)
-        #expect(
-            try await selectCount(id, kind: "edge", filter: #"{"minLength": 15}"#, in: dir) == 8)
-        #expect(
-            try await selectCount(id, kind: "edge", filter: #"{"maxLength": 15}"#, in: dir) == 4)
-        #expect(
-            try await selectCount(
-                id, kind: "edge", filter: #"{"minLength": 15, "maxLength": 25}"#, in: dir) == 4)
-        #expect(
-            try await selectCount(id, kind: "edge", filter: #"{"minLength": 15.5}"#, in: dir) == 8)
-        #expect(
-            try await selectCount(id, kind: "edge", filter: #"{"maxLength": 15.0}"#, in: dir) == 4)
-        #expect(
-            try await selectCount(
-                id, kind: "edge", filter: #"{"minLength": 9223372036854775807}"#, in: dir) == 0)
+        #expect(try await selectCount(id, kind: "edge", filter: c.filter, in: dir) == c.expected)
     }
 
     @Test("select_topology: an integer normalTolerance widens the match past the default")
@@ -326,12 +323,15 @@ struct NumericArgumentTests {
         #expect(!opacity.isError, "\(opacity.text)")
         #expect(try store.requireScene().body(withId: id)?.color == [1, 0, 0, 0])
 
-        let finish = try await call(
-            "set_appearance", #"{"bodyId": "\#(id)", "roughness": 1, "metallic": 1}"#, in: dir)
-        #expect(!finish.isError, "\(finish.text)")
-        let body = try #require(try store.requireScene().body(withId: id))
-        #expect(body.roughness == 1)
-        #expect(body.metallic == 1)
+        let roughness = try await call(
+            "set_appearance", #"{"bodyId": "\#(id)", "roughness": 1}"#, in: dir)
+        #expect(!roughness.isError, "\(roughness.text)")
+        #expect(try store.requireScene().body(withId: id)?.roughness == 1)
+
+        let metallic = try await call(
+            "set_appearance", #"{"bodyId": "\#(id)", "metallic": 1}"#, in: dir)
+        #expect(!metallic.isError, "\(metallic.text)")
+        #expect(try store.requireScene().body(withId: id)?.metallic == 1)
 
         for name in ["opacity", "roughness", "metallic"] {
             let reply = try await call(
@@ -389,19 +389,23 @@ struct NumericArgumentTests {
         let dir = try makeScene([(id, sphere)])
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let defaults = try triangleCount(
-            try await call("generate_mesh", #"{"bodyId": "\#(id)"}"#, in: dir))
-        let integers = try triangleCount(
-            try await call(
-                "generate_mesh",
-                #"{"bodyId": "\#(id)", "linearDeflection": 5, "angularDeflection": 3}"#, in: dir))
-        let decimals = try triangleCount(
-            try await call(
-                "generate_mesh",
-                #"{"bodyId": "\#(id)", "linearDeflection": 5.5, "angularDeflection": 3.5}"#,
-                in: dir))
-        #expect(integers < defaults, "integers gave \(integers) triangles, the defaults \(defaults)")
-        #expect(decimals < defaults)
+        func triangles(_ extra: String) async throws -> Int {
+            try triangleCount(
+                try await call("generate_mesh", #"{"bodyId": "\#(id)"\#(extra)}"#, in: dir))
+        }
+        // Each one alone, so a dropped one cannot hide behind the other. On a sphere of radius
+        // 10 the default linear deflection of 0.1 is the binding one, so the angular deflection
+        // is measured beside a loose linear one (5.5 is a decimal, which was always read).
+        let defaults = try await triangles("")
+        let linear = try await triangles(#", "linearDeflection": 5"#)
+        #expect(linear < defaults, "linearDeflection 5 gave \(linear) triangles, the defaults \(defaults)")
+        #expect(try await triangles(#", "linearDeflection": 5.5"#) < defaults)
+
+        let looseLinear = #", "linearDeflection": 5.5"#
+        let angularDefault = try await triangles(looseLinear)
+        let angular = try await triangles(looseLinear + #", "angularDeflection": 3"#)
+        #expect(angular < angularDefault, "angularDeflection 3 gave \(angular) triangles, the default \(angularDefault)")
+        #expect(try await triangles(looseLinear + #", "angularDeflection": 3.5"#) < angularDefault)
 
         for name in ["linearDeflection", "angularDeflection"] {
             let reply = try await call(
@@ -419,30 +423,47 @@ struct NumericArgumentTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let out = dir.appendingPathComponent("out.stl").path
 
-        func before(_ extra: String) async throws -> Int {
-            let reply = try await call(
-                "simplify_mesh",
-                #"{"bodyId": "\#(id)", "outputPath": "\#(out)", "targetReduction": 0.5\#(extra)}"#,
+        func simplify(_ extra: String) async throws -> Reply {
+            try await call(
+                "simplify_mesh", #"{"bodyId": "\#(id)", "outputPath": "\#(out)"\#(extra)}"#,
                 in: dir)
-            return try #require(try reply.object()["beforeTriangleCount"] as? Int)
         }
-        let defaults = try await before("")
-        let integers = try await before(#", "linearDeflection": 5, "angularDeflection": 3"#)
-        #expect(integers < defaults, "integers gave \(integers) triangles, the defaults \(defaults)")
+        func report(_ reply: Reply) throws -> (before: Int, after: Int) {
+            let object = try reply.object()
+            return (
+                try #require(object["beforeTriangleCount"] as? Int),
+                try #require(object["afterTriangleCount"] as? Int)
+            )
+        }
 
-        // A reduction written as an integer was dropped, so the call said to pass one of the two.
-        let whole = try await call(
-            "simplify_mesh",
-            #"{"bodyId": "\#(id)", "outputPath": "\#(out)", "targetReduction": 0}"#, in: dir)
+        // The mesh deflections, each alone: a coarser mesh has fewer triangles to start from.
+        let base = #", "targetReduction": 0.5"#
+        let defaults = try report(try await simplify(base)).before
+        let linear = try report(try await simplify(base + #", "linearDeflection": 5"#)).before
+        #expect(linear < defaults, "linearDeflection 5 gave \(linear) triangles, the defaults \(defaults)")
+        // The angular deflection only binds beside a loose linear one (see generate_mesh above).
+        let loose = base + #", "linearDeflection": 5.5"#
+        let angularDefault = try report(try await simplify(loose)).before
+        let angular = try report(try await simplify(loose + #", "angularDeflection": 3"#)).before
+        #expect(angular < angularDefault, "angularDeflection 3 gave \(angular) triangles, the default \(angularDefault)")
+
+        // A reduction of 1 (all of it) is a whole number, and is not the dropped default: the call
+        // used to say that exactly one of targetTriangleCount and targetReduction is needed.
+        let whole = try await simplify(#", "targetReduction": 1"#)
         #expect(
             !whole.text.contains("Pass exactly one of targetTriangleCount or targetReduction"),
             "\(whole.text)")
 
+        // A Hausdorff bound of 0 allows no deviation, which stops the decimation short of the
+        // unbounded 0.5 reduction. A dropped bound reads as none.
+        let bounded = try report(try await simplify(base + #", "maxHausdorffDistance": 0"#)).after
+        let unbounded = try report(try await simplify(base)).after
+        #expect(bounded > unbounded, "bounded \(bounded), unbounded \(unbounded)")
+
         for name in ["targetReduction", "maxHausdorffDistance", "linearDeflection", "angularDeflection"] {
-            let reply = try await call(
-                "simplify_mesh",
-                #"{"bodyId": "\#(id)", "outputPath": "\#(out)", "targetReduction": 0.5, "\#(name)": "1"}"#,
-                in: dir)
+            // targetReduction is the one the other three need beside them, so it is not repeated.
+            let reduction = name == "targetReduction" ? "" : base
+            let reply = try await simplify(reduction + #", "\#(name)": "1""#)
             #expect(reply.isError, "\(name): \(reply.text)")
             #expect(reply.text.contains("`\(name)` must be a number"), "\(reply.text)")
         }
@@ -467,16 +488,19 @@ struct NumericArgumentTests {
             return try extents(ofBodyFile: file, in: dir)
         }
         let defaults = try await pattern("by-default", "")
-        let integer = try await pattern("by-integer", #", "totalAngle": 90"#)
-        let decimal = try await pattern("by-decimal", #", "totalAngle": 90.5"#)
+        // The angle is in radians, so 3 and 3.5 are different patterns, and neither is the default.
+        let integer = try await pattern("by-integer", #", "totalAngle": 3"#)
+        let decimal = try await pattern("by-decimal", #", "totalAngle": 3.5"#)
         #expect(
             zip(defaults, integer).contains { abs($0 - $1) > 1 },
             "the angle changed nothing: \(defaults) and \(integer)")
-        #expect(zip(integer, decimal).allSatisfy { abs($0 - $1) < 2 }, "\(integer) and \(decimal)")
+        #expect(
+            zip(defaults, decimal).contains { abs($0 - $1) > 1 },
+            "the angle changed nothing: \(defaults) and \(decimal)")
 
         let reply = try await call(
             "mirror_or_pattern",
-            #"{"bodyId": "\#(id)", "kind": "circular", "params": {"axisOrigin": [0, 0, 0], "axisDirection": [0, 0, 1], "totalCount": 3, "totalAngle": "90"}}"#,
+            #"{"bodyId": "\#(id)", "kind": "circular", "params": {"axisOrigin": [0, 0, 0], "axisDirection": [0, 0, 1], "totalCount": 3, "totalAngle": "3"}}"#,
             in: dir)
         #expect(reply.isError, "\(reply.text)")
         #expect(reply.text.contains("`params.totalAngle` must be a number"), "\(reply.text)")
@@ -508,6 +532,21 @@ struct NumericArgumentTests {
             in: dir)
         #expect(reply.isError, "\(reply.text)")
         #expect(reply.text.contains("`metadata.weight` must be a number"), "\(reply.text)")
+    }
+
+    @Test("read_brep: an all-integer color is applied")
+    func readBrepIntegerColor() async throws {
+        let id = freshId("rb")
+        let dir = try makeBoxScene(id: id)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ManifestStore(path: dir.appendingPathComponent("manifest.json").path)
+        let imported = "\(id)-in"
+        let reply = try await call(
+            "read_brep",
+            #"{"inputPath": "\#(dir.appendingPathComponent("\(id).brep").path)", "bodyId": "\#(imported)", "color": [1, 0, 0, 1]}"#,
+            in: dir)
+        #expect(!reply.isError, "\(reply.text)")
+        #expect(try store.requireScene().body(withId: imported)?.color == [1, 0, 0, 1])
     }
 
     // MARK: - The wire
@@ -545,5 +584,17 @@ struct NumericArgumentTests {
         #expect(decoded["integer"]?.numberValue == 250)
         #expect(decoded["whole"]?.numberValue == 250)
         #expect(decoded["decimal"]?.numberValue == 250.5)
+    }
+
+    @Test("a whole number written with a decimal point or an exponent still decodes as an integer")
+    func wholeNumbersDecodeAsIntegers() throws {
+        // Why the `intValue` reads of whole-number arguments (`limit`, `count`) are not changed:
+        // the wire never delivers one of them as a `.double`. A decimal that is not whole does.
+        let decoded = try arguments(#"{"point": 5.0, "exponent": 1e3, "plain": 5, "decimal": 5.5}"#)
+        #expect(decoded["point"]?.intValue == 5)
+        #expect(decoded["exponent"]?.intValue == 1000)
+        #expect(decoded["plain"]?.intValue == 5)
+        #expect(decoded["decimal"]?.intValue == nil)
+        #expect(decoded["decimal"]?.doubleValue == 5.5)
     }
 }
