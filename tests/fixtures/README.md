@@ -2,7 +2,7 @@
 
 `cylinder.brep` is the starter body of the Node end-to-end suite
 (`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
-its base at the origin, as OCCT BREP text (1,100 bytes, three faces). The suite copies it into a
+its base at the origin, as OCCT BREP text (three faces). The suite copies it into a
 fresh scene directory as the body `cyl`.
 
 The suite prefers a `body-0.brep` in the owner's iCloud Drive when there is one, which a developer
