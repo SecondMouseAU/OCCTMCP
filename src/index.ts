@@ -142,7 +142,9 @@ server.tool(
   "Get a reference guide for OCCTSwift API operations, OR a catalog of every " +
     "MCP tool this server exposes (category=mcp_tools). " +
     "Use this to look up available methods before writing a script, or to " +
-    "discover what tools you can call directly without writing Swift.",
+    "discover what tools you can call directly without writing Swift. The Swift " +
+    "server also answers category=script (the execute_script ScriptContext API); " +
+    "this server has no such category.",
   {
     category: z
       .enum([

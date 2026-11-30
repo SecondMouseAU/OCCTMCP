@@ -199,7 +199,7 @@ an `execute_script` author writes against (`category=script`, Swift server), or 
 OCCTSwift docs for the OCCT API categories.
 
 **Server:** Swift + Node (the Node server's categories are the generated OCCTSwift signature lists
-and `mcp_tools`; `script` is Swift only)
+and `mcp_tools`; `script` is Swift only, and the Node tool's description says so)
 
 **Parameters**
 

@@ -103,6 +103,16 @@ describe("tool descriptions (SecondMouseAU/OCCTMCP#299)", () => {
     assert.ok(!LENGTHS.includes("square"), "a length sentence says nothing about areas");
   });
 
+  it("get_api_reference says the script category is Swift only, and the enum has none", () => {
+    const text = description("get_api_reference");
+    assert.ok(text.includes("The Swift server also answers category=script"));
+    assert.ok(text.includes("this server has no such category"));
+    const tool = catalog.tools.find((t) => t.name === "get_api_reference");
+    const categories = tool.inputSchema.properties.category.enum;
+    assert.ok(Array.isArray(categories) && categories.includes("mcp_tools"));
+    assert.ok(!categories.includes("script"), "the Node server answers no script category");
+  });
+
   it("import_file says a STEP file is read at 1 mm", () => {
     assert.ok(
       description("import_file").includes(
