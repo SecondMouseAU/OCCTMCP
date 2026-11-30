@@ -156,7 +156,7 @@ struct QueryTopologyIndexTests {
         #expect(none.truncated == false)
     }
 
-    @Test("a JSON null index or indices is not given")
+    @Test("a JSON null index, indices, filter or limit is not given")
     func nullIsAbsent() async throws {
         let dir = try makeScene()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -165,6 +165,10 @@ struct QueryTopologyIndexTests {
         let nulls = try await query(client, "box", "face", ["index": .null, "indices": .null])
         #expect(!nulls.isError, "\(nulls.text)")
         #expect(nulls.rows.count == 6, "\(nulls.text)")
+
+        let one = try await query(
+            client, "box", "face", ["index": 2, "filter": .null, "limit": .null])
+        #expect(!one.isError && one.rows.count == 1, "\(one.text)")
     }
 
     // ── bad positions ─────────────────────────────────────────────────────
@@ -253,6 +257,9 @@ struct QueryTopologyIndexTests {
         let conflicts: [(label: String, extra: [String: Value])] = [
             ("index and filter", ["index": 0, "filter": ["surfaceType": "plane"]]),
             ("indices and filter", ["indices": [0, 1], "filter": ["minArea": 1.5]]),
+            // A JSON integer is not read as a number by the filter parser, so the filter it
+            // builds is empty; the conflict is still seen in the arguments as sent.
+            ("index and integer filter", ["index": 3, "filter": ["minArea": 10]]),
             ("index and limit", ["index": 0, "limit": 1]),
             ("indices and limit", ["indices": [0, 1], "limit": 5]),
             ("empty indices and limit", ["indices": [], "limit": 1]),
@@ -272,7 +279,31 @@ struct QueryTopologyIndexTests {
         #expect(!filtered.isError && filtered.rows.count == 2, "\(filtered.text)")
     }
 
-    @Test("face relations apply to an indexed face, and the unbounded-work guard does not")
+    @Test("a direct call with indices and a filter or limit is refused as well")
+    func conflictsInProcess() async throws {
+        let dir = try makeScene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ManifestStore(path: dir.appendingPathComponent("manifest.json").path)
+
+        let calls: [(label: String, filter: IntrospectionTools.TopologyFilter, limit: Int?)] = [
+            ("filter", .init(surfaceType: "plane"), nil),
+            ("area bound", .init(minArea: 10), nil),
+            ("limit", .init(), 1),
+        ]
+        for c in calls {
+            let result = await IntrospectionTools.queryTopology(
+                bodyId: "box", entity: "face", filter: c.filter, limit: c.limit, indices: [0],
+                store: store)
+            #expect(result.isError, "\(c.label) was accepted: \(result.text)")
+            #expect(result.text.contains("cannot be combined with `filter` or `limit`"), "\(c.label)")
+        }
+        // Control: the same indices alone are read.
+        let alone = await IntrospectionTools.queryTopology(
+            bodyId: "box", entity: "face", indices: [0], store: store)
+        #expect(!alone.isError, "\(alone.text)")
+    }
+
+    @Test("face relations apply to an indexed face, and the unbounded-work guard counts its rows")
     func relationsOnIndexedFaces() async throws {
         let dir = try makeScene()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -289,14 +320,23 @@ struct QueryTopologyIndexTests {
         try #require(some.rows.count == 2, "\(some.text)")
         #expect(same(some.rows[0], full.rows[5]) && same(some.rows[1], full.rows[2]), "\(some.text)")
 
-        // With the guard at 0 the full query refuses, and an explicit index list does not.
-        let guarded = options.merging(["maxUnlimitedFaces": 0]) { _, new in new }
+        // The guard counts the rows to compute, however they were chosen: a repeated or long
+        // list is bounded like a long scan, and the remedy it names is fewer indices.
+        let guarded = options.merging(["maxUnlimitedFaces": 2]) { _, new in new }
         let refused = try await query(client, "box", "face", guarded)
         #expect(refused.isError && refused.text.contains("needs a `limit` or a `filter`"), "\(refused.text)")
-        let one = try await query(
-            client, "box", "face", guarded.merging(["index": 1]) { _, new in new })
-        try #require(!one.isError && one.rows.count == 1, "\(one.text)")
-        #expect(same(one.rows[0], full.rows[1]))
+        for list in [[0, 1, 2], [1, 1, 1]] {
+            let tooMany = try await query(
+                client, "box", "face",
+                guarded.merging(["indices": .array(list.map(Value.int))]) { _, new in new })
+            #expect(tooMany.isError, "\(list) was accepted: \(tooMany.text)")
+            #expect(tooMany.text.contains("on 3 faces needs fewer `indices`"), "\(tooMany.text)")
+            #expect(tooMany.text.contains("now 2"), "\(tooMany.text)")
+        }
+        let fits = try await query(
+            client, "box", "face", guarded.merging(["indices": [1, 1]]) { _, new in new })
+        try #require(!fits.isError && fits.rows.count == 2, "\(fits.text)")
+        #expect(same(fits.rows[0], full.rows[1]) && same(fits.rows[1], full.rows[1]))
 
         // The relation options still need the entity to be a face.
         let edge = try await query(client, "box", "edge", ["index": 0, "includeNeighbors": true])

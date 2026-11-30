@@ -307,8 +307,8 @@ public enum IntrospectionTools {
     /// `indices` are positions in the same `Shape.faces()` / `.edges()` / `.vertices()` order the
     /// rows' own `index` shows, and the answer holds one row per entry, in the order given, built
     /// by the same code as a row of the full query (SecondMouseAU/OCCTMCP#298). They select
-    /// entities directly, so they cannot be combined with `filter` or `limit`, and an explicit
-    /// list stands in for them under the `maxUnlimitedFaces` guard.
+    /// entities directly, so they cannot be combined with `filter` or `limit`, and the
+    /// `maxUnlimitedFaces` guard counts the listed rows, repeats included.
     public static func queryTopology(
         bodyId: String,
         entity: String,
@@ -332,9 +332,7 @@ public enum IntrospectionTools {
         }
         if indices != nil, filter != TopologyFilter() || limit != nil {
             return .init(
-                "query_topology: `index` / `indices` read the entities they name, so they cannot be"
-                    + " combined with `filter` or `limit`.",
-                isError: true)
+                "query_topology: \(TopologyIndexSelection.conflictDescription)", isError: true)
         }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
@@ -372,13 +370,11 @@ public enum IntrospectionTools {
                 if let hi = filter.maxArea, a > hi { continue }
                 rows.append((i, face, kind, a))
             }
-            // Only guard unbounded work: an explicit `limit` or `indices` list is the caller's
-            // consent to the cost.
-            if wantsRelations, limit == nil, indices == nil,
-                rows.count > relations.maxUnlimitedFaces
-            {
+            // Only guard unbounded work: an explicit `limit` is the caller's consent to the cost.
+            if wantsRelations, limit == nil, rows.count > relations.maxUnlimitedFaces {
+                let remedy = indices == nil ? "a `limit` or a `filter`" : "fewer `indices`"
                 return .init(
-                    "includeNeighbors/oppositeFaces on \(rows.count) faces needs a `limit` or a `filter`"
+                    "includeNeighbors/oppositeFaces on \(rows.count) faces needs \(remedy)"
                         + " (or raise `maxUnlimitedFaces`, now \(relations.maxUnlimitedFaces)).",
                     isError: true)
             }
