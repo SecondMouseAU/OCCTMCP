@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-11-30 (fix/303-jww-block-limits)
+
+* **Update**: SecondMouseAU/OCCTMCP#303. `docs/reference/drawing-read.md` said a JWW solid fill inside a block is not counted, as of OCCTSwiftIO 2.0.0-beta.10 and fixed after it by SecondMouseAU/OCCTSwiftIO#81. On OCCTSwiftIO 2.0.0, which the pin has required since SecondMouseAU/OCCTMCP#301, it is counted, once for each reference that places the block. A new fixture, `solid-in-block.jww` (the builder's `solidInBlock()`), and a test hold the count: three fills, the top-level one and the block's placed twice, where v1.37.1-beta.10 reads the same file as one. The older dimension record inside a block is still not listed (its test passes on 2.0.0), so that sentence only names 2.0.0 now. The fixtures README rebuilds all thirteen files with the OCCTSwiftIO v2.0.0 builder (commit `a7965cb`); the twelve earlier ones are byte-identical to what the beta.10 builder wrote.
+
 ## 2026-11-28 (chore/repin-occtswift-4.0.0)
 
 * **Update**: Release v1.37.1. `serverVersion` is bumped to match the tag and the pins page says "as of v1.37.1". It is the stable form of the v1.37.1 line: the five sibling floors are the stable tags (below), so it is taken with `from: "1.37.1"` and requires OCCTSwift 4.0.0 or later. Beyond v1.37.1-beta.10 it carries #291 (`ecosystem.yml` parses and names OCCTSwiftInteraction), #295 (`highlight_selection` reads a blank `question` as none, #293) and the adoption of SwiftDXF 0.6 and SwiftJWW 2.0 in the drawing read tools (#300).

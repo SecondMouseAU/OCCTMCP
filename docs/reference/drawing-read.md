@@ -58,7 +58,7 @@ result.
   is rebuilt as a `DIMENSION` and marked `rebuilt: true`; a dimension value that nothing explains
   stays in the drawing as a loose text and has a warning that names it. Only the top level of a JWW
   is scanned for dimensions: loose dimension pieces inside a block are not rebuilt, and an older
-  dimension record inside a block is not listed (OCCTSwiftIO 2.0.0-beta.10, known limits), so a JWW
+  dimension record inside a block is not listed (OCCTSwiftIO 2.0.0, known limits), so a JWW
   whose dimensions are loose pieces in blocks can show none in `rebuiltDimensions` or
   `list_drawing_dimensions`. A stored dimension record in a block is listed. An older record is one
   from a file before Jw_cad 4.20, which keeps no measured points: at the top level it is not a
@@ -83,8 +83,9 @@ result.
   in `skipped` was not expanded (`expandBlocks` is false, the file does not define its block, or the
   expansion limit stopped short), and a warning says which. SwiftDXF 0.6 reads an `INSERT`'s
   `ATTRIB` records with it, so they are no longer counted as skipped (up to 0.5 they were).
-  A JWW solid fill inside a block is not counted: OCCTSwiftIO 2.0.0-beta.10 reports only top-level
-  fills (SecondMouseAU/OCCTSwiftIO#81 fixes it after that release).
+  A JWW solid fill inside a block is counted too, once for each reference that places the block
+  (OCCTSwiftIO 2.0.0; up to 2.0.0-beta.10 only the top-level fills were counted, so a drawing with
+  its fills in blocks had no warning at all).
 - **A hatch is not measurable**, and a spline leader is measured along its straight segments; see
   [`measure_drawing`](#measure_drawing).
 
