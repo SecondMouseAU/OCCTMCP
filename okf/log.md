@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-11-30 (fix/302-integration-fixture)
+
+* **Update**: SecondMouseAU/OCCTMCP#302. The nightly `integration` job passes for the first time. It had failed on all 53 runs it had, in the first hook of `tests/integration/canonical-chain.test.mjs`, because the starter body the test looks for, `tests/fixtures/cylinder.brep`, was never added (the other candidate is a file in the owner's iCloud Drive, which a runner lacks), so none of its 21 tests ran. The fixture is a cylinder of radius 10 and height 20 written by OCCTSwift 4.0.0, with its script and rebuild steps in `tests/fixtures/README.md`. A manual run of the workflow on the branch passed all 21 tests in about six minutes, `export_scene` and `inspect_assembly` (which go through `occtkit run`) included. The job stays out of `ci-gate`: its header asks for a run of greens first, and this is the first.
+
 ## 2026-11-30 (fix/303-jww-block-limits)
 
 * **Update**: SecondMouseAU/OCCTMCP#303. `docs/reference/drawing-read.md` said a JWW solid fill inside a block is not counted, as of OCCTSwiftIO 2.0.0-beta.10 and fixed after it by SecondMouseAU/OCCTSwiftIO#81. On OCCTSwiftIO 2.0.0, which the pin has required since SecondMouseAU/OCCTMCP#301, it is counted, once for each reference that places the block. A new fixture, `solid-in-block.jww` (the builder's `solidInBlock()`), and a test hold the count: three fills, the top-level one and the block's placed twice, where v1.37.1-beta.10 reads the same file as one. The older dimension record inside a block is still not listed (its test passes on 2.0.0), so that sentence only names 2.0.0 now. The fixtures README rebuilds all thirteen files with the OCCTSwiftIO v2.0.0 builder (commit `a7965cb`); the twelve earlier ones are byte-identical to what the beta.10 builder wrote.
