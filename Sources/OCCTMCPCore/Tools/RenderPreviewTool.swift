@@ -174,9 +174,8 @@ public enum RenderPreviewTool {
             measurements = AnnotationsRenderer.measurements(from: sidecar)
         }
 
-        guard let renderer = OffscreenRenderer() else {
-            return .init(
-                "OffscreenRenderer init failed (no Metal device available).", isError: true)
+        guard let renderer = RendererAccess.make() else {
+            return .init(RendererAccess.failureMessage(), isError: true)
         }
 
         var renderOptions = OffscreenRenderOptions(

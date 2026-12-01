@@ -243,6 +243,14 @@ In Claude Code's `.mcp.json`:
 }
 ```
 
+To run the server from somewhere other than the build directory, install it with
+`scripts/install-server.sh` (`--prefix DIR`, default `~/.local/bin`; `--from DIR`, default
+`.build/release`). It copies the binary and `OCCTSwiftViewport_OCCTSwiftViewport.bundle` together.
+The server renders through OCCTSwiftViewport, which reads its shaders from that bundle in the
+binary's own directory, so a binary copied alone cannot render: every tool that renders answers an
+error that names the bundle (v1.38.0 and earlier ended the server process instead,
+[#311](https://github.com/SecondMouseAU/OCCTMCP/issues/311)).
+
 The Swift package is published on the [Swift Package Index](https://swiftpackageindex.com/SecondMouseAU/OCCTMCP).
 
 ### Node implementation

@@ -244,9 +244,8 @@ public enum HeatmapTools {
         }
         guard !bodies.isEmpty else { return .init("No coloured surface produced.", isError: true) }
 
-        guard let renderer = OffscreenRenderer() else {
-            return .init(
-                "OffscreenRenderer init failed (no Metal device available).", isError: true)
+        guard let renderer = RendererAccess.make() else {
+            return .init(RendererAccess.failureMessage(), isError: true)
         }
         var ro = OffscreenRenderOptions(
             width: options.width, height: options.height,
@@ -327,9 +326,8 @@ public enum HeatmapTools {
         solidVB.color.w = 1
 
         let bodies = [solidVB, meshVB]
-        guard let renderer = OffscreenRenderer() else {
-            return .init(
-                "OffscreenRenderer init failed (no Metal device available).", isError: true)
+        guard let renderer = RendererAccess.make() else {
+            return .init(RendererAccess.failureMessage(), isError: true)
         }
         var ro = OffscreenRenderOptions(
             width: options.width, height: options.height,
