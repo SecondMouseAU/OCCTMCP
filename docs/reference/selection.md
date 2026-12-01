@@ -48,10 +48,7 @@ the filter matches fewer, so it is not a match count (SecondMouseAU/OCCTMCP#296)
 (SecondMouseAU/OCCTMCP#315) is the match count: how many entities passed the filter, counted before
 `limit` applies, so with no filter it equals `total` (`1` for `body`), and when `truncated` is true it
 is the size of the whole match. `selections` holds the matches, up to `limit`, and `truncated` is
-true when `matched` is more than the rows it holds. A vertex whose point cannot be read is counted
-in `total` and is never selected, so `matched` would fall short of `total` with no filter; the code
-skips it (`vertexPoint` returning nil) and a vertex of a real body has a point, so none was produced
-here. The registry retains these until `clear_selections` is called or the session
+true when `matched` is more than the rows it holds. The registry retains these until `clear_selections` is called or the session
 ends. Edge anchors (#119) also carry `endpoints` (`[start, end]`, every edge kind) plus a unit
 `direction` for LINE edges, and `circleCenter`/`radius`/`axis`/`startAngle`/`endAngle` (radians,
 measured from the circle's own xAxis) for CIRCULAR edges.

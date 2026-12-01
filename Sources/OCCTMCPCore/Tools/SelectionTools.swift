@@ -191,8 +191,9 @@ public enum SelectionTools {
             // anyway. subShapes(ofType: .vertex) gives real vertex Shapes
             // to resolve through graphIndex(...).
             for (i, vertexShape) in shape.subShapes(ofType: .vertex).enumerated() {
-                totalScanned += 1
+                // Counted after the point is read, so `total` and `matched` agree with no filter.
                 guard let point = vertexPoint(vertexShape) else { continue }
+                totalScanned += 1
                 let index = graphIndex(for: vertexShape, kind: .vertex, in: graph, fallback: i)
                 let uid = graph.uid(
                     ofNodeKind: Int(BRepGraph.NodeKind.vertex.rawValue), index: index)
