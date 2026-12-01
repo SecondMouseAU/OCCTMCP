@@ -206,9 +206,17 @@ and `mcp_tools`; `script` is Swift only, and the Node tool's description says so
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `category` | string | no | `'mcp_tools'` for the live tool catalog (the default); `'script'` for the `execute_script` script API (`ScriptContext` and what the harness provides); any other value returns a pointer to the OCCTSwift sources / docs. |
+| `tool` | string, or string[] | no | Swift only. With `category: 'mcp_tools'` (the default): a tool name, or an array of names, to answer only those tools. An unknown name is an error that names it and lists every valid name. An empty array is an error. Not combined with `family`. |
+| `family` | string | no | Swift only. With `category: 'mcp_tools'` (the default): a tool family, one of the `docs/reference/` page names (`annotations`, `construction`, `core`, `drawing-read`, `engineering`, `introspection`, `io`, `mesh-analysis`, `mesh-visualization`, `reconstruction`, `scene-mutation`, `selection`, `topology-graph`), to answer only that family's tools. An unknown family is an error that lists the families. Not combined with `tool`. |
 
 **Returns**: When `category` is `"mcp_tools"`: the full JSON Schema of every registered tool,
-suitable for LLM auto-discovery. When it is `"script"`: plain text, a few KB, naming the template,
+suitable for LLM auto-discovery, as compact JSON (`{"count": N, "tools": [...]}`, tools in the
+server's catalog order). With `tool` or `family` the same shape holds only the tools asked for, in
+catalog order and each once, with `count` the number of them: `tool: "query_topology"` is one
+entry of about 4 KB where the whole catalog is about 100 KB. `tool` and `family` apply to
+`mcp_tools` only, so either with another category is an error, and a JSON null counts as not
+given. A tool an embedding host registered (see Embedding below) is answered by `tool` and belongs
+to no family. When `category` is `"script"`: plain text, a few KB, naming the template,
 every `ScriptContext` call with its signature, `ScriptContext.Colors`, `ScriptError`, what the
 server does with a run (a clean run replaces the scene; a failing, non-zero or `ctx.fail` run leaves
 it as it was) and the OCCTSwift habits a script needs (optionals unwrapped with `guard let`, the
@@ -221,6 +229,16 @@ pointer to OCCTSwift source documentation.
 ```json
 // tool call arguments (request the live tool catalog)
 { "category": "mcp_tools" }
+```
+
+```json
+// tool call arguments (Swift: one tool's description and schema, a few KB)
+{ "tool": "query_topology" }
+```
+
+```json
+// tool call arguments (Swift: a family, the tools of docs/reference/selection.md)
+{ "family": "selection" }
 ```
 
 ```json
@@ -238,11 +256,14 @@ pointer to OCCTSwift source documentation.
 
 **Notes**: Call this at session start with `category: "mcp_tools"` to let the LLM discover the
 full tool surface without relying on static documentation. The `mcp_tools` answer is large (it is
-every tool's description and JSON Schema in one text, about 97 KB for the 83 tools), which some
-clients refuse to show inline: read the tool descriptions from the client's own tool list when it
-has one, and call `get_api_reference` with `category: "script"` before writing `execute_script` code. The
-`script` text is written from the pinned OCCTSwiftScripts `ScriptContext`
-(`ScriptReference.checkedAgainst`), and a test fails when the pin moves until it is re-read.
+every tool's description and JSON Schema in one text, about 97 KB for the 83 tools, compact JSON
+since SecondMouseAU/OCCTMCP#317 and 130 KB when it was indented), which some clients refuse to show
+inline: ask for the tool or family you need with `tool` or `family` (one tool is a few KB at most, and
+the largest family, `mesh-analysis`, is about a quarter of the catalog), read the tool descriptions
+from the client's own tool list when it has one, and call `get_api_reference` with
+`category: "script"` before writing `execute_script` code. The `script` text is written from the
+pinned OCCTSwiftScripts `ScriptContext` (`ScriptReference.checkedAgainst`), and a test fails when
+the pin moves until it is re-read.
 
 ---
 
@@ -290,7 +311,8 @@ let server = await makeOCCTMCPServer(extraTools: [
 - If several extras share a name, the last one in the array wins.
 - A handler that throws produces an error result (`isError: true`); the server keeps running.
 - `get_api_reference` with `category: "mcp_tools"` lists the live catalog, so it includes the extra
-  tools and omits any built-in they replaced.
+  tools and omits any built-in they replaced. Its `tool` argument answers an extra by name; its
+  `family` argument names the built-in families only, so an extra is in none of them.
 - With no extras (the default) the catalog and behaviour are unchanged.
 
 ### What an extra tool can hold, add and report
