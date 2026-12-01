@@ -399,7 +399,7 @@ struct NumericArgumentTests {
         #expect(reply.text.contains("`scale` must be a number"), "\(reply.text)")
     }
 
-    @Test("transform_body: a scale of 0, even as a whole number, and a non-finite one are refused by name")
+    @Test("transform_body: a scale of 0 (even a whole number) or a non-finite one is refused")
     func transformBodyZeroScale() async throws {
         let id = freshId("tz")
         let dir = try makeBoxScene(id: id)

@@ -127,8 +127,8 @@ struct ConstructionToolsErrorPathTests {
     // ── transform_body: scale (SecondMouseAU/OCCTMCP#314) ───────────────────
 
     /// A scene of "box", a 10 x 20 x 30 box whose x runs 95 to 105 (so a reflection through the
-    /// origin moves it), "cyl", a cylinder of radius 10 and height 20 standing on z = 0, and "ball",
-    /// a sphere of radius 10 at the origin.
+    /// origin moves it), "cyl", a cylinder of radius 10 and height 20 standing on z = 0, and
+    /// "ball", a sphere of radius 10 at the origin.
     ///
     /// The three answer the kernel's scale differently, which is why each is here: for a factor
     /// of 0 the cylinder gives nil and the box and the sphere an invalid shape, and for 1e200 the
@@ -186,7 +186,8 @@ struct ConstructionToolsErrorPathTests {
                         store: store, history: SceneHistory())
                     let label = "\(body) scale \(scale) output \(output ?? "in place")"
                     #expect(result.isError, "\(label): \(result.text)")
-                    #expect(result.text.contains("`scale` must not be 0"), "\(label): \(result.text)")
+                    #expect(
+                        result.text.contains("`scale` must not be 0"), "\(label): \(result.text)")
                     #expect(!result.text.contains("Scale failed"), "\(label): \(result.text)")
                     #expect(!result.text.contains("Failed to write"), "\(label): \(result.text)")
                     #expect(try contents(of: store) == before, "\(label)")
@@ -215,7 +216,7 @@ struct ConstructionToolsErrorPathTests {
         }
     }
 
-    @Test("transform_body: a negative scale scales by its magnitude and reflects through the origin")
+    @Test("transform_body: a negative scale scales by its magnitude and reflects the body")
     func transformScaleNegative() async throws {
         let store = try scaleScene()
         defer { cleanup(store) }
