@@ -146,7 +146,11 @@ Minimum distance between two scene bodies, or between two sub-shapes of them. Re
 | `to` | string | no | Sub-shape to measure to, same forms as `from`. |
 | `computeContacts` | boolean | no | Also return up to 32 contact pairs (closest point pairs). |
 
-**Returns**: JSON object with `minDistance` (minimum gap in model units), `isParallel` and `contacts`. `contacts` is empty unless `computeContacts` is true, in which case it holds up to 32 pairs, each with `fromPoint`, `toPoint` and `distance`. A sub-shape measurement returns the same shape.
+**Returns**: JSON object with `minDistance` (minimum gap in model units), `contacts` and, for a pair of planar faces, `isParallel`. `contacts` is empty unless `computeContacts` is true, in which case it holds up to 32 pairs, each with `fromPoint`, `toPoint` and `distance`. A sub-shape measurement returns the same shape.
+
+`isParallel` is present only when both ends are single planar faces; a body that is itself one planar face (a sheet body) counts. It is `true` when their normals are parallel or antiparallel within 1e-4 radians (0.0057 degrees, OCCTSwift's own default for `Face.isParallel`), so two faces on the same plane count as parallel, and `false` otherwise. For anything else (any other whole body, an edge, a vertex, or a face whose surface is not classed as a plane, such as a cylinder side or a flat face stored as a B-spline surface) the key is absent: parallelism is not defined there, so `false` would say something the tool cannot know. The same rule holds with `computeContacts` on or off, since it depends on the two shapes and not on the contact pairs. Before SecondMouseAU/OCCTMCP#297 the field was the literal `false` for every pair.
+
+The Node server's `measure_distance` passes `occtkit`'s `measure-distance` result through unchanged, and as of OCCTSwiftScripts 1.7.1 that verb writes `isParallel: false` for every pair without computing it. On the Node server the field carries no information; ignore it.
 
 A `face[N]` / `edge[N]` reference uses the `query_topology` labels, which are `Shape.faces()` / `Shape.edges()` order. A `selectionId` instead embeds a BRepGraph node index, and resolves through the body's retained graph; never hand-build one from a `face[N]` label. Vertices are measured through `selectionId` only. A `from` or `to` left out measures that side's whole body, and a reference that does not resolve is an error, never a silent whole-body measurement.
 
@@ -157,10 +161,9 @@ A `face[N]` / `edge[N]` reference uses the `query_topology` labels, which are `S
 { "fromBodyId": "shaft", "toBodyId": "bearing", "computeContacts": true }
 ```
 ```json
-// example result
+// example result: two whole bodies, so no isParallel
 {
   "minDistance": 0.05,
-  "isParallel": false,
   "contacts": [
     { "fromPoint": [12.5, 0.0, 30.0], "toPoint": [12.55, 0.0, 30.0], "distance": 0.05 }
   ]
@@ -171,6 +174,10 @@ Two faces of one body (#249):
 
 ```json
 { "fromBodyId": "bracket", "from": "face[0]", "to": "face[2]" }
+```
+```json
+// example result: opposite faces of a slab, normals (0, 0, -1) and (0, 0, 1)
+{ "minDistance": 67.5, "isParallel": true, "contacts": [] }
 ```
 
 **Notes**: This is the **minimum gap** metric, not surface deviation. For comparing a reconstruction against a reference mesh use [`measure_deviation`](#measure_deviation) instead. A result of ≈0 means bodies are touching or penetrating; it does not indicate the amount of overlap.
