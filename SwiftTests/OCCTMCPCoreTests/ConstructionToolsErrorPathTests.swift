@@ -124,6 +124,170 @@ struct ConstructionToolsErrorPathTests {
         #expect(result.isError)
     }
 
+    // ── transform_body: scale (SecondMouseAU/OCCTMCP#314) ───────────────────
+
+    /// A scene of "box", a 10 x 20 x 30 box whose x runs 95 to 105 (so a reflection through the
+    /// origin moves it), and "cyl", a cylinder of radius 10 and height 20 standing on z = 0.
+    ///
+    /// The two answer `Shape.scaled(by: 0)` differently: nil for the cylinder, an invalid shape
+    /// for the box.
+    func scaleScene() throws -> ManifestStore {
+        let dir = NSTemporaryDirectory() + "occtmcp-scale-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let centred = try #require(Shape.box(width: 10, height: 20, depth: 30))
+        let box = try #require(centred.translated(by: SIMD3(100, 0, 0)))
+        let cyl = try #require(Shape.cylinder(radius: 10, height: 20))
+        try Exporter.writeBREP(shape: box, to: URL(fileURLWithPath: "\(dir)/box.brep"))
+        try Exporter.writeBREP(shape: cyl, to: URL(fileURLWithPath: "\(dir)/cyl.brep"))
+        let store = ManifestStore(path: "\(dir)/manifest.json")
+        try store.write(
+            ScriptManifest(
+                version: 1, timestamp: Date(), description: "scale",
+                bodies: [
+                    BodyDescriptor(id: "box", file: "box.brep", color: [1, 0, 0, 1]),
+                    BodyDescriptor(id: "cyl", file: "cyl.brep", color: [0, 1, 0, 1]),
+                ]))
+        return store
+    }
+
+    /// Every file in the scene directory by name, so a refused call is shown to have written
+    /// nothing and changed nothing.
+    func contents(of store: ManifestStore) throws -> [String: Data] {
+        let dir = dirOf(store)
+        var files: [String: Data] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: dir) {
+            files[name] = try Data(contentsOf: URL(fileURLWithPath: "\(dir)/\(name)"))
+        }
+        return files
+    }
+
+    /// The shape in the file that `bodyId` names in the manifest.
+    func shape(of bodyId: String, in store: ManifestStore) throws -> Shape {
+        let file = try #require(try store.requireScene().body(withId: bodyId)?.file)
+        return try Shape.loadBREP(fromPath: "\(dirOf(store))/\(file)")
+    }
+
+    @Test("transform_body: a scale of 0 names `scale` and says why, whatever the kernel answers")
+    func transformScaleZero() async throws {
+        for body in ["box", "cyl"] {
+            for scale in [0.0, -0.0] {
+                for output in [nil, "out"] as [String?] {
+                    let store = try scaleScene()
+                    defer { cleanup(store) }
+                    let before = try contents(of: store)
+                    let result = await ConstructionTools.transformBody(
+                        bodyId: body,
+                        options: .init(scale: scale, inPlace: output == nil, outputBodyId: output),
+                        store: store, history: SceneHistory())
+                    let label = "\(body) scale \(scale) output \(output ?? "in place")"
+                    #expect(result.isError, "\(label): \(result.text)")
+                    #expect(result.text.contains("`scale` must not be 0"), "\(label): \(result.text)")
+                    #expect(!result.text.contains("Scale failed"), "\(label): \(result.text)")
+                    #expect(!result.text.contains("Failed to write"), "\(label): \(result.text)")
+                    #expect(try contents(of: store) == before, "\(label)")
+                }
+            }
+        }
+    }
+
+    @Test("transform_body: a scale that is not finite names `scale`")
+    func transformScaleNotFinite() async throws {
+        for body in ["box", "cyl"] {
+            for scale in [Double.nan, .infinity, -.infinity] {
+                let store = try scaleScene()
+                defer { cleanup(store) }
+                let before = try contents(of: store)
+                let result = await ConstructionTools.transformBody(
+                    bodyId: body, options: .init(scale: scale), store: store,
+                    history: SceneHistory())
+                let label = "\(body) scale \(scale)"
+                #expect(result.isError, "\(label): \(result.text)")
+                #expect(
+                    result.text.contains("`scale` must be a finite number (got \(scale))"),
+                    "\(label): \(result.text)")
+                #expect(try contents(of: store) == before, "\(label)")
+            }
+        }
+    }
+
+    @Test("transform_body: a negative scale scales by its magnitude and reflects through the origin")
+    func transformScaleNegative() async throws {
+        let store = try scaleScene()
+        defer { cleanup(store) }
+
+        // The box spans x 95 to 105, y -10 to 10, z -15 to 15. Reflected and doubled it spans
+        // x -210 to -190, y -20 to 20, z -30 to 30. A scale of -2 that only scaled would leave it
+        // at x 190 to 210, and one that only reflected would leave its size alone.
+        let box = await ConstructionTools.transformBody(
+            bodyId: "box", options: .init(scale: -2, inPlace: false, outputBodyId: "flipped"),
+            store: store, history: SceneHistory())
+        #expect(!box.isError, "\(box.text)")
+        let flipped = try shape(of: "flipped", in: store)
+        let bounds = try #require(flipped.bounds)
+        let tolerance = 1e-3
+        #expect(abs(bounds.min.x - -210) < tolerance && abs(bounds.max.x - -190) < tolerance)
+        #expect(abs(bounds.min.y - -20) < tolerance && abs(bounds.max.y - 20) < tolerance)
+        #expect(abs(bounds.min.z - -30) < tolerance && abs(bounds.max.z - 30) < tolerance)
+        #expect(flipped.isValid)
+        let volume = try #require(flipped.volume)
+        #expect(abs(volume - 48000) < 1e-3, "volume \(volume), not 8 times 6000")
+
+        // The cylinder stands on z = 0, so the reflection puts it under the plane.
+        let cyl = await ConstructionTools.transformBody(
+            bodyId: "cyl", options: .init(scale: -1, inPlace: false, outputBodyId: "under"),
+            store: store, history: SceneHistory())
+        #expect(!cyl.isError, "\(cyl.text)")
+        let under = try shape(of: "under", in: store)
+        let underBounds = try #require(under.bounds)
+        #expect(abs(underBounds.min.z - -20) < tolerance && abs(underBounds.max.z) < tolerance)
+        #expect(under.isValid)
+    }
+
+    @Test("transform_body: a scale of 2 doubles the extents of a box")
+    func transformScaleTwo() async throws {
+        let store = try scaleScene()
+        defer { cleanup(store) }
+        let result = await ConstructionTools.transformBody(
+            bodyId: "box", options: .init(scale: 2), store: store, history: SceneHistory())
+        #expect(!result.isError, "\(result.text)")
+        let bounds = try #require(try shape(of: "box", in: store).bounds)
+        let extents = bounds.max - bounds.min
+        #expect(abs(extents.x - 20) < 1e-3, "\(extents)")
+        #expect(abs(extents.y - 40) < 1e-3, "\(extents)")
+        #expect(abs(extents.z - 60) < 1e-3, "\(extents)")
+    }
+
+    @Test("transform_body: a scale that collapses the body is an error that names `scale`")
+    func transformScaleCollapses() async throws {
+        // 1e-15 leaves the kernel an invalid shape for both bodies. The box also survives 1e-9
+        // and the cylinder does not, so no one cut-off in `scale` separates them.
+        for body in ["box", "cyl"] {
+            let store = try scaleScene()
+            defer { cleanup(store) }
+            let before = try contents(of: store)
+            let result = await ConstructionTools.transformBody(
+                bodyId: body, options: .init(scale: 1e-15), store: store, history: SceneHistory())
+            #expect(result.isError, "\(body): \(result.text)")
+            #expect(result.text.contains("Scaling by 1e-15"), "\(body): \(result.text)")
+            #expect(result.text.contains("`scale`"), "\(body): \(result.text)")
+            #expect(try contents(of: store) == before, "\(body)")
+        }
+    }
+
+    @Test("transform_body: a scale the kernel returns no shape for keeps its own message")
+    func transformScaleKernelRefuses() async throws {
+        // Measured against OCCTSwift 4.0.0: `Shape.scaled(by: 1e150)` of a box is nil.
+        let store = try scaleScene()
+        defer { cleanup(store) }
+        let before = try contents(of: store)
+        let result = await ConstructionTools.transformBody(
+            bodyId: "box", options: .init(scale: 1e150), store: store, history: SceneHistory())
+        #expect(result.isError, "\(result.text)")
+        #expect(result.text.contains("Scale failed"), "\(result.text)")
+        #expect(result.text.contains("`scale` of 1e+150"), "\(result.text)")
+        #expect(try contents(of: store) == before)
+    }
+
     // ── boolean_op ──────────────────────────────────────────────────────────
 
     @Test("boolean_op: no scene is an error")

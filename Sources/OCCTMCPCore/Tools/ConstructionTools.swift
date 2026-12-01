@@ -37,12 +37,33 @@ public enum ConstructionTools {
         }
     }
 
+    /// Why `scale` cannot be handed to the kernel, or nil when it can.
+    ///
+    /// OCCTSwift's `Shape.scaled(by:)` does not refuse a zero or NaN factor itself: it answers nil
+    /// for some bodies (a cylinder) and an invalid shape for others (a box, a sphere), and the
+    /// message that followed named neither the argument nor the rule. A negative factor is not
+    /// refused, because the kernel scales by its magnitude and reflects the body through the origin.
+    static func scaleRefusal(_ scale: Double) -> String? {
+        guard scale.isFinite else {
+            return "`scale` must be a finite number (got \(scale))."
+        }
+        guard scale != 0 else {
+            return "`scale` must not be 0: a body scaled by 0 collapses to a point, which the "
+                + "kernel cannot keep. Give a positive number (a negative one also reflects the "
+                + "body through the origin)."
+        }
+        return nil
+    }
+
     public static func transformBody(
         bodyId: String,
         options: TransformOptions,
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let scale = options.scale, let refusal = scaleRefusal(scale) {
+            return .init(refusal, isError: true)
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
@@ -99,7 +120,9 @@ public enum ConstructionTools {
         }
         if let s = options.scale {
             guard let next = current.scaled(by: s) else {
-                return .init("Scale failed.", isError: true)
+                return .init(
+                    "Scale failed: the kernel returned no shape for a `scale` of \(s).",
+                    isError: true)
             }
             current = next
         }
@@ -114,6 +137,12 @@ public enum ConstructionTools {
         do {
             try Exporter.writeBREP(shape: current, to: URL(fileURLWithPath: outputPath))
         } catch {
+            if case Exporter.ExportError.invalidShape = error, let s = options.scale {
+                return .init(
+                    "Scaling by \(s) gave a shape the kernel reports as invalid, so nothing was "
+                        + "written. A `scale` small enough to collapse the body does this.",
+                    isError: true)
+            }
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
