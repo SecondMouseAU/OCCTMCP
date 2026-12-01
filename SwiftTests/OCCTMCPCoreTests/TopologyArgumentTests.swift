@@ -89,6 +89,33 @@ struct TopologyArgumentTests {
         #expect(limit.isError && limit.text.contains("`limit` must be an integer"), "\(limit.text)")
     }
 
+    // MARK: - a list is read first
+
+    @Test("a list given with a bad filter or limit is the conflict, not the type error")
+    func theListConflictComesFirst() async throws {
+        let dir = try scene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let conflict = "cannot be combined with `filter` or `limit`"
+        let calls = [
+            #""index": 0, "filter": "planar""#, #""indices": [0], "filter": 5"#,
+            #""index": 0, "limit": "1""#, #""indices": [0, 1], "limit": 1.5"#,
+            #""indices": [0], "limit": 0"#, #""index": 1, "limit": -1"#,
+            #""indices": [], "filter": "planar", "limit": "x""#,
+        ]
+        for members in calls {
+            let reply = try await call(.query, members, in: dir)
+            #expect(reply.isError, "accepted \(members): \(reply.text)")
+            #expect(reply.text.contains(conflict), "\(members): \(reply.text)")
+            #expect(!reply.text.contains("must be"), "\(members): \(reply.text)")
+        }
+        // The same filter and limit without the list are the type errors.
+        let alone = try await call(.query, #""filter": "planar""#, in: dir)
+        #expect(alone.text.contains("`filter` must be an object"), "\(alone.text)")
+        // Control: a list on its own is read.
+        let plain = try await call(.query, #""indices": [0, 1]"#, in: dir)
+        #expect(try plain.rows("results").count == 2, "\(plain.text)")
+    }
+
     // MARK: - what is unchanged
 
     @Test("limit 1 and an absent, null or empty filter behave as before", arguments: Tool.both)
