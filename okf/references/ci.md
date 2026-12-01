@@ -26,8 +26,11 @@ generated: { by: claude-code/sonnet-5, at: 2026-10-07 }
 - **Node CI uses `npx tsc`, not `npm run build`.** The `prebuild` hook regenerates
   `src/api-reference.ts` from `~/Projects/OCCTSwift`, which exists only on a dev machine, and it
   rewrites a committed file.
-- **`integration.yml` is not blocking.** It builds `occtkit` from OCCTSwiftScripts on the runner, a
-  step that has not yet run green. Until it has, a red there is information, not a merge gate.
+- **`integration.yml` is not blocking.** It builds `occtkit` from OCCTSwiftScripts at the revision
+  in `Package.resolved` and runs the Node suite from `tests/fixtures/cylinder.brep`. That fixture was
+  missing until SecondMouseAU/OCCTMCP#302, so the suite failed in its first hook on every nightly
+  run before it. It first ran green on 2026-11-30 (a manual run, about six minutes). Until it has a
+  run of greens after that, a red there is information, not a merge gate.
 - **A tool failure is not a JSON-RPC error.** Integration tests read `result.isError`
   (`expectToolOK` in `IntegrationTests.swift`); `resp["error"] == nil` holds for a failed tool.
 
