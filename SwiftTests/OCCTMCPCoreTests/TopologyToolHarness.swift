@@ -73,6 +73,12 @@ enum TopologyToolHarness {
     /// Calls `tool` through `dispatch` with `json` decoded as the arguments.
     static func call(_ tool: String, _ json: String, in dir: URL) async throws -> Reply {
         let arguments = try JSONDecoder().decode([String: Value].self, from: Data(json.utf8))
+        return await call(tool, arguments, in: dir)
+    }
+
+    /// Calls `tool` through `dispatch` with `arguments` built in process, for a value JSON text
+    /// cannot carry (NaN, infinity).
+    static func call(_ tool: String, _ arguments: [String: Value], in dir: URL) async -> Reply {
         let result = await OCCTMCPPaths.withOutputDirectory(dir) {
             await dispatch(callName: tool, arguments: arguments)
         }

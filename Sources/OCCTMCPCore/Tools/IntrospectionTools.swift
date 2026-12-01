@@ -284,23 +284,8 @@ public enum IntrospectionTools {
         public init() {}
     }
 
-    public struct TopologyFilter: Equatable {
-        public var surfaceType: String?
-        public var curveType: String?
-        public var minArea: Double?
-        public var maxArea: Double?
-        public init(
-            surfaceType: String? = nil,
-            curveType: String? = nil,
-            minArea: Double? = nil,
-            maxArea: Double? = nil
-        ) {
-            self.surfaceType = surfaceType
-            self.curveType = curveType
-            self.minArea = minArea
-            self.maxArea = maxArea
-        }
-    }
+    /// The filter `query_topology` takes, which is the one `select_topology` takes.
+    public typealias TopologyFilter = SelectionTools.Filter
 
     /// Lists the faces, edges or vertices of a body, or just the ones named by `indices`.
     ///
@@ -364,11 +349,12 @@ public enum IntrospectionTools {
             var rows: [(index: Int, face: Face, kind: String, area: Double)] = []
             for (i, face) in candidates(allFaces, at: indices) {
                 let kind = String(describing: face.surfaceType)
-                if let want = filter.surfaceType, want != kind { continue }
-                let a = face.area()
-                if let lo = filter.minArea, a < lo { continue }
-                if let hi = filter.maxArea, a > hi { continue }
-                rows.append((i, face, kind, a))
+                lazy var area = face.area()
+                lazy var normal = SelectionTools.faceCenterAndNormal(face: face).1
+                guard filter.matchesFace(surfaceType: kind, area: area, normal: normal) else {
+                    continue
+                }
+                rows.append((i, face, kind, area))
             }
             // Only guard unbounded work: an explicit `limit` is the caller's consent to the cost.
             if wantsRelations, limit == nil, rows.count > relations.maxUnlimitedFaces {
@@ -432,7 +418,7 @@ public enum IntrospectionTools {
             totalScanned = allEdges.count
             for (i, edge) in candidates(allEdges, at: indices) {
                 let kind = String(describing: edge.curveType)
-                if let want = filter.curveType, want != kind { continue }
+                guard filter.matchesEdge(curveType: kind, length: edge.length) else { continue }
                 let geom = SelectionTools.edgeGeometryFields(edge: edge)
                 results.append(
                     .init(
