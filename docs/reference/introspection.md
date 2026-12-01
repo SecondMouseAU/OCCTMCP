@@ -97,7 +97,7 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | Body to query. |
 | `entity` | string (enum) | yes | Entity kind: `face`, `edge`, or `vertex`. |
-| `filter` | object | no | Optional filter: `surfaceType`, `curveType`, `minArea`, `maxArea`. |
+| `filter` | object | no | Optional filter: `surfaceType`, `curveType`, `minArea`, `maxArea`. On the Swift server `minArea` and `maxArea` take a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296). `null` reads as no bound. |
 | `limit` | integer (≥1) | no | Maximum number of results to return. |
 | `includeNeighbors` | boolean | no | Face only (#199). Add `neighbors`, `neighborCount` and `neighborsTruncated` to each face. Default false. |
 | `neighborLimit` | integer (≥1) | no | Face only. Per-face cap on `neighbors`. Default 16. `neighborCount` always reports the true number. |
@@ -107,20 +107,25 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 
 `includeNeighbors` and `oppositeFaces` with any `entity` other than `face` are errors.
 
-**Returns**: Array of matching topology entries, each with its stable ID, an `index` (the `N` in `face[N]`, in `Shape.faces()/.edges()/.vertices()` enumeration order: the same `index` `get_selection` reports for the same entity, but NOT the index embedded in a `selectionId`, which is a BRepGraph node index that only coincides for faces; call `select_topology` to mint a `selectionId` rather than composing one by hand), and geometric properties (type, area/length as applicable). Face entries (#197) also carry `center` (a point at the surface's UV midpoint, which can lie off a heavily trimmed face) and `normal` at that point, so faces can be compared without selecting each one first. With `includeNeighbors` (#199), a face also carries `neighbors` (`[{index, convexity, sharedEdgeCount}]`, ascending `index`, all in `Shape.faces()` order so they match `face[N]` and `get_selection`'s `index`), `neighborCount` (the true count) and `neighborsTruncated` (true when `neighborLimit` cut the list). On a compound where two solids share a face, the shared face's occurrences merge into one entry and their shared-edge counts add. With `oppositeFaces`, a planar face also carries `oppositeFace` (`{index, distance, method}`), the nearest planar face that is anti-parallel, lies behind this face along its outward normal, and overlaps it when both are projected into this face's plane (ties go to the lower index). It is advisory: absent for non-planar faces and when nothing qualifies. `exact` traces each face's outer wire and tests the two outlines for positive-area overlap, so a candidate that only touches the face's range, or sits in the missing corner of an L-shaped face, is rejected; holes are ignored. If an outline cannot be traced as one closed loop, that pair falls back to the bounding-box test, `oppositeFace.method` reads `bbox`, and the report gains a top-level `warnings` array (omitted when empty) naming how many reported hits the bbox test decided. Edge entries (#119) also carry `endpoints` (`[start, end]`, every edge kind) plus a unit `direction` for LINE edges, and `circleCenter`/`radius`/`axis`/`startAngle`/`endAngle` (radians, measured from the circle's own xAxis) for CIRCULAR edges. Face entries whose `surfaceType` is `cylinder` or `sphere` (#249) also carry `radius`; a cylinder adds a unit `axis` direction and `axisPoint`, a point on that axis, and a sphere adds `sphereCenter` (a sphere has no `axis`). Both are absent on every other surface type, and the same fields appear on the `select_topology` and `get_selection` anchors. Returns an empty array when no entities match the filter.
+**Returns**: On the Swift server, an object `{ entity, results, total, truncated, warnings }`. `results` is the array of matching topology entries and `total` is the number of entities of that kind the body has (every face, edge or vertex), counted before `filter` and `limit` apply: it does not shrink when the filter matches fewer, so it is not a match count (SecondMouseAU/OCCTMCP#296). The matches are `results` itself, and `truncated` is true when `limit` cut them; when it is true the full match count is not reported. `warnings` is omitted when empty. Each entry in `results` has its stable ID, an `index` (the `N` in `face[N]`, in `Shape.faces()/.edges()/.vertices()` enumeration order: the same `index` `get_selection` reports for the same entity, but NOT the index embedded in a `selectionId`, which is a BRepGraph node index that only coincides for faces; call `select_topology` to mint a `selectionId` rather than composing one by hand), and geometric properties (type, area/length as applicable). Face entries (#197) also carry `center` (a point at the surface's UV midpoint, which can lie off a heavily trimmed face) and `normal` at that point, so faces can be compared without selecting each one first. With `includeNeighbors` (#199), a face also carries `neighbors` (`[{index, convexity, sharedEdgeCount}]`, ascending `index`, all in `Shape.faces()` order so they match `face[N]` and `get_selection`'s `index`), `neighborCount` (the true count) and `neighborsTruncated` (true when `neighborLimit` cut the list). On a compound where two solids share a face, the shared face's occurrences merge into one entry and their shared-edge counts add. With `oppositeFaces`, a planar face also carries `oppositeFace` (`{index, distance, method}`), the nearest planar face that is anti-parallel, lies behind this face along its outward normal, and overlaps it when both are projected into this face's plane (ties go to the lower index). It is advisory: absent for non-planar faces and when nothing qualifies. `exact` traces each face's outer wire and tests the two outlines for positive-area overlap, so a candidate that only touches the face's range, or sits in the missing corner of an L-shaped face, is rejected; holes are ignored. If an outline cannot be traced as one closed loop, that pair falls back to the bounding-box test, `oppositeFace.method` reads `bbox`, and the report gains a top-level `warnings` array (omitted when empty) naming how many reported hits the bbox test decided. Edge entries (#119) also carry `endpoints` (`[start, end]`, every edge kind) plus a unit `direction` for LINE edges, and `circleCenter`/`radius`/`axis`/`startAngle`/`endAngle` (radians, measured from the circle's own xAxis) for CIRCULAR edges. Face entries whose `surfaceType` is `cylinder` or `sphere` (#249) also carry `radius`; a cylinder adds a unit `axis` direction and `axisPoint`, a point on that axis, and a sphere adds `sphereCenter` (a sphere has no `axis`). Both are absent on every other surface type, and the same fields appear on the `select_topology` and `get_selection` anchors. Returns an empty array when no entities match the filter.
 
 **Example**
 
 ```json
-// tool call arguments
-{ "bodyId": "bracket", "entity": "face", "filter": { "surfaceType": "plane" }, "limit": 10 }
+// tool call arguments: faces of at least 300 square units, the bound written as an integer
+{ "bodyId": "bracket", "entity": "face", "filter": { "minArea": 300 }, "limit": 10 }
 ```
 ```json
-// example result
-[
-  { "id": "face[0]", "surfaceType": "plane", "area": 400.0, "centroid": [0.0, 0.0, 10.0] },
-  { "id": "face[2]", "surfaceType": "plane", "area": 400.0, "centroid": [0.0, 0.0, -10.0] }
-]
+// example result: 2 faces matched, on a body that has 6 (total is not the match count)
+{
+  "entity": "face",
+  "results": [
+    { "id": "face[0]", "index": 0, "surfaceType": "plane", "area": 400.0, "center": [0.0, 0.0, 10.0], "normal": [0.0, 0.0, 1.0] },
+    { "id": "face[2]", "index": 2, "surfaceType": "plane", "area": 400.0, "center": [0.0, 0.0, -10.0], "normal": [0.0, 0.0, -1.0] }
+  ],
+  "total": 6,
+  "truncated": false
+}
 ```
 
 **Notes**: The returned IDs can be passed directly to [`select_topology`](selection.md#select_topology) to mint a `selectionId` for use in remap and annotation workflows.
@@ -143,7 +148,11 @@ Minimum distance between two scene bodies, or between two sub-shapes of them. Re
 | `to` | string | no | Sub-shape to measure to, same forms as `from`. |
 | `computeContacts` | boolean | no | Also return up to 32 contact pairs (closest point pairs). |
 
-**Returns**: JSON object with `minDistance` (minimum gap in model units), `isParallel` and `contacts`. `contacts` is empty unless `computeContacts` is true, in which case it holds up to 32 pairs, each with `fromPoint`, `toPoint` and `distance`. A sub-shape measurement returns the same shape.
+**Returns**: JSON object with `minDistance` (minimum gap in model units), `contacts` and, for a pair of planar faces, `isParallel`. `contacts` is empty unless `computeContacts` is true, in which case it holds up to 32 pairs, each with `fromPoint`, `toPoint` and `distance`. A sub-shape measurement returns the same shape.
+
+`isParallel` is present only when both ends are single planar faces; a body that is itself one planar face (a sheet body) counts. It is `true` when their normals are parallel or antiparallel within 1e-4 radians (0.0057 degrees, OCCTSwift's own default for `Face.isParallel`), so two faces on the same plane count as parallel, and `false` otherwise. For anything else (any other whole body, an edge, a vertex, or a face whose surface is not classed as a plane, such as a cylinder side or a flat face stored as a B-spline surface) the key is absent: parallelism is not defined there, so `false` would say something the tool cannot know. The same rule holds with `computeContacts` on or off, since it depends on the two shapes and not on the contact pairs. Before SecondMouseAU/OCCTMCP#297 the field was the literal `false` for every pair.
+
+The Node server's `measure_distance` passes `occtkit`'s `measure-distance` result through unchanged, and as of OCCTSwiftScripts 1.7.1 that verb writes `isParallel: false` for every pair without computing it. On the Node server the field carries no information; ignore it.
 
 **Units**: `minDistance`, the contact points and each contact `distance` are in model units: millimetres for a body that came from STEP, otherwise the unit the body was made or read in. Nothing is converted or labelled (see [Units](core.md#units)).
 
@@ -156,10 +165,9 @@ A `face[N]` / `edge[N]` reference uses the `query_topology` labels, which are `S
 { "fromBodyId": "shaft", "toBodyId": "bearing", "computeContacts": true }
 ```
 ```json
-// example result
+// example result: two whole bodies, so no isParallel
 {
   "minDistance": 0.05,
-  "isParallel": false,
   "contacts": [
     { "fromPoint": [12.5, 0.0, 30.0], "toPoint": [12.55, 0.0, 30.0], "distance": 0.05 }
   ]
@@ -170,6 +178,10 @@ Two faces of one body (#249):
 
 ```json
 { "fromBodyId": "bracket", "from": "face[0]", "to": "face[2]" }
+```
+```json
+// example result: opposite faces of a slab, normals (0, 0, -1) and (0, 0, 1)
+{ "minDistance": 67.5, "isParallel": true, "contacts": [] }
 ```
 
 **Notes**: This is the **minimum gap** metric, not surface deviation. For comparing a reconstruction against a reference mesh use [`measure_deviation`](#measure_deviation) instead. A result of ≈0 means bodies are touching or penetrating; it does not indicate the amount of overlap.
