@@ -294,15 +294,65 @@ struct TopologyFilterTests {
                     normalTolerance: 0.2))
     }
 
-    @Test("an absent, null or empty filter is no filter, and an unknown key is not read")
+    @Test("an absent, null or empty filter is no filter")
     func readerDefaults() throws {
         let none = SelectionTools.Filter()
         #expect(try SelectionTools.Filter.read(nil) == none)
         #expect(try SelectionTools.Filter.read(.null) == none)
         #expect(try SelectionTools.Filter.read(.object([:])) == none)
+    }
+
+    @Test("a key that is none of the eight is an error naming it and listing the eight", arguments: ["query_topology", "select_topology"], ["face", "edge", "vertex"])
+    func unknownKey(_ tool: String, _ entity: String) async throws {
+        let dir = try scene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // `minlength` is `minLength` in the wrong case: before this a misspelt key answered the
+        // whole body, which read as the filtered answer.
+        for filter in [#"{"minlength": 30}"#, #"{"minLength": 30, "bogus": 1}"#] {
+            let reply =
+                tool == "query_topology"
+                ? try await Harness.query("cyl", entity, #""filter": \#(filter)"#, in: dir)
+                : try await Harness.select("cyl", entity, #""filter": \#(filter)"#, in: dir)
+            #expect(reply.isError, "accepted \(filter): \(reply.text)")
+            #expect(reply.text.hasPrefix("\(tool): `filter` takes no argument named `"), "\(reply.text)")
+            #expect(reply.text.contains(filter.contains("bogus") ? "`bogus`" : "`minlength`"))
+            for key in SelectionTools.Filter.keys {
+                #expect(reply.text.contains(key), "the error should list \(key): \(reply.text)")
+            }
+        }
+        // Control: the same keys spelt right are accepted.
+        let fine = tool == "query_topology"
+            ? try await Harness.query("cyl", entity, #""filter": {"minLength": 30}"#, in: dir)
+            : try await Harness.select("cyl", entity, #""filter": {"minLength": 30}"#, in: dir)
+        #expect(!fine.isError, "\(fine.text)")
+    }
+
+    @Test("the keys the reader accepts are the eight the tools document")
+    func keysAreTheEight() {
         #expect(
-            try SelectionTools.Filter.read(.object(["minLenght": 30, "bogus": "x"])) == none,
-            "a key the filter does not have is not read: SecondMouseAU/OCCTMCP#312 leaves it open")
+            Set(SelectionTools.Filter.keys)
+                == [
+                    "surfaceType", "curveType", "minArea", "maxArea", "minLength", "maxLength",
+                    "normalDirection", "normalTolerance",
+                ])
+        #expect(SelectionTools.Filter.keys.count == 8)
+    }
+
+    @Test("a range with its minimum above its maximum keeps nothing, and says so")
+    func emptyRangeIsAnAnswer() async throws {
+        let dir = try scene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Positive control: each bound alone keeps something.
+        let low = try await Harness.query("box", "face", #""filter": {"minArea": 100}"#, in: dir).object()
+        #expect((low["matched"] as? Int ?? 0) > 0)
+        let empty = try await Harness.query(
+            "box", "face", #""filter": {"minArea": 500, "maxArea": 100}"#, in: dir
+        ).object()
+        #expect(empty["matched"] as? Int == 0 && (empty["results"] as? [Any])?.isEmpty == true)
+        let emptySelect = try await Harness.select(
+            "box", "edge", #""filter": {"minLength": 25, "maxLength": 15}"#, in: dir
+        ).object()
+        #expect(emptySelect["matched"] as? Int == 0)
     }
 
     @Test("the matchers keep a face or an edge only when every key given holds")
@@ -317,8 +367,15 @@ struct TopologyFilterTests {
         #expect(!filter.matchesFace(surfaceType: "plane", area: 9.99, normal: up))
         #expect(!filter.matchesFace(surfaceType: "plane", area: 20.01, normal: up))
         #expect(!filter.matchesFace(surfaceType: "plane", area: 15, normal: SIMD3(0, 0, -1)))
-        // A face whose normal cannot be evaluated is not excluded by the direction.
-        #expect(filter.matchesFace(surfaceType: "plane", area: 15, normal: nil))
+        // A face whose normal cannot be evaluated, or is zero or not finite, does not match a
+        // direction: it cannot be said to point that way. A NaN cosine used to keep it.
+        #expect(!filter.matchesFace(surfaceType: "plane", area: 15, normal: nil))
+        #expect(!filter.matchesFace(surfaceType: "plane", area: 15, normal: SIMD3(0, 0, 0)))
+        #expect(!filter.matchesFace(surfaceType: "plane", area: 15, normal: SIMD3(.nan, 0, 1)))
+        #expect(!filter.matchesFace(surfaceType: "plane", area: 15, normal: SIMD3(0, 0, .infinity)))
+        // Without a direction, the normal is not looked at.
+        let noDirection = SelectionTools.Filter(surfaceType: "plane")
+        #expect(noDirection.matchesFace(surfaceType: "plane", area: 15, normal: nil))
 
         let edges = SelectionTools.Filter(curveType: "line", minLength: 5, maxLength: 9)
         #expect(edges.matchesEdge(curveType: "line", length: 5))
@@ -375,6 +432,10 @@ struct TopologyFilterTests {
         BadKey(entity: "edge", filter: #"{"minLength": "30"}"#, says: "`filter.minLength` must be a number"),
         BadKey(entity: "edge", filter: #"{"maxLength": [30]}"#, says: "`filter.maxLength` must be a number"),
         BadKey(entity: "face", filter: #"{"normalTolerance": true}"#, says: "`filter.normalTolerance` must be a number"),
+        BadKey(entity: "face", filter: #"{"normalDirection": [0, 0, 1], "normalTolerance": -0.01}"#, says: "`filter.normalTolerance` must not be negative"),
+        BadKey(entity: "face", filter: #"{"normalDirection": [0, 0, 1], "normalTolerance": -9223372036854775808}"#, says: "`filter.normalTolerance` must not be negative"),
+        BadKey(entity: "face", filter: #"{"normalTolerance": 0.2}"#, says: "`filter.normalTolerance` is a tolerance on `filter.normalDirection`, which was not given"),
+        BadKey(entity: "face", filter: #"{"normalDirection": null, "normalTolerance": 0}"#, says: "`filter.normalTolerance` is a tolerance on `filter.normalDirection`, which was not given"),
     ]
 
     @Test("a key of the wrong type is an error naming it, in both tools", arguments: badKeys, ["query_topology", "select_topology"])
@@ -447,7 +508,10 @@ struct TopologyFilterTests {
                 "face takes surfaceType, minArea, maxArea, normalDirection and normalTolerance;"))
         #expect(sentence.contains("edge takes curveType, minLength and maxLength;"))
         #expect(sentence.contains("vertex takes none."))
-        #expect(sentence.contains("A key for another entity is not applied."))
+        #expect(
+            sentence.contains(
+                "A key for another entity is not applied, and a key that is none of these is an error."
+            ))
         #expect(sentence.contains("tolerance on |cos - 1|"))
         #expect(sentence.contains("0.01 when omitted, not an angle."))
         #expect(

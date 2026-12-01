@@ -62,18 +62,26 @@ extension SelectionTools.Filter {
     static let keysByEntity =
         "`filter` keys by entity: face takes surfaceType, minArea, maxArea, normalDirection and"
         + " normalTolerance; edge takes curveType, minLength and maxLength; vertex takes none."
-        + " A key for another entity is not applied. normalTolerance is a tolerance on |cos - 1|"
-        + " between the face normal and normalDirection, \(defaultNormalTolerance) when omitted,"
-        + " not an angle."
+        + " A key for another entity is not applied, and a key that is none of these is an error."
+        + " normalTolerance is a tolerance on |cos - 1| between the face normal and"
+        + " normalDirection, \(defaultNormalTolerance) when omitted, not an angle."
+
+    /// The keys a filter takes, which are the keys `read` reads.
+    static let keys = [
+        "surfaceType", "curveType", "minArea", "maxArea", "minLength", "maxLength",
+        "normalDirection", "normalTolerance",
+    ]
 
     /// Reads the `filter` argument of a topology tool call.
     ///
-    /// Absent and JSON null are no filter. A `filter` that is not an object, and a key of it of
-    /// the wrong type, throw an `ArgumentError` naming the argument, never a key that is dropped.
-    /// A key that is not one of the eight is not read.
+    /// Absent and JSON null are no filter. A `filter` that is not an object, a key that is not
+    /// one of `keys`, a key of the wrong type, a negative `normalTolerance` and a
+    /// `normalTolerance` with no `normalDirection` to apply to throw an `ArgumentError` naming
+    /// the argument, never a key that is dropped.
     static func read(_ value: Value?) throws -> Self {
         guard let fields = try TopologyArguments.filterFields(value) else { return Self() }
-        return Self(
+        try DrawingReadTools.rejectUnknownArguments(fields, allowed: keys, tool: "`filter`")
+        let filter = Self(
             surfaceType: try DrawingReadTools.optionalString(
                 fields["surfaceType"], name: "filter.surfaceType"),
             curveType: try DrawingReadTools.optionalString(
@@ -89,6 +97,18 @@ extension SelectionTools.Filter {
             normalDirection: try direction(fields["normalDirection"]),
             normalTolerance: try DrawingReadTools.optionalNumber(
                 fields["normalTolerance"], name: "filter.normalTolerance"))
+        if let tolerance = filter.normalTolerance {
+            guard tolerance >= 0 else {
+                throw ArgumentError(description: "`filter.normalTolerance` must not be negative.")
+            }
+            guard filter.normalDirection != nil else {
+                throw ArgumentError(
+                    description:
+                        "`filter.normalTolerance` is a tolerance on `filter.normalDirection`,"
+                        + " which was not given.")
+            }
+        }
+        return filter
     }
 
     /// The `normalDirection` member: three finite numbers that are not all zero, or nil when absent.
@@ -116,7 +136,8 @@ extension SelectionTools.Filter {
     ///
     /// `surfaceType` is tested first, then the area bounds (inclusive), then `normalDirection`
     /// against `normalTolerance` on `|cos - 1|`. The area and the normal are read only when a key
-    /// needs them, and a face whose normal cannot be evaluated is not excluded by the direction.
+    /// needs them, and a face whose normal cannot be evaluated, or is zero or not finite, does
+    /// not match a direction.
     func matchesFace(
         surfaceType: String, area: @autoclosure () -> Double,
         normal: @autoclosure () -> SIMD3<Double>?
@@ -127,9 +148,13 @@ extension SelectionTools.Filter {
             if let lo = minArea, value < lo { return false }
             if let hi = maxArea, value > hi { return false }
         }
-        if let direction = normalDirection, let n = normal() {
+        if let direction = normalDirection {
+            guard let n = normal() else { return false }
             let cos = simd_dot(simd_normalize(direction), simd_normalize(n))
-            if abs(cos - 1.0) > (normalTolerance ?? Self.defaultNormalTolerance) { return false }
+            // Written so that a NaN cosine, from a zero normal, fails the test and is not kept.
+            guard abs(cos - 1.0) <= (normalTolerance ?? Self.defaultNormalTolerance) else {
+                return false
+            }
         }
         return true
     }
