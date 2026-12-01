@@ -188,7 +188,8 @@ private func listedBuiltinTools() -> [Tool] {
     return [
         Tool(
             name: "get_scene",
-            description: "Read the current scene manifest (bodies, colors, materials).",
+            description:
+                "Read the current scene manifest (bodies, colors, materials). The answer then lists the output directory's contents, which are not the scene: only the manifest is, and a host's own replace can leave an earlier scene's files in the directory (a second line names the files the manifest does not). The scene has no unit of its own. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([:]),
@@ -254,7 +255,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "analyze_clearance",
             description:
-                "Pairwise interference / minimum-clearance check between 2+ bodies. Each pair gets minDistance + (optionally) up to 16 contacts.",
+                "Pairwise interference / minimum-clearance check between 2+ bodies. Each pair gets minDistance + (optionally) up to 16 contacts. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -521,14 +522,14 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "get_api_reference",
             description:
-                "Returns a catalog of every MCP tool this server exposes (category=mcp_tools), or a pointer to OCCTSwift docs for the OCCT API categories. Use mcp_tools for LLM auto-discovery.",
+                "Returns a catalog of every MCP tool this server exposes (category=mcp_tools), or the script API an execute_script author writes against (category=script: ScriptContext, add, emit, the colours and what a run does to the scene), or a pointer to OCCTSwift docs for the OCCT API categories. Use mcp_tools for LLM auto-discovery and script before writing execute_script code.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
                     "category": .object([
                         "type": .string("string"),
                         "description": .string(
-                            "'mcp_tools' for the live tool catalog; any other value returns a pointer to the OCCTSwift sources / docs."
+                            "'mcp_tools' for the live tool catalog; 'script' for the execute_script script API (ScriptContext and what the harness provides); any other value returns a pointer to the OCCTSwift sources / docs."
                         ),
                     ])
                 ]),
@@ -558,7 +559,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "inspect_assembly",
             description:
-                "Walk an XCAF assembly hierarchy. Pass either a scene bodyId (BREP, degenerate single-node response) or an inputPath (STEP / IGES / XBF for the full tree).",
+                "Walk an XCAF assembly hierarchy. Pass either a scene bodyId or an inputPath: the file's extension decides the answer either way, and a bodyId reads that body's own file. A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly body gives the whole tree, which can be large (pass depth to cut it); a .brep file carries no XCAF metadata and gives a single-node answer; any other extension is an error. import_file writes BREP bodies, so to see an imported assembly's tree pass the original STEP file as inputPath.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -662,7 +663,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "check_thickness",
             description:
-                "Wall-thickness analysis (sheet metal / casting / 3D-printing). UV-grid sample each face + cast inward ray to opposite wall. Reports min/max/mean and flags samples below minAcceptable.",
+                "Wall-thickness analysis (sheet metal / casting / 3D-printing). UV-grid sample each face + cast inward ray to opposite wall. Reports min/max/mean and flags samples below minAcceptable. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -936,7 +937,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "show_bounding_box",
             description:
-                "Compute a body's axis-aligned bounding box and register it as a `boundingBox` scene primitive. Returns min/max/extent/center inline so the LLM can reason about the body's footprint without a separate compute_metrics call.",
+                "Compute a body's axis-aligned bounding box and register it as a `boundingBox` scene primitive. Returns min/max/extent/center inline so the LLM can reason about the body's footprint without a separate compute_metrics call. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1069,7 +1070,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "highlight_selection",
             description:
-                "Ask the live viewport host to highlight one sub-shape (SecondMouseAU/OCCTSwiftInteraction#17: writes <output_dir>/highlight_requests/<id>.json, polls highlight_requests/handled/<id>.json for the real outcome). target picks what is marked: \"attention\" (default) is the agent's own marker, one entity at a time, which leaves the human's selection untouched; \"selection\" changes the human's selection. A non-blank question always lands in the selection, whatever target says; an empty or blank one (nothing visible) is dropped as no question. Optional label (max 80 characters, not blank) names the attention marker in words and is written into the request as `label`; under target \"selection\" it is ignored (not validated, not written). A host on OCCTSwiftInteraction 3.0.0-beta.4 or later shows it beside the marker; an older host ignores the extra key. Also ignored when a non-blank `question` is given, because that request always selects. scheme mirrors OCCTSwiftAIS.SelectionScheme and applies to the attention slot unless target is \"selection\" (attention: replace/add set the marker, remove clears it if it matches, xor toggles it). With target \"selection\", replace DISCARDS the human's current selection; use add, remove or xor to keep it. kind \"body\" is rejected under attention (no whole-body marker): pass target \"selection\". bodyId/kind/index are written through unvalidated against the live scene (this tool has no other access to check them); an unknown bodyId or out-of-range index still comes back as the host's own rejected outcome through the same poll, not a client-side pre-check. Returns outcome=\"noHost\" immediately (no request written) if no viewport host is running, \"timeout\" if the host never writes a handled/ response within the deadline, or the host's own applied/rejected/superseded outcome.",
+                "Ask the live viewport host to highlight one sub-shape (SecondMouseAU/OCCTSwiftInteraction#17: writes <output_dir>/highlight_requests/<id>.json, polls highlight_requests/handled/<id>.json for the real outcome). target picks what is marked: \"attention\" (default) is the agent's own marker, one entity at a time, which leaves the human's selection untouched; \"selection\" changes the human's selection. A non-blank question always lands in the selection, whatever target says; an empty or blank one (nothing visible) is dropped as no question. Optional label (max 80 characters, not blank) names the attention marker in words and is written into the request as `label`; under target \"selection\" it is ignored (not validated, not written). A host on OCCTSwiftInteraction 3.0.0-beta.4 or later shows it beside the marker; an older host ignores the extra key. Also ignored when a non-blank `question` is given, because that request always selects. scheme mirrors OCCTSwiftAIS.SelectionScheme and applies to the attention slot unless target is \"selection\" (attention: replace/add set the marker, remove clears it if it matches, xor toggles it). With target \"selection\", replace DISCARDS the human's current selection; use add, remove or xor to keep it. kind \"body\" is rejected under attention (no whole-body marker): pass target \"selection\". bodyId/kind/index are written through unvalidated against the live scene (this tool has no other access to check them); an unknown bodyId or out-of-range index still comes back as the host's own rejected outcome through the same poll, not a client-side pre-check. Returns outcome=\"noHost\" immediately (no request written) if no viewport host is running, \"timeout\" if the host never writes a handled/ response within the deadline, or the host's own applied/rejected/superseded outcome. Every outcome except noHost (an argument error is a plain-text error with no outcome) also repeats the request as written (bodyId, kind, index, scheme, and label when the request carried one), so you can see what was asked; it is not a read of the viewport, and no tool reads the attention marker back.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1203,7 +1204,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "compute_metrics",
             description:
-                "Compute volume / surface area / center of mass / bounding box / principal axes for a scene body. Direct OCCTSwift call, no occtkit subprocess. `boundingBox` is the default Bnd_Box (control-point hull, over-reports curved B-spline geometry); request `boundingBoxOptimal` for a tight BRepBndLib::AddOptimal extent that matches the exact surface / mesh.",
+                "Compute volume / surface area / center of mass / bounding box / principal axes for a scene body. Direct OCCTSwift call, no occtkit subprocess. `boundingBox` is the default Bnd_Box (control-point hull, over-reports curved B-spline geometry); request `boundingBoxOptimal` for a tight BRepBndLib::AddOptimal extent that matches the exact surface / mesh. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1255,7 +1256,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "measure_distance",
             description:
-                "Minimum distance between two scene bodies, or between two sub-shapes (face-face, face-edge) of them (#249). Whole bodies: pass fromBodyId and toBodyId. Sub-shapes: pass `from` and/or `to`, each a selectionId (sel:<bodyId>#face[N], from select_topology / get_selection) or a face[N] / edge[N] reference using the query_topology labels (Shape.faces() order, NOT a selectionId's graph index); a bare face[N] / edge[N] is taken on fromBodyId (and `to` falls back to from's body), so two faces of one body need only fromBodyId. A `from` / `to` left out measures that side's whole body. Pass computeContacts=true to also return up to 32 contact pairs. `isParallel` is present only when both ends are single planar faces (a body that is itself one face counts): true when their normals are parallel or antiparallel within 1e-4 radians (coplanar counts), false otherwise; for any other body, an edge, a vertex, or a face whose surface is not a plane (a cylinder, a B-spline) the key is absent, which means not defined, not false.",
+                "Minimum distance between two scene bodies, or between two sub-shapes (face-face, face-edge) of them (#249). Whole bodies: pass fromBodyId and toBodyId. Sub-shapes: pass `from` and/or `to`, each a selectionId (sel:<bodyId>#face[N], from select_topology / get_selection) or a face[N] / edge[N] reference using the query_topology labels (Shape.faces() order, NOT a selectionId's graph index); a bare face[N] / edge[N] is taken on fromBodyId (and `to` falls back to from's body), so two faces of one body need only fromBodyId. A `from` / `to` left out measures that side's whole body. Pass computeContacts=true to also return up to 32 contact pairs. `isParallel` is present only when both ends are single planar faces (a body that is itself one face counts): true when their normals are parallel or antiparallel within 1e-4 radians (coplanar counts), false otherwise; for any other body, an edge, a vertex, or a face whose surface is not a plane (a cylinder, a B-spline) the key is absent, which means not defined, not false. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1279,7 +1280,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "measure_deviation",
             description:
-                "Signed, spatially-resolved surface deviation between two scene bodies: the metric for certifying a reconstruction against its source mesh. Unlike measure_distance (minimum gap, ≈0 for overlapping bodies), this samples each body's tessellated surface and reports, in BOTH directions (`fromToTo` = from's surface vs to / over-extension, `toToFrom` = under-coverage): max, rms, mean, p95 (robust worst-case), `signedMean` (≠0 ⇒ a systematic proud(+)/shy(−) bias a Hausdorff hides), signedMin/signedMax, and a worstPoint, plus `symmetricHausdorff`. Optional `sectionAxis`+`sections` bins the forward samples along an axis into per-station signedMean (a near-constant non-zero value across stations ⇒ systematic section-shape error). Mesh-based; fidelity scales with `deflection` (default 0.5% of the from-body bbox diagonal). `maxSamples` (default 20000) stride-subsamples per direction.",
+                "Signed, spatially-resolved surface deviation between two scene bodies: the metric for certifying a reconstruction against its source mesh. Unlike measure_distance (minimum gap, ≈0 for overlapping bodies), this samples each body's tessellated surface and reports, in BOTH directions (`fromToTo` = from's surface vs to / over-extension, `toToFrom` = under-coverage): max, rms, mean, p95 (robust worst-case), `signedMean` (≠0 ⇒ a systematic proud(+)/shy(−) bias a Hausdorff hides), signedMin/signedMax, and a worstPoint, plus `symmetricHausdorff`. Optional `sectionAxis`+`sections` bins the forward samples along an axis into per-station signedMean (a near-constant non-zero value across stations ⇒ systematic section-shape error). Mesh-based; fidelity scales with `deflection` (default 0.5% of the from-body bbox diagonal). `maxSamples` (default 20000) stride-subsamples per direction. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1324,7 +1325,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "deviation_histogram",
             description:
-                "Signed point-to-surface deviation DISTRIBUTION of `fromBodyId` vs `referenceBodyId`: μ (mean, non-zero ⇒ systematic bias), σ, median, p95 (of |dev|), proud/shy extremes, percent within ±tolerance, and a bucket histogram, plus an optional PNG. A tight unimodal histogram on 0 is honest noise; a non-zero mean or two humps is a systematic shape error even when the headline mean looks small.",
+                "Signed point-to-surface deviation DISTRIBUTION of `fromBodyId` vs `referenceBodyId`: μ (mean, non-zero ⇒ systematic bias), σ, median, p95 (of |dev|), proud/shy extremes, percent within ±tolerance, and a bucket histogram, plus an optional PNG. A tight unimodal histogram on 0 is honest noise; a non-zero mean or two humps is a systematic shape error even when the headline mean looks small. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1429,7 +1430,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "symmetric_difference_volume",
             description:
-                "The direct geometric fidelity figure a mean/RMS surface deviation can hide via cancellation (#122): the two ONE-SIDED volumes between fromBodyId and referenceBodyId (excess material only fromBodyId occupies, missing material only referenceBodyId occupies) and their sum. boolean_op cannot produce a true symmetric-difference solid against a mesh-only, possibly non-watertight reference (subtract fails both directions on a real STL); this instead classifies deterministic Halton-sequence sample points against BOTH bodies via OCCTSwiftMesh's generalized winding number (robust to open/non-watertight/self-intersecting meshes, unlike a parity/ray test) and reports the resulting volumes plus a Monte Carlo standard error. Cost is O(fromTriangles + referenceTriangles) per sample point (no spatial acceleration upstream), so total cost scales with maxSamples x (fromTriangles + referenceTriangles); keep maxSamples modest (the default, 300) for scan-scale meshes.",
+                "The direct geometric fidelity figure a mean/RMS surface deviation can hide via cancellation (#122): the two ONE-SIDED volumes between fromBodyId and referenceBodyId (excess material only fromBodyId occupies, missing material only referenceBodyId occupies) and their sum. boolean_op cannot produce a true symmetric-difference solid against a mesh-only, possibly non-watertight reference (subtract fails both directions on a real STL); this instead classifies deterministic Halton-sequence sample points against BOTH bodies via OCCTSwiftMesh's generalized winding number (robust to open/non-watertight/self-intersecting meshes, unlike a parity/ray test) and reports the resulting volumes plus a Monte Carlo standard error. Cost is O(fromTriangles + referenceTriangles) per sample point (no spatial acceleration upstream), so total cost scales with maxSamples x (fromTriangles + referenceTriangles); keep maxSamples modest (the default, 300) for scan-scale meshes. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1461,7 +1462,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "signed_deviation_heatmap",
             description:
-                "Render `fromBodyId`'s surface coloured by SIGNED distance to `referenceBodyId`: proud (over-build) red, on-target near-white, shy (under-build) blue, via a diverging colormap, with a colorbar legend. Shows exactly WHERE a reconstruction departs, which a scalar deviation can't. Per-triangle bands; pure-Swift offscreen render to PNG. CAVEAT: the sign is only trustworthy when `referenceBodyId` is a watertight/single-surface solid. Against an OPEN, thin-walled reference (a raw scan/STL skin where an outer and inner surface are a small gap apart) the nearest-triangle sign can flip per sample with no real positional meaning; those triangles render GREY instead of red/blue and are counted in the response's `ambiguousTriangles`/`ambiguousFraction`. A mostly-grey render means trust the magnitude (or `cross_section_compare`), not this tool's sign.",
+                "Render `fromBodyId`'s surface coloured by SIGNED distance to `referenceBodyId`: proud (over-build) red, on-target near-white, shy (under-build) blue, via a diverging colormap, with a colorbar legend. Shows exactly WHERE a reconstruction departs, which a scalar deviation can't. Per-triangle bands; pure-Swift offscreen render to PNG. CAVEAT: the sign is only trustworthy when `referenceBodyId` is a watertight/single-surface solid. Against an OPEN, thin-walled reference (a raw scan/STL skin where an outer and inner surface are a small gap apart) the nearest-triangle sign can flip per sample with no real positional meaning; those triangles render GREY instead of red/blue and are counted in the response's `ambiguousTriangles`/`ambiguousFraction`. A mostly-grey render means trust the magnitude (or `cross_section_compare`), not this tool's sign. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1691,7 +1692,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "import_file",
             description:
-                "Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Mesh formats (STL / OBJ) land as a raw triangulated shell: the reference scan the deviation / cross-section tools compare against. Adds the imported shape as a single body.",
+                "Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Mesh formats (STL / OBJ) land as a raw triangulated shell: the reference scan the deviation / cross-section tools compare against. Adds the imported shape as a single body. A STEP file is read at a 1 mm target unit whatever unit it declares, so its body is in millimetres; this server applies no unit conversion to the other formats.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -2408,7 +2409,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "measure_vertex_fit",
             description:
-                "Exact per-vertex distance table from fromBodyId's own vertices to toBodyId's real BRep geometry (#118): the vertex-fit instrument measure_distance (body-to-body, capped at 32 pairs, 0 for overlapping bodies), measure_deviation (mesh-to-mesh, approximate, no raw per-vertex table), and find_correspondences (only matches toBodyId's topological vertices, a handful on a typical solid) don't provide. Every scene body is stored as BRep (an STL import is a facet shell, one planar face per triangle), so fromBodyId's own Shape.vertices() ARE its mesh corner points; each is measured via exact BRepExtrema (Shape.vertex(at:).distance(to:)) against toBodyId, with the nearest entity KIND (vertex/edge/face) classified via distanceSolutionDetail. Entity index isn't resolved (would multiply the per-vertex cost by toBodyId's face/edge count for a 'nice to have'). Response is mean/rms/max/p95 plus a worst-N table (largest-first, default 20); pass includeAllVertices:true for the full per-vertex table instead.",
+                "Exact per-vertex distance table from fromBodyId's own vertices to toBodyId's real BRep geometry (#118): the vertex-fit instrument measure_distance (body-to-body, capped at 32 pairs, 0 for overlapping bodies), measure_deviation (mesh-to-mesh, approximate, no raw per-vertex table), and find_correspondences (only matches toBodyId's topological vertices, a handful on a typical solid) don't provide. Every scene body is stored as BRep (an STL import is a facet shell, one planar face per triangle), so fromBodyId's own Shape.vertices() ARE its mesh corner points; each is measured via exact BRepExtrema (Shape.vertex(at:).distance(to:)) against toBodyId, with the nearest entity KIND (vertex/edge/face) classified via distanceSolutionDetail. Entity index isn't resolved (would multiply the per-vertex cost by toBodyId's face/edge count for a 'nice to have'). Response is mean/rms/max/p95 plus a worst-N table (largest-first, default 20); pass includeAllVertices:true for the full per-vertex table instead. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -2997,9 +2998,13 @@ func dispatch(
             }
             return ToolText("Failed to encode tool catalog.", isError: true).asCallToolResult()
         }
+        if category == "script" {
+            return ToolText(ScriptReference.text).asCallToolResult()
+        }
         return ToolText(
-            "OCCTSwift API documentation lives at https://github.com/gsdali/OCCTSwift; browse the public func declarations there. "
-                + "Pass category=\"mcp_tools\" to get this server's live tool catalog as JSON."
+            "OCCTSwift API documentation lives at https://github.com/SecondMouseAU/OCCTSwift; browse the public func declarations there. "
+                + "Pass category=\"mcp_tools\" to get this server's live tool catalog as JSON, "
+                + "or category=\"script\" for the API an execute_script script is written against."
         ).asCallToolResult()
 
     case "get_scene":

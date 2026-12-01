@@ -449,12 +449,41 @@ public enum SelectionBridgeTools {
         /// The host's `target` from handled/<id>.json (where an applied
         /// request landed), when it reports one.
         public let target: String?
+        /// The `bodyId` the request named, as written.
+        ///
+        /// The request's own fields (this and the four below) are repeated so a caller can see
+        /// what was asked without keeping its own record. They are the request, not a read of
+        /// the viewport: no tool reads the attention marker back. All five are absent for
+        /// `noHost`, where no request was written.
+        public let bodyId: String?
+        /// The `kind` the request named, as written.
+        public let kind: String?
+        /// The `index` the request named, as written (host-scoped, never checked here).
+        public let index: Int?
+        /// The `scheme` the request named, as written.
+        ///
+        /// It is echoed because an applied `remove` clears the marker instead of showing it.
+        public let scheme: String?
+        /// The `label` the request carried, absent when none was written.
+        ///
+        /// A label is written only under `target: "attention"` with no non-blank `question`,
+        /// so this is nil under `"selection"` and when a `question` made the request select,
+        /// whatever label the caller sent.
+        public let label: String?
 
-        init(id: String?, outcome: String, reason: String?, target: String? = nil) {
+        init(
+            id: String?, outcome: String, reason: String?, target: String? = nil,
+            request: HighlightRequest? = nil
+        ) {
             self.id = id
             self.outcome = outcome
             self.reason = reason
             self.target = target
+            self.bodyId = request?.bodyId
+            self.kind = request?.kind
+            self.index = request?.index
+            self.scheme = request?.scheme
+            self.label = request?.label
         }
     }
 
@@ -597,7 +626,7 @@ public enum SelectionBridgeTools {
                 return IntrospectionTools.encode(
                     HighlightSelectionResult(
                         id: id, outcome: outcome.outcome, reason: outcome.reason,
-                        target: outcome.target)
+                        target: outcome.target, request: request)
                 )
             case .malformed(let reason):
                 // The host DID respond, just not readably: report that
@@ -607,7 +636,8 @@ public enum SelectionBridgeTools {
                     HighlightSelectionResult(
                         id: id, outcome: "error",
                         reason:
-                            "highlight_requests/handled/\(id).json exists but did not decode: \(reason)"
+                            "highlight_requests/handled/\(id).json exists but did not decode: \(reason)",
+                        request: request
                     ))
             case .pending:
                 break
@@ -624,7 +654,8 @@ public enum SelectionBridgeTools {
                 return IntrospectionTools.encode(
                     HighlightSelectionResult(
                         id: id, outcome: "cancelled",
-                        reason: "The request was cancelled before a response arrived."
+                        reason: "The request was cancelled before a response arrived.",
+                        request: request
                     ))
             }
         }
@@ -633,7 +664,8 @@ public enum SelectionBridgeTools {
             HighlightSelectionResult(
                 id: id, outcome: "timeout",
                 reason:
-                    "No response written to highlight_requests/handled/\(id).json within \(timeoutSeconds)s."
+                    "No response written to highlight_requests/handled/\(id).json within \(timeoutSeconds)s.",
+                request: request
             ))
     }
 

@@ -60,6 +60,8 @@ Compute volume, surface area, center of mass, bounding box, and/or principal axe
 
 **Returns**: JSON object keyed by requested metric name. `boundingBox` and `boundingBoxOptimal` each return `{ min: [x,y,z], max: [x,y,z] }`. `centerOfMass` returns `[x,y,z]`. `principalAxes` returns three orthogonal unit vectors. Returns an error string if the body is not found.
 
+**Units**: lengths and coordinates are in model units, `surfaceArea` in the square of that unit and `volume` in its cube; the unit is millimetres for a body that came from STEP and otherwise the unit the body was made or read in (see [Units](core.md#units)).
+
 **Example**
 
 ```json
@@ -151,6 +153,8 @@ Minimum distance between two scene bodies, or between two sub-shapes of them. Re
 `isParallel` is present only when both ends are single planar faces; a body that is itself one planar face (a sheet body) counts. It is `true` when their normals are parallel or antiparallel within 1e-4 radians (0.0057 degrees, OCCTSwift's own default for `Face.isParallel`), so two faces on the same plane count as parallel, and `false` otherwise. For anything else (any other whole body, an edge, a vertex, or a face whose surface is not classed as a plane, such as a cylinder side or a flat face stored as a B-spline surface) the key is absent: parallelism is not defined there, so `false` would say something the tool cannot know. The same rule holds with `computeContacts` on or off, since it depends on the two shapes and not on the contact pairs. Before SecondMouseAU/OCCTMCP#297 the field was the literal `false` for every pair.
 
 The Node server's `measure_distance` passes `occtkit`'s `measure-distance` result through unchanged, and as of OCCTSwiftScripts 1.7.1 that verb writes `isParallel: false` for every pair without computing it. On the Node server the field carries no information; ignore it.
+
+**Units**: `minDistance`, the contact points and each contact `distance` are in model units: millimetres for a body that came from STEP, otherwise the unit the body was made or read in. Nothing is converted or labelled (see [Units](core.md#units)).
 
 A `face[N]` / `edge[N]` reference uses the `query_topology` labels, which are `Shape.faces()` / `Shape.edges()` order. A `selectionId` instead embeds a BRepGraph node index, and resolves through the body's retained graph; never hand-build one from a `face[N]` label. Vertices are measured through `selectionId` only. A `from` or `to` left out measures that side's whole body, and a reference that does not resolve is an error, never a silent whole-body measurement.
 
@@ -433,11 +437,11 @@ Walk an XCAF assembly hierarchy and return the component tree with transforms.
 
 | name | type | required | description |
 |------|------|:--------:|-------------|
-| `bodyId` | string | no | Scene body (BREP: returns a degenerate single-node response). |
-| `inputPath` | string | no | Absolute path to a STEP, IGES, or XBF file for the full tree. |
+| `bodyId` | string | no | Scene body. The tool reads the body's own file, and the file's extension decides the answer: a `.step` / `.stp` body gives the full tree, a `.brep` body a single node. |
+| `inputPath` | string | no | Absolute path to a STEP (`.step`, `.stp`), XBF (`.xbf`) or BREP (`.brep`) file. Any other extension is an error. |
 | `depth` | integer (≥0) | no | Maximum tree depth to traverse. Default: unlimited. |
 
-**Returns**: JSON assembly tree: each node has `name`, `shape` (if a leaf), `transform` (4×4 matrix), and a `children` array. A BREP `bodyId` returns a single-node tree.
+**Returns**: JSON assembly tree: each node has `name`, `shape` (if a leaf), `transform` (4×4 matrix), and a `children` array. A `.brep` file, whether named by `inputPath` or by the file of a `bodyId`, returns a single-node tree, because a BREP carries no XCAF metadata. A `.step` / `.stp` file, named either way, returns the full tree: a STEP assembly body is not a single-node answer, and a large assembly's tree is large (a 95-part assembly measured about 60 KB in SecondMouseAU/OCCTMCP#299), so pass `depth` to cut it. The counts (`totalComponents` and the rest) count the nodes the walk reached, so a `depth` cut lowers them.
 
 **Example**
 
@@ -457,4 +461,4 @@ Walk an XCAF assembly hierarchy and return the component tree with transforms.
 }
 ```
 
-**Notes**: Pass `inputPath` (not `bodyId`) to get the full multi-level component tree from a STEP/IGES/XBF file. An `.xbf` input (for example the output of [`set_assembly_metadata`](io.md#set_assembly_metadata)) is read with the OCAF reader; an empty, non-OCAF or unreadable `.xbf` returns an error. Use [`import_file`](io.md#import_file) first if you want the assembly bodies added to the scene.
+**Notes**: Pass `inputPath` or a `bodyId` whose file is STEP to get the full multi-level component tree from a STEP/XBF file. IGES is not read: the Swift server and `occtkit inspect-assembly` both refuse it as an unsupported extension. A body whose file is STEP exists only when a host registers one (`import_file` and `occtkit import` write BREP bodies, one per solid), so to see the tree of an imported assembly pass the original STEP file as `inputPath`. An `.xbf` input (for example the output of [`set_assembly_metadata`](io.md#set_assembly_metadata)) is read with the OCAF reader; an empty, non-OCAF or unreadable `.xbf` returns an error. Use [`import_file`](io.md#import_file) first if you want the assembly bodies added to the scene.

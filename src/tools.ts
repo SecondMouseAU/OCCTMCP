@@ -187,15 +187,31 @@ export async function getScene(): Promise<{
   const raw = await readFile(mp, "utf-8");
   const manifest = JSON.parse(raw);
 
-  // Also list files in output directory
+  // Also list files in output directory. The listing is the directory's, not the scene's:
+  // only the manifest is the scene, and a replace can leave an earlier scene's files behind.
   const dir = outputDir();
-  const files = existsSync(dir) ? await readdir(dir) : [];
+  const files = existsSync(dir) ? (await readdir(dir)).sort() : [];
+  const named = new Set<string>([
+    ...((manifest.bodies ?? []) as Array<{ file?: string }>).map((b) => b.file ?? ""),
+    ...((manifest.graphs ?? []) as Array<{ file?: string }>).map((g) => g.file ?? ""),
+  ]);
+  const unnamed = files.filter((f) => f !== "manifest.json" && !named.has(f));
+  let listing =
+    "Output directory contents (the directory's files, not the scene: only the manifest " +
+    "above is the scene, and a host's own replace can leave an earlier scene's files " +
+    `here, such as its body files and manifest.json.prev): ${files.join(", ")}`;
+  if (unnamed.length > 0) {
+    listing +=
+      "\nNot named by the manifest (leftovers, or companion files such as output.step, " +
+      "a graph's .sqlite and annotations.json): " +
+      unnamed.join(", ");
+  }
 
   return {
     content: [
       {
         type: "text" as const,
-        text: `Current scene:\n${JSON.stringify(manifest, null, 2)}\n\nOutput files: ${files.join(", ")}`,
+        text: `Current scene:\n${JSON.stringify(manifest, null, 2)}\n\n${listing}`,
       },
     ],
   };

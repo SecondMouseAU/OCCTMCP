@@ -46,8 +46,22 @@ public enum CoreTools {
         } else {
             summary = "{}"
         }
-        return .init(
-            "Current scene:\n\(summary)\n\nOutput files: \(files.sorted().joined(separator: ", "))")
+        let sorted = files.sorted()
+        var text =
+            "Current scene:\n\(summary)\n\n"
+            + "Output directory contents (the directory's files, not the scene: only the manifest "
+            + "above is the scene, and a host's own replace can leave an earlier scene's files "
+            + "here, such as its body files and manifest.json.prev): \(sorted.joined(separator: ", "))"
+        let named = Set(manifest.bodies.map(\.file) + (manifest.graphs ?? []).map(\.file))
+        let manifestName = (store.path as NSString).lastPathComponent
+        let unnamed = sorted.filter { $0 != manifestName && !named.contains($0) }
+        if !unnamed.isEmpty {
+            text +=
+                "\nNot named by the manifest (leftovers, or companion files such as output.step, "
+                + "a graph's .sqlite and annotations.json): "
+                + unnamed.joined(separator: ", ")
+        }
+        return .init(text)
     }
 
     // ── get_script ─────────────────────────────────────────────────────

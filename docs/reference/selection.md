@@ -425,6 +425,20 @@ is the host's own `"applied"`/`"rejected"`/`"superseded"` (read from its `handle
 `"timeout"` if nothing answers within the deadline, plus `target` (where an applied request landed) when the host reports it, or `"noHost"` (with `id: null`, no request
 written) if no viewport host is running at all.
 
+It also repeats the request it wrote (SecondMouseAU/OCCTMCP#299), so a caller can see what was asked
+without keeping its own record: `bodyId`, `kind`, `index` and `scheme` exactly as sent, and `label`
+when the request carried one. The `label` is the one that was written, not the one that was sent: it
+is absent under `target: "selection"` and when a non-blank `question` made the request select,
+because the request carries no label then. `scheme` is there because an applied `remove` clears the
+attention marker instead of showing anything. All five are absent for `noHost`, where no request was
+written, and every other outcome (`timeout`, `error`, `cancelled` as well as the host's own) carries
+them. An argument error (an unknown `kind`, `scheme` or `target`, a blank `label`, a failed write) is
+a plain-text error result with no outcome, and repeats nothing. Fields are only added; `id`, `outcome`, `reason` and `target` read as before.
+
+These are the request, not a read of the viewport: no tool reads the attention marker back
+(`get_selection` reads the human's selection from `selection.json`), so `applied` with these
+fields confirms what the host was asked to show and that it said it did, not what is on screen.
+
 **Example**
 
 ```json
@@ -433,7 +447,7 @@ written) if no viewport host is running at all.
 ```
 ```json
 // example result
-{ "id": "3f9b1c2a-...", "outcome": "applied", "reason": null }
+{ "id": "3f9b1c2a-...", "outcome": "applied", "target": "attention", "bodyId": "part", "kind": "face", "index": 2, "scheme": "replace" }
 ```
 
 **Notes:** `kind`/`scheme` are validated against their closed wire-format enums before anything is
