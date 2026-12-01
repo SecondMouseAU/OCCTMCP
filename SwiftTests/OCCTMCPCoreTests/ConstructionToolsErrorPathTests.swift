@@ -274,6 +274,34 @@ struct ConstructionToolsErrorPathTests {
         }
     }
 
+    @Test("transform_body: a body that was already invalid is not blamed on `scale`")
+    func transformScaleOfInvalidBody() async throws {
+        let store = try scaleScene()
+        defer { cleanup(store) }
+        // `Shape.scaled(by: 0)` of a box hands back a non-nil invalid shape, which is a body
+        // `execute_script` or an import can leave in a scene.
+        let box = try shape(of: "box", in: store)
+        let broken = try #require(box.scaled(by: 0))
+        #expect(!broken.isValid)
+        try Exporter.writeBREP(
+            shape: broken, to: URL(fileURLWithPath: "\(dirOf(store))/broken.brep"),
+            allowInvalid: true)
+        let manifest = try store.requireScene()
+        try store.write(
+            manifest.replacing(
+                bodies: manifest.bodies + [
+                    BodyDescriptor(id: "broken", file: "broken.brep", color: [0, 0, 1, 1])
+                ]))
+        let before = try contents(of: store)
+
+        let result = await ConstructionTools.transformBody(
+            bodyId: "broken", options: .init(scale: 2), store: store, history: SceneHistory())
+        #expect(result.isError, "\(result.text)")
+        #expect(result.text.contains("Failed to write BREP"), "\(result.text)")
+        #expect(!result.text.contains("Scaling by"), "\(result.text)")
+        #expect(try contents(of: store) == before)
+    }
+
     @Test("transform_body: a scale the kernel returns no shape for keeps its own message")
     func transformScaleKernelRefuses() async throws {
         // Measured against OCCTSwift 4.0.0: `Shape.scaled(by: 1e150)` of a box is nil.

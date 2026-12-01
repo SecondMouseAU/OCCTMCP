@@ -118,6 +118,7 @@ public enum ConstructionTools {
                 current = next
             }
         }
+        let unscaled = current
         if let s = options.scale {
             guard let next = current.scaled(by: s) else {
                 return .init(
@@ -137,7 +138,11 @@ public enum ConstructionTools {
         do {
             try Exporter.writeBREP(shape: current, to: URL(fileURLWithPath: outputPath))
         } catch {
-            if case Exporter.ExportError.invalidShape = error, let s = options.scale {
+            // Only the scale is blamed when the shape was valid going into it: a body that was
+            // already invalid, or one a translate or rotate broke, keeps the exporter's message.
+            if case Exporter.ExportError.invalidShape = error, let s = options.scale,
+                unscaled.isValid
+            {
                 return .init(
                     "Scaling by \(s) gave a shape the kernel reports as invalid, so nothing was "
                         + "written. A `scale` small enough to collapse the body does this.",
