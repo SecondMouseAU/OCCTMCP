@@ -31,13 +31,13 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 |------|---------|
 | `execute_script` | Write & execute arbitrary Swift CAD code (full OCCTSwift API) |
 | `get_script` | Read the most recent script's source |
-| `get_api_reference` | Browse OCCTSwift API by category |
+| `get_api_reference` | Browse OCCTSwift API by category, dump the tool catalog (`mcp_tools`), or (Swift) read the `execute_script` script API (`script`: `ScriptContext`, `add`, `emit`, the colours, what a run does to the scene) |
 
 ### Scene reads
 
 | Tool | Purpose |
 |------|---------|
-| `get_scene` | Read current scene manifest (bodies, colors, materials) |
+| `get_scene` | Read current scene manifest (bodies, colors, materials), then the output directory's contents, labelled as the directory's and not the scene's, with the files the manifest does not name listed apart. The scene has no unit of its own (see Units in `docs/reference/core.md`) |
 | `export_model` | List exported BREP / STEP / STL / OBJ file paths |
 | `compare_versions` | Diff current scene vs N runs ago (added / removed / appearance / file changed) |
 
@@ -56,12 +56,12 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 |------|---------|
 | `validate_geometry` | Per-body topology validation (isValid, error counts) |
 | `compute_metrics` | Volume, area, centroid, bounding box, principal axes |
-| `query_topology` | Find faces / edges / vertices matching criteria, return stable IDs. Edge results (#119) carry endpoints (every kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges. Face results (#249) carry radius plus axis/axisPoint for cylinders and radius plus sphereCenter for spheres. Face-only `includeNeighbors` (neighbours with convexity, capped by `neighborLimit`) and `oppositeFaces` (advisory opposite planar face, `oppositeMethod` exact or bbox) (#199). Swift only: `index` / `indices` read just those faces, edges or vertices by the `index` their rows carry, as the same rows the full query returns, in the order given (SecondMouseAU/OCCTMCP#298); not combined with `filter` or `limit` |
-| `measure_distance` | Min distance + contacts between two bodies, or (Swift, #249) between two sub-shapes: `from` / `to` take a selectionId or a `face[N]` / `edge[N]` reference, so face-face and face-edge on one body work |
+| `query_topology` | Find faces / edges / vertices matching criteria, return stable IDs. Edge results (#119) carry endpoints (every kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges. Face results (#249) carry radius plus axis/axisPoint for cylinders and radius plus sphereCenter for spheres. Face-only `includeNeighbors` (neighbours with convexity, capped by `neighborLimit`) and `oppositeFaces` (advisory opposite planar face, `oppositeMethod` exact or bbox) (#199). On the Swift server the `minArea` / `maxArea` filter bounds take a whole number or a decimal (SecondMouseAU/OCCTMCP#296), any other type is an error, and `total` is the body's entity count before the filter and `limit`, not the match count: the matches are `results`. Swift only: `index` / `indices` read just those faces, edges or vertices by the `index` their rows carry, as the same rows the full query returns, in the order given (SecondMouseAU/OCCTMCP#298); not combined with `filter` or `limit` |
+| `measure_distance` | Min distance + contacts between two bodies, or (Swift, #249) between two sub-shapes: `from` / `to` take a selectionId or a `face[N]` / `edge[N]` reference, so face-face and face-edge on one body work. `isParallel` is `true` / `false` only for two planar faces (normals parallel or antiparallel within 1e-4 rad) and absent otherwise |
 | `measure_deviation` | Signed, spatially-resolved surface deviation between two bodies: max / rms / mean / p95 / `signedMean` (systematic proud(+)/shy(−) bias) each way + worstPoint, plus an optional per-section signedMean sweep along an axis. The certify-a-reconstruction metric (`measure_distance` is min-only). See `signMode` under [Deviation & reconstruction QA](#deviation--reconstruction-qa) for what the sign is worth against an open thin-walled reference |
 | `measure_vertex_fit` (#118) | Exact per-vertex distance table from a mesh body's own vertices to a target body's real BRep geometry (`Shape.vertex(at:).distance(to:)`, nearest entity kind via `distanceSolutionDetail`): the vertex-fit instrument neither `measure_distance` (body-to-body, capped) nor `measure_deviation` (mesh-to-mesh, approximate) provides. Worst-N table by default; `includeAllVertices: true` for the full per-vertex table |
 | `recognize_features` | Pockets and holes via AAG heuristics |
-| `inspect_assembly` | Walk an XCAF assembly tree (STEP / IGES / XBF) |
+| `inspect_assembly` | Walk an XCAF assembly tree (STEP / XBF), from an `inputPath` or from a `bodyId`'s own file: a STEP body gives the full tree (cut it with `depth`), a BREP a single node |
 
 ### Construction
 
@@ -133,14 +133,14 @@ The mesh-domain check-list / measurement surface (Phase 2 of the mesh-analysis e
 
 | Tool | Purpose |
 |------|---------|
-| `select_topology` | Pick faces / edges / vertices, get a stable `selectionId`. Edge anchors (#119) carry endpoints (every kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges |
+| `select_topology` | Pick faces / edges / vertices, get a stable `selectionId`. Edge anchors (#119) carry endpoints (every kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges. The filter bounds (`minArea`, `maxArea`, `minLength`, `maxLength`, `normalTolerance`) take a whole number or a decimal (SecondMouseAU/OCCTMCP#296); any other type is an error. `total` is the body's entity count before the filter and `limit`, not the match count: the matches are `selections` |
 | `remap_selection` | Carry `selectionId`s across mutations of the same body (history-based for transform / heal / boolean / apply_feature; centroid heuristic fallback otherwise) |
 | `find_correspondences` | Map `selectionId`s from a source body onto a target body that's a known transform of the source: `mirror_or_pattern` outputs are the typical case |
 | `select_by_feature` | Bulk pick by feature kind (e.g. all hole edges) |
 | `list_selections` | Inspect the in-memory selection registry |
 | `clear_selections` | Wipe the registry |
 | `get_selection` (#189) | Read a live viewport host's current selection (`<output_dir>/selection.json` + `host.lock`, per `SecondMouseAU/OCCTSwiftInteraction#17`). Three-state result: `noHost` vs `hostRunning` with an empty or populated selection list; each entry resolves against this server's own scene the same way `select_topology` does and mints a composable `selectionId`. A pick on a 2D drawing entity (`kind` `drawing-entity`, SecondMouseAU/OCCTMCP#277) is returned as itself: `bodyId` is the drawing case, with `entity` (the DXF identity as one string, such as `8E/31`) and `entityType`, and no `selectionId` |
-| `highlight_selection` (#190) | Ask a live viewport host to highlight one sub-shape (`replace`/`add`/`remove`/`xor`, mirroring `OCCTSwiftAIS.SelectionScheme`; `target` `attention` by default marks the agent's own marker, `selection` changes the human's; optional `label` (max 80 characters, not blank) names an attention marker, ignored under `selection` and when a non-blank `question` is given, shown beside the marker by hosts on OCCTSwiftInteraction 3.0.0-beta.4 or later; an empty or blank `question` is no question and is not written). Writes `highlight_requests/<id>.json`, polls `highlight_requests/handled/<id>.json` for the host's real `applied`/`rejected`/`superseded` outcome, or an explicit `timeout`/`noHost` |
+| `highlight_selection` (#190) | Ask a live viewport host to highlight one sub-shape (`replace`/`add`/`remove`/`xor`, mirroring `OCCTSwiftAIS.SelectionScheme`; `target` `attention` by default marks the agent's own marker, `selection` changes the human's; optional `label` (max 80 characters, not blank) names an attention marker, ignored under `selection` and when a non-blank `question` is given, shown beside the marker by hosts on OCCTSwiftInteraction 3.0.0-beta.4 or later; an empty or blank `question` is no question and is not written). Writes `highlight_requests/<id>.json`, polls `highlight_requests/handled/<id>.json` for the host's real `applied`/`rejected`/`superseded` outcome, or an explicit `timeout`/`noHost`. The answer repeats the request as written (`bodyId`, `kind`, `index`, `scheme`, and the `label` when one was written; not a read of the viewport) |
 
 ### Annotations & overlays
 
@@ -300,7 +300,7 @@ try ctx.emit(description: "Filleted bracket with mounting hole")
 
 ## API Categories
 
-The `get_api_reference` tool provides documentation for:
+The `get_api_reference` tool provides documentation for the categories below. The Node server answers all of them except `script`; the Swift server answers `mcp_tools` and `script` and points every other category at the OCCTSwift docs.
 
 - **primitives**: box, cylinder, sphere, cone, torus, wedge
 - **sweeps**: extrude, revolve, pipe sweep, loft, ruled
@@ -313,6 +313,7 @@ The `get_api_reference` tool provides documentation for:
 - **analysis**: volume, area, distance, bounds, validation
 - **import_export**: STL, STEP, IGES, BREP, OBJ, PLY
 - **mcp_tools**: every MCP tool's JSON Schema (handy for LLM auto-discovery)
+- **script**: the `execute_script` API (Swift server only): the template, `ScriptContext` and its calls, `ScriptContext.Colors`, `ScriptError`, and what a run does to the scene
 
 ## Versioning
 

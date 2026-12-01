@@ -188,7 +188,8 @@ private func listedBuiltinTools() -> [Tool] {
     return [
         Tool(
             name: "get_scene",
-            description: "Read the current scene manifest (bodies, colors, materials).",
+            description:
+                "Read the current scene manifest (bodies, colors, materials). The answer then lists the output directory's contents, which are not the scene: only the manifest is, and a host's own replace can leave an earlier scene's files in the directory (a second line names the files the manifest does not). The scene has no unit of its own. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([:]),
@@ -254,7 +255,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "analyze_clearance",
             description:
-                "Pairwise interference / minimum-clearance check between 2+ bodies. Each pair gets minDistance + (optionally) up to 16 contacts.",
+                "Pairwise interference / minimum-clearance check between 2+ bodies. Each pair gets minDistance + (optionally) up to 16 contacts. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -521,14 +522,14 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "get_api_reference",
             description:
-                "Returns a catalog of every MCP tool this server exposes (category=mcp_tools), or a pointer to OCCTSwift docs for the OCCT API categories. Use mcp_tools for LLM auto-discovery.",
+                "Returns a catalog of every MCP tool this server exposes (category=mcp_tools), or the script API an execute_script author writes against (category=script: ScriptContext, add, emit, the colours and what a run does to the scene), or a pointer to OCCTSwift docs for the OCCT API categories. Use mcp_tools for LLM auto-discovery and script before writing execute_script code.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
                     "category": .object([
                         "type": .string("string"),
                         "description": .string(
-                            "'mcp_tools' for the live tool catalog; any other value returns a pointer to the OCCTSwift sources / docs."
+                            "'mcp_tools' for the live tool catalog; 'script' for the execute_script script API (ScriptContext and what the harness provides); any other value returns a pointer to the OCCTSwift sources / docs."
                         ),
                     ])
                 ]),
@@ -558,7 +559,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "inspect_assembly",
             description:
-                "Walk an XCAF assembly hierarchy. Pass either a scene bodyId (BREP, degenerate single-node response) or an inputPath (STEP / IGES / XBF for the full tree).",
+                "Walk an XCAF assembly hierarchy. Pass either a scene bodyId or an inputPath: the file's extension decides the answer either way, and a bodyId reads that body's own file. A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly body gives the whole tree, which can be large (pass depth to cut it); a .brep file carries no XCAF metadata and gives a single-node answer; any other extension is an error. import_file writes BREP bodies, so to see an imported assembly's tree pass the original STEP file as inputPath.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -662,7 +663,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "check_thickness",
             description:
-                "Wall-thickness analysis (sheet metal / casting / 3D-printing). UV-grid sample each face + cast inward ray to opposite wall. Reports min/max/mean and flags samples below minAcceptable.",
+                "Wall-thickness analysis (sheet metal / casting / 3D-printing). UV-grid sample each face + cast inward ray to opposite wall. Reports min/max/mean and flags samples below minAcceptable. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -936,7 +937,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "show_bounding_box",
             description:
-                "Compute a body's axis-aligned bounding box and register it as a `boundingBox` scene primitive. Returns min/max/extent/center inline so the LLM can reason about the body's footprint without a separate compute_metrics call.",
+                "Compute a body's axis-aligned bounding box and register it as a `boundingBox` scene primitive. Returns min/max/extent/center inline so the LLM can reason about the body's footprint without a separate compute_metrics call. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1033,7 +1034,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "select_topology",
             description:
-                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis).",
+                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1069,7 +1070,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "highlight_selection",
             description:
-                "Ask the live viewport host to highlight one sub-shape (SecondMouseAU/OCCTSwiftInteraction#17: writes <output_dir>/highlight_requests/<id>.json, polls highlight_requests/handled/<id>.json for the real outcome). target picks what is marked: \"attention\" (default) is the agent's own marker, one entity at a time, which leaves the human's selection untouched; \"selection\" changes the human's selection. A non-blank question always lands in the selection, whatever target says; an empty or blank one (nothing visible) is dropped as no question. Optional label (max 80 characters, not blank) names the attention marker in words and is written into the request as `label`; under target \"selection\" it is ignored (not validated, not written). A host on OCCTSwiftInteraction 3.0.0-beta.4 or later shows it beside the marker; an older host ignores the extra key. Also ignored when a non-blank `question` is given, because that request always selects. scheme mirrors OCCTSwiftAIS.SelectionScheme and applies to the attention slot unless target is \"selection\" (attention: replace/add set the marker, remove clears it if it matches, xor toggles it). With target \"selection\", replace DISCARDS the human's current selection; use add, remove or xor to keep it. kind \"body\" is rejected under attention (no whole-body marker): pass target \"selection\". bodyId/kind/index are written through unvalidated against the live scene (this tool has no other access to check them); an unknown bodyId or out-of-range index still comes back as the host's own rejected outcome through the same poll, not a client-side pre-check. Returns outcome=\"noHost\" immediately (no request written) if no viewport host is running, \"timeout\" if the host never writes a handled/ response within the deadline, or the host's own applied/rejected/superseded outcome.",
+                "Ask the live viewport host to highlight one sub-shape (SecondMouseAU/OCCTSwiftInteraction#17: writes <output_dir>/highlight_requests/<id>.json, polls highlight_requests/handled/<id>.json for the real outcome). target picks what is marked: \"attention\" (default) is the agent's own marker, one entity at a time, which leaves the human's selection untouched; \"selection\" changes the human's selection. A non-blank question always lands in the selection, whatever target says; an empty or blank one (nothing visible) is dropped as no question. Optional label (max 80 characters, not blank) names the attention marker in words and is written into the request as `label`; under target \"selection\" it is ignored (not validated, not written). A host on OCCTSwiftInteraction 3.0.0-beta.4 or later shows it beside the marker; an older host ignores the extra key. Also ignored when a non-blank `question` is given, because that request always selects. scheme mirrors OCCTSwiftAIS.SelectionScheme and applies to the attention slot unless target is \"selection\" (attention: replace/add set the marker, remove clears it if it matches, xor toggles it). With target \"selection\", replace DISCARDS the human's current selection; use add, remove or xor to keep it. kind \"body\" is rejected under attention (no whole-body marker): pass target \"selection\". bodyId/kind/index are written through unvalidated against the live scene (this tool has no other access to check them); an unknown bodyId or out-of-range index still comes back as the host's own rejected outcome through the same poll, not a client-side pre-check. Returns outcome=\"noHost\" immediately (no request written) if no viewport host is running, \"timeout\" if the host never writes a handled/ response within the deadline, or the host's own applied/rejected/superseded outcome. Every outcome except noHost (an argument error is a plain-text error with no outcome) also repeats the request as written (bodyId, kind, index, scheme, and label when the request carried one), so you can see what was asked; it is not a read of the viewport, and no tool reads the attention marker back.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1203,7 +1204,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "compute_metrics",
             description:
-                "Compute volume / surface area / center of mass / bounding box / principal axes for a scene body. Direct OCCTSwift call, no occtkit subprocess. `boundingBox` is the default Bnd_Box (control-point hull, over-reports curved B-spline geometry); request `boundingBoxOptimal` for a tight BRepBndLib::AddOptimal extent that matches the exact surface / mesh.",
+                "Compute volume / surface area / center of mass / bounding box / principal axes for a scene body. Direct OCCTSwift call, no occtkit subprocess. `boundingBox` is the default Bnd_Box (control-point hull, over-reports curved B-spline geometry); request `boundingBoxOptimal` for a tight BRepBndLib::AddOptimal extent that matches the exact surface / mesh. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1223,7 +1224,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "query_topology",
             description:
-                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. To read back entities whose `index` you already hold (from get_selection or an earlier query_topology) without listing the body, pass `index` (one integer) or `indices` (an array of integers), for any entity: the answer is the same rows the full query returns for those entries only, in the order given, in the same faces() / edges() / vertices() index space as the rows' `index` (not a selectionId's graph index). `total` still counts every entity of that kind and `truncated` is false; a repeated index gives a repeated row; an empty `indices` gives no rows; a negative, non-integer or too large index is an error that names the valid range. `index` and `indices` select entities directly, so combining them with each other, with `filter` or with `limit` is an error; includeNeighbors, neighborLimit and oppositeFaces still apply, and the maxUnlimitedFaces guard counts the entries you list, repeats included.",
+                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. The `filter` bounds minArea and maxArea take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities of that kind on the body (every face, edge or vertex), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `results`, and `truncated` is true when `limit` cut them. There is no separate match count. To read back entities whose `index` you already hold (from get_selection or an earlier query_topology) without listing the body, pass `index` (one integer) or `indices` (an array of integers), for any entity: the answer is the same rows the full query returns for those entries only, in the order given, in the same faces() / edges() / vertices() index space as the rows' `index` (not a selectionId's graph index). `total` still counts every entity of that kind and `truncated` is false; a repeated index gives a repeated row; an empty `indices` gives no rows; a negative, non-integer or too large index is an error that names the valid range. `index` and `indices` select entities directly, so combining them with each other, with `filter` or with `limit` is an error; includeNeighbors, neighborLimit and oppositeFaces still apply, and the maxUnlimitedFaces guard counts the entries you list, repeats included.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1235,7 +1236,8 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "Optional: surfaceType, curveType, minArea, maxArea."),
+                            "Optional: surfaceType, curveType, minArea, maxArea (a whole number or a decimal)."
+                        ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
                     "index": .object([
@@ -1266,7 +1268,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "measure_distance",
             description:
-                "Minimum distance between two scene bodies, or between two sub-shapes (face-face, face-edge) of them (#249). Whole bodies: pass fromBodyId and toBodyId. Sub-shapes: pass `from` and/or `to`, each a selectionId (sel:<bodyId>#face[N], from select_topology / get_selection) or a face[N] / edge[N] reference using the query_topology labels (Shape.faces() order, NOT a selectionId's graph index); a bare face[N] / edge[N] is taken on fromBodyId (and `to` falls back to from's body), so two faces of one body need only fromBodyId. A `from` / `to` left out measures that side's whole body. Pass computeContacts=true to also return up to 32 contact pairs.",
+                "Minimum distance between two scene bodies, or between two sub-shapes (face-face, face-edge) of them (#249). Whole bodies: pass fromBodyId and toBodyId. Sub-shapes: pass `from` and/or `to`, each a selectionId (sel:<bodyId>#face[N], from select_topology / get_selection) or a face[N] / edge[N] reference using the query_topology labels (Shape.faces() order, NOT a selectionId's graph index); a bare face[N] / edge[N] is taken on fromBodyId (and `to` falls back to from's body), so two faces of one body need only fromBodyId. A `from` / `to` left out measures that side's whole body. Pass computeContacts=true to also return up to 32 contact pairs. `isParallel` is present only when both ends are single planar faces (a body that is itself one face counts): true when their normals are parallel or antiparallel within 1e-4 radians (coplanar counts), false otherwise; for any other body, an edge, a vertex, or a face whose surface is not a plane (a cylinder, a B-spline) the key is absent, which means not defined, not false. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1290,7 +1292,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "measure_deviation",
             description:
-                "Signed, spatially-resolved surface deviation between two scene bodies: the metric for certifying a reconstruction against its source mesh. Unlike measure_distance (minimum gap, ≈0 for overlapping bodies), this samples each body's tessellated surface and reports, in BOTH directions (`fromToTo` = from's surface vs to / over-extension, `toToFrom` = under-coverage): max, rms, mean, p95 (robust worst-case), `signedMean` (≠0 ⇒ a systematic proud(+)/shy(−) bias a Hausdorff hides), signedMin/signedMax, and a worstPoint, plus `symmetricHausdorff`. Optional `sectionAxis`+`sections` bins the forward samples along an axis into per-station signedMean (a near-constant non-zero value across stations ⇒ systematic section-shape error). Mesh-based; fidelity scales with `deflection` (default 0.5% of the from-body bbox diagonal). `maxSamples` (default 20000) stride-subsamples per direction.",
+                "Signed, spatially-resolved surface deviation between two scene bodies: the metric for certifying a reconstruction against its source mesh. Unlike measure_distance (minimum gap, ≈0 for overlapping bodies), this samples each body's tessellated surface and reports, in BOTH directions (`fromToTo` = from's surface vs to / over-extension, `toToFrom` = under-coverage): max, rms, mean, p95 (robust worst-case), `signedMean` (≠0 ⇒ a systematic proud(+)/shy(−) bias a Hausdorff hides), signedMin/signedMax, and a worstPoint, plus `symmetricHausdorff`. Optional `sectionAxis`+`sections` bins the forward samples along an axis into per-station signedMean (a near-constant non-zero value across stations ⇒ systematic section-shape error). Mesh-based; fidelity scales with `deflection` (default 0.5% of the from-body bbox diagonal). `maxSamples` (default 20000) stride-subsamples per direction. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1335,7 +1337,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "deviation_histogram",
             description:
-                "Signed point-to-surface deviation DISTRIBUTION of `fromBodyId` vs `referenceBodyId`: μ (mean, non-zero ⇒ systematic bias), σ, median, p95 (of |dev|), proud/shy extremes, percent within ±tolerance, and a bucket histogram, plus an optional PNG. A tight unimodal histogram on 0 is honest noise; a non-zero mean or two humps is a systematic shape error even when the headline mean looks small.",
+                "Signed point-to-surface deviation DISTRIBUTION of `fromBodyId` vs `referenceBodyId`: μ (mean, non-zero ⇒ systematic bias), σ, median, p95 (of |dev|), proud/shy extremes, percent within ±tolerance, and a bucket histogram, plus an optional PNG. A tight unimodal histogram on 0 is honest noise; a non-zero mean or two humps is a systematic shape error even when the headline mean looks small. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1440,7 +1442,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "symmetric_difference_volume",
             description:
-                "The direct geometric fidelity figure a mean/RMS surface deviation can hide via cancellation (#122): the two ONE-SIDED volumes between fromBodyId and referenceBodyId (excess material only fromBodyId occupies, missing material only referenceBodyId occupies) and their sum. boolean_op cannot produce a true symmetric-difference solid against a mesh-only, possibly non-watertight reference (subtract fails both directions on a real STL); this instead classifies deterministic Halton-sequence sample points against BOTH bodies via OCCTSwiftMesh's generalized winding number (robust to open/non-watertight/self-intersecting meshes, unlike a parity/ray test) and reports the resulting volumes plus a Monte Carlo standard error. Cost is O(fromTriangles + referenceTriangles) per sample point (no spatial acceleration upstream), so total cost scales with maxSamples x (fromTriangles + referenceTriangles); keep maxSamples modest (the default, 300) for scan-scale meshes.",
+                "The direct geometric fidelity figure a mean/RMS surface deviation can hide via cancellation (#122): the two ONE-SIDED volumes between fromBodyId and referenceBodyId (excess material only fromBodyId occupies, missing material only referenceBodyId occupies) and their sum. boolean_op cannot produce a true symmetric-difference solid against a mesh-only, possibly non-watertight reference (subtract fails both directions on a real STL); this instead classifies deterministic Halton-sequence sample points against BOTH bodies via OCCTSwiftMesh's generalized winding number (robust to open/non-watertight/self-intersecting meshes, unlike a parity/ray test) and reports the resulting volumes plus a Monte Carlo standard error. Cost is O(fromTriangles + referenceTriangles) per sample point (no spatial acceleration upstream), so total cost scales with maxSamples x (fromTriangles + referenceTriangles); keep maxSamples modest (the default, 300) for scan-scale meshes. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1472,7 +1474,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "signed_deviation_heatmap",
             description:
-                "Render `fromBodyId`'s surface coloured by SIGNED distance to `referenceBodyId`: proud (over-build) red, on-target near-white, shy (under-build) blue, via a diverging colormap, with a colorbar legend. Shows exactly WHERE a reconstruction departs, which a scalar deviation can't. Per-triangle bands; pure-Swift offscreen render to PNG. CAVEAT: the sign is only trustworthy when `referenceBodyId` is a watertight/single-surface solid. Against an OPEN, thin-walled reference (a raw scan/STL skin where an outer and inner surface are a small gap apart) the nearest-triangle sign can flip per sample with no real positional meaning; those triangles render GREY instead of red/blue and are counted in the response's `ambiguousTriangles`/`ambiguousFraction`. A mostly-grey render means trust the magnitude (or `cross_section_compare`), not this tool's sign.",
+                "Render `fromBodyId`'s surface coloured by SIGNED distance to `referenceBodyId`: proud (over-build) red, on-target near-white, shy (under-build) blue, via a diverging colormap, with a colorbar legend. Shows exactly WHERE a reconstruction departs, which a scalar deviation can't. Per-triangle bands; pure-Swift offscreen render to PNG. CAVEAT: the sign is only trustworthy when `referenceBodyId` is a watertight/single-surface solid. Against an OPEN, thin-walled reference (a raw scan/STL skin where an outer and inner surface are a small gap apart) the nearest-triangle sign can flip per sample with no real positional meaning; those triangles render GREY instead of red/blue and are counted in the response's `ambiguousTriangles`/`ambiguousFraction`. A mostly-grey render means trust the magnitude (or `cross_section_compare`), not this tool's sign. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1702,7 +1704,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "import_file",
             description:
-                "Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Mesh formats (STL / OBJ) land as a raw triangulated shell: the reference scan the deviation / cross-section tools compare against. Adds the imported shape as a single body.",
+                "Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Mesh formats (STL / OBJ) land as a raw triangulated shell: the reference scan the deviation / cross-section tools compare against. Adds the imported shape as a single body. A STEP file is read at a 1 mm target unit whatever unit it declares, so its body is in millimetres; this server applies no unit conversion to the other formats.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -2419,7 +2421,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "measure_vertex_fit",
             description:
-                "Exact per-vertex distance table from fromBodyId's own vertices to toBodyId's real BRep geometry (#118): the vertex-fit instrument measure_distance (body-to-body, capped at 32 pairs, 0 for overlapping bodies), measure_deviation (mesh-to-mesh, approximate, no raw per-vertex table), and find_correspondences (only matches toBodyId's topological vertices, a handful on a typical solid) don't provide. Every scene body is stored as BRep (an STL import is a facet shell, one planar face per triangle), so fromBodyId's own Shape.vertices() ARE its mesh corner points; each is measured via exact BRepExtrema (Shape.vertex(at:).distance(to:)) against toBodyId, with the nearest entity KIND (vertex/edge/face) classified via distanceSolutionDetail. Entity index isn't resolved (would multiply the per-vertex cost by toBodyId's face/edge count for a 'nice to have'). Response is mean/rms/max/p95 plus a worst-N table (largest-first, default 20); pass includeAllVertices:true for the full per-vertex table instead.",
+                "Exact per-vertex distance table from fromBodyId's own vertices to toBodyId's real BRep geometry (#118): the vertex-fit instrument measure_distance (body-to-body, capped at 32 pairs, 0 for overlapping bodies), measure_deviation (mesh-to-mesh, approximate, no raw per-vertex table), and find_correspondences (only matches toBodyId's topological vertices, a handful on a typical solid) don't provide. Every scene body is stored as BRep (an STL import is a facet shell, one planar face per triangle), so fromBodyId's own Shape.vertices() ARE its mesh corner points; each is measured via exact BRepExtrema (Shape.vertex(at:).distance(to:)) against toBodyId, with the nearest entity KIND (vertex/edge/face) classified via distanceSolutionDetail. Entity index isn't resolved (would multiply the per-vertex cost by toBodyId's face/edge count for a 'nice to have'). Response is mean/rms/max/p95 plus a worst-N table (largest-first, default 20); pass includeAllVertices:true for the full per-vertex table instead. \(ModelUnits.lengths)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -2717,16 +2719,25 @@ func dispatch(
         if case .object(let f)? = arguments["filter"] {
             filter.surfaceType = f["surfaceType"]?.stringValue
             filter.curveType = f["curveType"]?.stringValue
-            filter.minArea = f["minArea"]?.doubleValue
-            filter.maxArea = f["maxArea"]?.doubleValue
-            filter.minLength = f["minLength"]?.doubleValue
-            filter.maxLength = f["maxLength"]?.doubleValue
+            do {
+                filter.minArea = try DrawingReadTools.optionalNumber(
+                    f["minArea"], name: "filter.minArea")
+                filter.maxArea = try DrawingReadTools.optionalNumber(
+                    f["maxArea"], name: "filter.maxArea")
+                filter.minLength = try DrawingReadTools.optionalNumber(
+                    f["minLength"], name: "filter.minLength")
+                filter.maxLength = try DrawingReadTools.optionalNumber(
+                    f["maxLength"], name: "filter.maxLength")
+                filter.normalTolerance = try DrawingReadTools.optionalNumber(
+                    f["normalTolerance"], name: "filter.normalTolerance")
+            } catch {
+                return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
+            }
             if let arr = f["normalDirection"]?.arrayValue, arr.count == 3,
                 let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
             {
                 filter.normalDirection = SIMD3(x, y, z)
             }
-            filter.normalTolerance = f["normalTolerance"]?.doubleValue
         }
         let limit = arguments["limit"]?.intValue
         return await SelectionTools.selectTopology(
@@ -2774,7 +2785,13 @@ func dispatch(
             meta.title = m["title"]?.stringValue
             meta.drawnBy = m["drawnBy"]?.stringValue
             meta.material = m["material"]?.stringValue
-            meta.weight = m["weight"]?.doubleValue
+            do {
+                meta.weight = try DrawingReadTools.optionalNumber(
+                    m["weight"], name: "metadata.weight")
+            } catch {
+                return ToolText("set_assembly_metadata: \(error)", isError: true)
+                    .asCallToolResult()
+            }
             meta.revision = m["revision"]?.stringValue
             meta.partNumber = m["partNumber"]?.stringValue
             if case .object(let attrs)? = m["customAttrs"] {
@@ -2798,9 +2815,16 @@ func dispatch(
         let density: EngineeringTools.SamplingDensity =
             (arguments["samplingDensity"]?.stringValue)
             .flatMap(EngineeringTools.SamplingDensity.init(rawValue:)) ?? .medium
+        let minAcceptable: Double?
+        do {
+            minAcceptable = try DrawingReadTools.optionalNumber(
+                arguments["minAcceptable"], name: "minAcceptable")
+        } catch {
+            return ToolText("check_thickness: \(error)", isError: true).asCallToolResult()
+        }
         return await EngineeringTools.checkThickness(
             bodyId: bodyId,
-            minAcceptable: arguments["minAcceptable"]?.doubleValue,
+            minAcceptable: minAcceptable,
             samplingDensity: density
         ).asCallToolResult()
 
@@ -2986,9 +3010,13 @@ func dispatch(
             }
             return ToolText("Failed to encode tool catalog.", isError: true).asCallToolResult()
         }
+        if category == "script" {
+            return ToolText(ScriptReference.text).asCallToolResult()
+        }
         return ToolText(
-            "OCCTSwift API documentation lives at https://github.com/gsdali/OCCTSwift; browse the public func declarations there. "
-                + "Pass category=\"mcp_tools\" to get this server's live tool catalog as JSON."
+            "OCCTSwift API documentation lives at https://github.com/SecondMouseAU/OCCTSwift; browse the public func declarations there. "
+                + "Pass category=\"mcp_tools\" to get this server's live tool catalog as JSON, "
+                + "or category=\"script\" for the API an execute_script script is written against."
         ).asCallToolResult()
 
     case "get_scene":
@@ -3106,15 +3134,26 @@ func dispatch(
         guard let bodyId = arguments["bodyId"]?.stringValue else {
             return ToolText("set_appearance requires `bodyId`.", isError: true).asCallToolResult()
         }
-        let update = SceneTools.AppearanceUpdate(
-            color: arguments["color"]?.arrayValue?.compactMap {
-                $0.doubleValue.flatMap { Float($0) }
-            },
-            opacity: arguments["opacity"]?.doubleValue.flatMap { Float($0) },
-            roughness: arguments["roughness"]?.doubleValue.flatMap { Float($0) },
-            metallic: arguments["metallic"]?.doubleValue.flatMap { Float($0) },
-            name: arguments["name"]?.stringValue
-        )
+        let update: SceneTools.AppearanceUpdate
+        do {
+            update = SceneTools.AppearanceUpdate(
+                color: arguments["color"]?.arrayValue?.compactMap {
+                    $0.numberValue.flatMap { Float($0) }
+                },
+                opacity: try DrawingReadTools.optionalNumber(
+                    arguments["opacity"], name: "opacity"
+                ).flatMap { Float($0) },
+                roughness: try DrawingReadTools.optionalNumber(
+                    arguments["roughness"], name: "roughness"
+                ).flatMap { Float($0) },
+                metallic: try DrawingReadTools.optionalNumber(
+                    arguments["metallic"], name: "metallic"
+                ).flatMap { Float($0) },
+                name: arguments["name"]?.stringValue
+            )
+        } catch {
+            return ToolText("set_appearance: \(error)", isError: true).asCallToolResult()
+        }
         return await SceneTools.setAppearance(bodyId: bodyId, update: update).asCallToolResult()
 
     case "compute_metrics":
@@ -3137,8 +3176,14 @@ func dispatch(
         if case .object(let f)? = arguments["filter"] {
             filter.surfaceType = f["surfaceType"]?.stringValue
             filter.curveType = f["curveType"]?.stringValue
-            filter.minArea = f["minArea"]?.doubleValue
-            filter.maxArea = f["maxArea"]?.doubleValue
+            do {
+                filter.minArea = try DrawingReadTools.optionalNumber(
+                    f["minArea"], name: "filter.minArea")
+                filter.maxArea = try DrawingReadTools.optionalNumber(
+                    f["maxArea"], name: "filter.maxArea")
+            } catch {
+                return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
+            }
         }
         let limit = arguments["limit"]?.intValue
         var relations = IntrospectionTools.FaceRelations()
@@ -3320,7 +3365,7 @@ func dispatch(
         }
         if let arr = arguments["rotateAxisAngle"]?.arrayValue, arr.count == 4,
             let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue,
-            let r = arr[3].doubleValue
+            let r = arr[3].numberValue
         {
             opts.rotateAxisAngle = (SIMD3(x, y, z), r)
         }
@@ -3329,7 +3374,11 @@ func dispatch(
         {
             opts.rotateEulerXyz = SIMD3(x, y, z)
         }
-        opts.scale = arguments["scale"]?.doubleValue
+        do {
+            opts.scale = try DrawingReadTools.optionalNumber(arguments["scale"], name: "scale")
+        } catch {
+            return ToolText("transform_body: \(error)", isError: true).asCallToolResult()
+        }
         opts.inPlace = arguments["inPlace"]?.boolValue
         opts.outputBodyId = arguments["outputBodyId"]?.stringValue
         return await ConstructionTools.transformBody(bodyId: bodyId, options: opts)
@@ -3389,7 +3438,12 @@ func dispatch(
                 p.axisDirection = SIMD3(x, y, z)
             }
             p.totalCount = f["totalCount"]?.intValue
-            p.totalAngle = f["totalAngle"]?.doubleValue
+            do {
+                p.totalAngle = try DrawingReadTools.optionalNumber(
+                    f["totalAngle"], name: "params.totalAngle")
+            } catch {
+                return ToolText("mirror_or_pattern: \(error)", isError: true).asCallToolResult()
+            }
         }
         return await ConstructionTools.mirrorOrPattern(
             bodyId: bodyId, kind: kind, params: p,
@@ -3400,13 +3454,19 @@ func dispatch(
         guard let bodyId = arguments["bodyId"]?.stringValue else {
             return ToolText("generate_mesh requires `bodyId`.", isError: true).asCallToolResult()
         }
-        return await MeshTools.generateMesh(
-            bodyId: bodyId,
-            linearDeflection: arguments["linearDeflection"]?.doubleValue ?? 0.1,
-            angularDeflection: arguments["angularDeflection"]?.doubleValue ?? 0.5,
-            returnGeometry: arguments["returnGeometry"]?.boolValue ?? false,
-            outputPath: arguments["outputPath"]?.stringValue
-        ).asCallToolResult()
+        do {
+            return await MeshTools.generateMesh(
+                bodyId: bodyId,
+                linearDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["linearDeflection"], name: "linearDeflection") ?? 0.1,
+                angularDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["angularDeflection"], name: "angularDeflection") ?? 0.5,
+                returnGeometry: arguments["returnGeometry"]?.boolValue ?? false,
+                outputPath: arguments["outputPath"]?.stringValue
+            ).asCallToolResult()
+        } catch {
+            return ToolText("generate_mesh: \(error)", isError: true).asCallToolResult()
+        }
 
     case "simplify_mesh":
         guard let bodyId = arguments["bodyId"]?.stringValue,
@@ -3415,16 +3475,24 @@ func dispatch(
             return ToolText("simplify_mesh requires `bodyId` and `outputPath`.", isError: true)
                 .asCallToolResult()
         }
-        return await MeshTools.simplifyMesh(
-            bodyId: bodyId, outputPath: outputPath,
-            targetTriangleCount: arguments["targetTriangleCount"]?.intValue,
-            targetReduction: arguments["targetReduction"]?.doubleValue,
-            preserveBoundary: arguments["preserveBoundary"]?.boolValue ?? true,
-            preserveTopology: arguments["preserveTopology"]?.boolValue ?? true,
-            maxHausdorffDistance: arguments["maxHausdorffDistance"]?.doubleValue,
-            linearDeflection: arguments["linearDeflection"]?.doubleValue ?? 0.1,
-            angularDeflection: arguments["angularDeflection"]?.doubleValue ?? 0.5
-        ).asCallToolResult()
+        do {
+            return await MeshTools.simplifyMesh(
+                bodyId: bodyId, outputPath: outputPath,
+                targetTriangleCount: arguments["targetTriangleCount"]?.intValue,
+                targetReduction: try DrawingReadTools.optionalNumber(
+                    arguments["targetReduction"], name: "targetReduction"),
+                preserveBoundary: arguments["preserveBoundary"]?.boolValue ?? true,
+                preserveTopology: arguments["preserveTopology"]?.boolValue ?? true,
+                maxHausdorffDistance: try DrawingReadTools.optionalNumber(
+                    arguments["maxHausdorffDistance"], name: "maxHausdorffDistance"),
+                linearDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["linearDeflection"], name: "linearDeflection") ?? 0.1,
+                angularDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["angularDeflection"], name: "angularDeflection") ?? 0.5
+            ).asCallToolResult()
+        } catch {
+            return ToolText("simplify_mesh: \(error)", isError: true).asCallToolResult()
+        }
 
     case "heal_shape":
         guard let bodyId = arguments["bodyId"]?.stringValue else {
@@ -3440,7 +3508,7 @@ func dispatch(
             return ToolText("read_brep requires `inputPath`.", isError: true).asCallToolResult()
         }
         let color = arguments["color"]?.arrayValue?.compactMap {
-            $0.doubleValue.flatMap { Float($0) }
+            $0.numberValue.flatMap { Float($0) }
         }
         return await IOTools.readBrep(
             inputPath: inputPath,

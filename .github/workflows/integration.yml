@@ -9,6 +9,10 @@ name: integration
 # The occtkit source is a build input this repo does not own (OCCTSwiftScripts), pinned to the
 # revision in Package.resolved. Until a runner has produced the binary green, the job fails
 # loudly rather than skipping, so it cannot read as green.
+#
+# The suite starts from tests/fixtures/cylinder.brep (see tests/fixtures/README.md). Until that file
+# existed it failed in its first hook on every run, with all 21 tests cancelled
+# (SecondMouseAU/OCCTMCP#302).
 
 on:
   schedule:

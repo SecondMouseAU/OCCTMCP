@@ -37,11 +37,15 @@ registers server-tracked `selectionId`s in the format `sel:<bodyId>#<kind>[<idx>
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | Body to select topology on. |
 | `kind` | string (`"body"` \| `"face"` \| `"edge"` \| `"vertex"`) | yes | Topological entity type to select. |
-| `filter` | object | no | face: `surfaceType`, `minArea`, `maxArea`, `normalDirection`, `normalTolerance`. edge: `curveType`, `minLength`, `maxLength`. |
+| `filter` | object | no | face: `surfaceType`, `minArea`, `maxArea`, `normalDirection`, `normalTolerance` (a tolerance on `|cos θ - 1|` between the face normal and `normalDirection`, default 0.01, not degrees). edge: `curveType`, `minLength`, `maxLength`. `minArea`, `maxArea`, `minLength`, `maxLength` and `normalTolerance` take a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296). `null` reads as no bound. |
 | `limit` | integer (≥ 1) | no | Maximum number of entities to return. |
 
-**Returns:** Array of `selectionId` strings plus an anchor snapshot (centroid, kind, index) for
-each matched entity. The registry retains these until `clear_selections` is called or the session
+**Returns:** An object `{ selections, total, truncated }`. `selections` is the array of
+`selectionId` strings plus an anchor snapshot (centroid, kind, index) for each matched entity.
+`total` is the number of entities the tool examined on the body (every face, edge or vertex of
+that kind, or 1 for `body`), counted before `filter` and `limit` apply: it does not shrink when
+the filter matches fewer, so it is not a match count (SecondMouseAU/OCCTMCP#296). The matches are
+`selections` itself, and `truncated` is true when `limit` cut them. The registry retains these until `clear_selections` is called or the session
 ends. Edge anchors (#119) also carry `endpoints` (`[start, end]`, every edge kind) plus a unit
 `direction` for LINE edges, and `circleCenter`/`radius`/`axis`/`startAngle`/`endAngle` (radians,
 measured from the circle's own xAxis) for CIRCULAR edges.
@@ -52,20 +56,22 @@ Face anchors (#249) for a `cylinder` or `sphere` surface carry `radius`, plus `a
 
 ```json
 // tool call arguments
-{ "bodyId": "part", "kind": "face", "filter": { "surfaceType": "plane", "normalDirection": [0, 0, 1], "normalTolerance": 5.0 }, "limit": 1 }
+{ "bodyId": "part", "kind": "face", "filter": { "surfaceType": "plane", "normalDirection": [0, 0, 1], "normalTolerance": 0.01 }, "limit": 1 }
 ```
 ```json
-// example result
+// example result: 1 face matched, on a body that has 6 (total is not the match count)
 {
   "selections": [
     {
       "selectionId": "sel:part#face[2]",
+      "bodyId": "part",
       "kind": "face",
-      "index": 2,
-      "centroid": [0.0, 0.0, 10.0],
-      "surfaceType": "plane"
+      "anchorIndex": 2,
+      "anchor": { "center": [0.0, 0.0, 10.0], "normal": [0.0, 0.0, 1.0], "area": 400.0, "surfaceType": "plane" }
     }
-  ]
+  ],
+  "total": 6,
+  "truncated": false
 }
 ```
 
@@ -419,6 +425,20 @@ is the host's own `"applied"`/`"rejected"`/`"superseded"` (read from its `handle
 `"timeout"` if nothing answers within the deadline, plus `target` (where an applied request landed) when the host reports it, or `"noHost"` (with `id: null`, no request
 written) if no viewport host is running at all.
 
+It also repeats the request it wrote (SecondMouseAU/OCCTMCP#299), so a caller can see what was asked
+without keeping its own record: `bodyId`, `kind`, `index` and `scheme` exactly as sent, and `label`
+when the request carried one. The `label` is the one that was written, not the one that was sent: it
+is absent under `target: "selection"` and when a non-blank `question` made the request select,
+because the request carries no label then. `scheme` is there because an applied `remove` clears the
+attention marker instead of showing anything. All five are absent for `noHost`, where no request was
+written, and every other outcome (`timeout`, `error`, `cancelled` as well as the host's own) carries
+them. An argument error (an unknown `kind`, `scheme` or `target`, a blank `label`, a failed write) is
+a plain-text error result with no outcome, and repeats nothing. Fields are only added; `id`, `outcome`, `reason` and `target` read as before.
+
+These are the request, not a read of the viewport: no tool reads the attention marker back
+(`get_selection` reads the human's selection from `selection.json`), so `applied` with these
+fields confirms what the host was asked to show and that it said it did, not what is on screen.
+
 **Example**
 
 ```json
@@ -427,7 +447,7 @@ written) if no viewport host is running at all.
 ```
 ```json
 // example result
-{ "id": "3f9b1c2a-...", "outcome": "applied", "reason": null }
+{ "id": "3f9b1c2a-...", "outcome": "applied", "target": "attention", "bodyId": "part", "kind": "face", "index": 2, "scheme": "replace" }
 ```
 
 **Notes:** `kind`/`scheme` are validated against their closed wire-format enums before anything is

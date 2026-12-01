@@ -506,7 +506,9 @@ public enum IntrospectionTools {
 
     public struct DistanceReport: Encodable {
         public let minDistance: Double
-        public let isParallel: Bool
+        /// Whether the two ends are parallel planar faces, or nil (the key is omitted) where
+        /// that is not defined.
+        public let isParallel: Bool?
         public let contacts: [Contact]
 
         public struct Contact: Encodable {
@@ -514,6 +516,27 @@ public enum IntrospectionTools {
             public let toPoint: [Double]
             public let distance: Double
         }
+    }
+
+    /// The angle in radians within which two planar faces' normals count as parallel.
+    ///
+    /// It is OCCTSwift's own default for `Face.isParallel(to:toleranceRadians:)` (0.0057
+    /// degrees) and the bound `Face.isCoplanar(with:tolerance:)` applies to its normals, so
+    /// this tool and the kernel's face predicates agree on which pairs are parallel.
+    static let parallelToleranceRadians = 1e-4
+
+    /// Whether two measured shapes are parallel planar faces, or nil where that is undefined.
+    ///
+    /// Parallel means the normals are parallel or antiparallel within
+    /// `parallelToleranceRadians`, so coplanar faces count. Anything but a pair of single
+    /// planar faces (a body, an edge, a vertex, a cylinder or any other curved face) has no
+    /// one normal to compare and answers nil. It never answers false there: false says the
+    /// shapes are not parallel, which cannot be said of them.
+    static func planarFacesAreParallel(_ from: Shape, _ to: Shape) -> Bool? {
+        guard let fromFace = Face(from), let toFace = Face(to),
+            fromFace.surfaceType == .plane, toFace.surfaceType == .plane
+        else { return nil }
+        return fromFace.isParallel(to: toFace, toleranceRadians: parallelToleranceRadians)
     }
 
     /// Minimum distance between two bodies, or between sub-shapes of them (#249).
@@ -545,11 +568,12 @@ public enum IntrospectionTools {
             return .init("measure_distance: \(error)", isError: true)
         }
 
+        let isParallel = planarFacesAreParallel(fromShape, toShape)
         if !computeContacts {
             guard let dist = fromShape.minDistance(to: toShape) else {
                 return .init("Distance computation failed.", isError: true)
             }
-            return encode(DistanceReport(minDistance: dist, isParallel: false, contacts: []))
+            return encode(DistanceReport(minDistance: dist, isParallel: isParallel, contacts: []))
         }
 
         guard let solutions = fromShape.allDistanceSolutions(to: toShape, maxSolutions: 32) else {
@@ -563,7 +587,8 @@ public enum IntrospectionTools {
                 distance: $0.distance
             )
         }
-        return encode(DistanceReport(minDistance: minD, isParallel: false, contacts: contacts))
+        return encode(
+            DistanceReport(minDistance: minD, isParallel: isParallel, contacts: contacts))
     }
 
     // ── shared encoder ─────────────────────────────────────────────────
