@@ -284,7 +284,7 @@ public enum IntrospectionTools {
         public init() {}
     }
 
-    public struct TopologyFilter {
+    public struct TopologyFilter: Equatable {
         public var surfaceType: String?
         public var curveType: String?
         public var minArea: Double?
@@ -302,12 +302,20 @@ public enum IntrospectionTools {
         }
     }
 
+    /// Lists the faces, edges or vertices of a body, or just the ones named by `indices`.
+    ///
+    /// `indices` are positions in the same `Shape.faces()` / `.edges()` / `.vertices()` order the
+    /// rows' own `index` shows, and the answer holds one row per entry, in the order given, built
+    /// by the same code as a row of the full query (SecondMouseAU/OCCTMCP#298). They select
+    /// entities directly, so they cannot be combined with `filter` or `limit`, and the
+    /// `maxUnlimitedFaces` guard counts the listed rows, repeats included.
     public static func queryTopology(
         bodyId: String,
         entity: String,
         filter: TopologyFilter = .init(),
         limit: Int? = nil,
         relations: FaceRelations = .init(),
+        indices: [Int]? = nil,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
         guard let method = OppositeFaces.Method(rawValue: relations.oppositeMethod) else {
@@ -321,6 +329,10 @@ public enum IntrospectionTools {
         if wantsRelations && entity != "face" {
             return .init(
                 "includeNeighbors and oppositeFaces apply to entity \"face\" only.", isError: true)
+        }
+        if indices != nil, filter != TopologyFilter() || limit != nil {
+            return .init(
+                "query_topology: \(TopologyIndexSelection.conflictDescription)", isError: true)
         }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
@@ -338,14 +350,19 @@ public enum IntrospectionTools {
         switch entity {
         case "face":
             let allFaces = shape.faces()
+            if let indices,
+                let error = TopologyIndexSelection.rangeError(
+                    indices, entity: entity, count: allFaces.count)
+            {
+                return .init("query_topology: \(error)", isError: true)
+            }
             let adjacency =
                 relations.includeNeighbors ? FaceAdjacency.faceAdjacency(shape: shape) : nil
             let finder =
                 relations.oppositeFaces
                 ? OppositeFaces.Finder(faces: allFaces, method: method) : nil
             var rows: [(index: Int, face: Face, kind: String, area: Double)] = []
-            for (i, face) in allFaces.enumerated() {
-                totalScanned += 1
+            for (i, face) in candidates(allFaces, at: indices) {
                 let kind = String(describing: face.surfaceType)
                 if let want = filter.surfaceType, want != kind { continue }
                 let a = face.area()
@@ -355,8 +372,9 @@ public enum IntrospectionTools {
             }
             // Only guard unbounded work: an explicit `limit` is the caller's consent to the cost.
             if wantsRelations, limit == nil, rows.count > relations.maxUnlimitedFaces {
+                let remedy = indices == nil ? "a `limit` or a `filter`" : "fewer `indices`"
                 return .init(
-                    "includeNeighbors/oppositeFaces on \(rows.count) faces needs a `limit` or a `filter`"
+                    "includeNeighbors/oppositeFaces on \(rows.count) faces needs \(remedy)"
                         + " (or raise `maxUnlimitedFaces`, now \(relations.maxUnlimitedFaces)).",
                     isError: true)
             }
@@ -401,10 +419,18 @@ public enum IntrospectionTools {
                     "oppositeMethod exact could not trace an outline for \(finder.fallbackCount) reported oppositeFace hit(s); the bbox test decided those (see oppositeFace.method)."
                 )
             }
+            totalScanned = allFaces.count
             totalResultsBeforeLimit = rows.count
         case "edge":
-            for (i, edge) in shape.edges().enumerated() {
-                totalScanned += 1
+            let allEdges = shape.edges()
+            if let indices,
+                let error = TopologyIndexSelection.rangeError(
+                    indices, entity: entity, count: allEdges.count)
+            {
+                return .init("query_topology: \(error)", isError: true)
+            }
+            totalScanned = allEdges.count
+            for (i, edge) in candidates(allEdges, at: indices) {
                 let kind = String(describing: edge.curveType)
                 if let want = filter.curveType, want != kind { continue }
                 let geom = SelectionTools.edgeGeometryFields(edge: edge)
@@ -423,8 +449,15 @@ public enum IntrospectionTools {
                     ))
             }
         case "vertex":
-            for (i, _) in shape.vertices().enumerated() {
-                totalScanned += 1
+            let allVertices = shape.vertices()
+            if let indices,
+                let error = TopologyIndexSelection.rangeError(
+                    indices, entity: entity, count: allVertices.count)
+            {
+                return .init("query_topology: \(error)", isError: true)
+            }
+            totalScanned = allVertices.count
+            for (i, _) in candidates(allVertices, at: indices) {
                 results.append(
                     .init(
                         id: "vertex[\(i)]",
@@ -456,6 +489,17 @@ public enum IntrospectionTools {
                 truncated: truncated,
                 warnings: warnings.isEmpty ? nil : warnings
             ))
+    }
+
+    /// Pairs each entity with its enumeration index: all of them, or only the ones at `indices`.
+    ///
+    /// `indices` must already be checked against `all.count`, as `rangeError` does, and the pairs
+    /// follow `indices` order, repeats included.
+    private static func candidates<Element>(
+        _ all: [Element], at indices: [Int]?
+    ) -> [(offset: Int, element: Element)] {
+        guard let indices else { return Array(all.enumerated()) }
+        return indices.map { ($0, all[$0]) }
     }
 
     // ── measure_distance ───────────────────────────────────────────────

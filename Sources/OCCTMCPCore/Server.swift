@@ -1224,7 +1224,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "query_topology",
             description:
-                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. The `filter` bounds minArea and maxArea take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities of that kind on the body (every face, edge or vertex), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `results`, and `truncated` is true when `limit` cut them. There is no separate match count.",
+                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. The `filter` bounds minArea and maxArea take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities of that kind on the body (every face, edge or vertex), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `results`, and `truncated` is true when `limit` cut them. There is no separate match count. To read back entities whose `index` you already hold (from get_selection or an earlier query_topology) without listing the body, pass `index` (one integer) or `indices` (an array of integers), for any entity: the answer is the same rows the full query returns for those entries only, in the order given, in the same faces() / edges() / vertices() index space as the rows' `index` (not a selectionId's graph index). `total` still counts every entity of that kind and `truncated` is false; a repeated index gives a repeated row; an empty `indices` gives no rows; a negative, non-integer or too large index is an error that names the valid range. `index` and `indices` select entities directly, so combining them with each other, with `filter` or with `limit` is an error; includeNeighbors, neighborLimit and oppositeFaces still apply, and the maxUnlimitedFaces guard counts the entries you list, repeats included.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1240,6 +1240,18 @@ private func listedBuiltinTools() -> [Tool] {
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
+                    "index": .object([
+                        "type": .string("integer"), "minimum": .int(0),
+                        "description": .string(
+                            "Read the one entity at this index (see the tool description)."),
+                    ]),
+                    "indices": .object([
+                        "type": .string("array"),
+                        "items": .object(["type": .string("integer"), "minimum": .int(0)]),
+                        "description": .string(
+                            "Read the entities at these indices, in this order (see the tool description)."
+                        ),
+                    ]),
                     "includeNeighbors": .object(["type": .string("boolean")]),
                     "neighborLimit": .object(["type": .string("integer"), "minimum": .int(1)]),
                     "oppositeFaces": .object(["type": .string("boolean")]),
@@ -3182,8 +3194,18 @@ func dispatch(
             arguments["oppositeMethod"]?.stringValue ?? relations.oppositeMethod
         relations.maxUnlimitedFaces =
             arguments["maxUnlimitedFaces"]?.intValue ?? relations.maxUnlimitedFaces
+        let indices: [Int]?
+        switch TopologyIndexSelection.read(
+            index: arguments["index"], indices: arguments["indices"], filter: arguments["filter"],
+            limit: arguments["limit"])
+        {
+        case .success(let read): indices = read
+        case .failure(let error):
+            return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
+        }
         return await IntrospectionTools.queryTopology(
-            bodyId: bodyId, entity: entity, filter: filter, limit: limit, relations: relations
+            bodyId: bodyId, entity: entity, filter: filter, limit: limit, relations: relations,
+            indices: indices
         ).asCallToolResult()
 
     case "measure_distance":

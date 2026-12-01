@@ -89,7 +89,7 @@ Both bounding-box keys are **omitted entirely** for a body that has no bounding 
 
 Find faces, edges, or vertices on a body matching optional criteria. Returns stable index-based IDs (`face[N]`, `edge[N]`, `vertex[N]`) that can be passed to selection tools.
 
-**Server:** Swift + Node
+**Server:** Swift + Node. `index` and `indices` (SecondMouseAU/OCCTMCP#298) are Swift only: the Node tool passes `filter` and `limit` through to `occtkit query-topology`, which has no way to select an entity by position.
 
 **Parameters**
 
@@ -99,6 +99,8 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 | `entity` | string (enum) | yes | Entity kind: `face`, `edge`, or `vertex`. |
 | `filter` | object | no | Optional filter: `surfaceType`, `curveType`, `minArea`, `maxArea`. On the Swift server `minArea` and `maxArea` take a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296). `null` reads as no bound. |
 | `limit` | integer (≥1) | no | Maximum number of results to return. |
+| `index` | integer (≥0) | no | Read the one entity at this position (SecondMouseAU/OCCTMCP#298), any `entity`. See [Reading by index](#reading-by-index). |
+| `indices` | array of integers (each ≥0) | no | Read the entities at these positions, in this order (SecondMouseAU/OCCTMCP#298), any `entity`. Not combined with `index`. |
 | `includeNeighbors` | boolean | no | Face only (#199). Add `neighbors`, `neighborCount` and `neighborsTruncated` to each face. Default false. |
 | `neighborLimit` | integer (≥1) | no | Face only. Per-face cap on `neighbors`. Default 16. `neighborCount` always reports the true number. |
 | `oppositeFaces` | boolean | no | Face only (#199). Add `oppositeFace` to each planar face. Default false. |
@@ -106,6 +108,18 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 | `maxUnlimitedFaces` | integer (≥0) | no | Face-count guard, default 200. With no `limit`, `includeNeighbors` or `oppositeFaces` on more matching faces than this is an error asking for a `limit` or a narrower `filter`. |
 
 `includeNeighbors` and `oppositeFaces` with any `entity` other than `face` are errors.
+
+### Reading by index
+
+`index` (one integer) and `indices` (an array) read entities whose position you already hold, instead of listing the body and searching the list. The position is the `N` in `face[N]` and the `index` every row carries, in `Shape.faces()` / `.edges()` / `.vertices()` order: the same value `get_selection` reports as `index`, so a `get_selection` follow-up that wants the full row (`center`, `area`, `normal`) is one call. It is not the index embedded in a `selectionId`; see the Returns paragraph below.
+
+- **The row is the full query's row.** Each entry returns the row the unqualified query returns for that entity, built by the same code, with the same fields for the kind. `includeNeighbors`, `neighborLimit`, `oppositeFaces` and `oppositeMethod` apply to it. The `maxUnlimitedFaces` guard counts the listed rows, repeats included, so a long or repeated list with either flag is bounded like a long scan: more than the guard allows is an error asking for fewer `indices` (or a higher `maxUnlimitedFaces`).
+- **One row per entry, in the order given.** A repeated position gives a repeated row, not a collapsed one, so the answer lines up with the request. An empty `indices` is a list of nothing: it returns `results: []`, never the whole body.
+- **`total` and `truncated`.** `total` is still the number of entities of that kind on the body (so it shows the valid range, `0` to `total - 1`) and `truncated` is `false`.
+- **Not combined with `filter` or `limit`.** They select entities directly, so `index` or `indices` together with a non-empty `filter`, or with `limit`, is an error rather than one of them being ignored. The check reads the arguments as sent, so a filter whose values the filter parser would not use still counts. `index` and `indices` together is an error too. An empty `filter` object is no filter. A JSON `null` for `index` or `indices` is the same as leaving it out.
+- **A bad position is an error, never skipped.** A position that is negative, or at or past the number of entities of that kind (including any value above `Int32.max`), fails the whole call, naming the first one and the valid range: `face index 6 is out of range: this body has 6 faces, so valid indices are 0 to 5.` A value that is not an integer (`1.5`, `"3"`, `true`, `null` inside `indices`) fails the same way, naming the argument: `` `indices[1]` must be an integer, got 1.5. ``
+
+An agent that holds `face[303]` of a 1,761-face body reads it back with `{"bodyId": "valve", "entity": "face", "index": 303}`: a few hundred bytes, against 410 KB for the filtered listing with neighbours that the same check needed before.
 
 **Returns**: On the Swift server, an object `{ entity, results, total, truncated, warnings }`. `results` is the array of matching topology entries and `total` is the number of entities of that kind the body has (every face, edge or vertex), counted before `filter` and `limit` apply: it does not shrink when the filter matches fewer, so it is not a match count (SecondMouseAU/OCCTMCP#296). The matches are `results` itself, and `truncated` is true when `limit` cut them; when it is true the full match count is not reported. `warnings` is omitted when empty. Each entry in `results` has its stable ID, an `index` (the `N` in `face[N]`, in `Shape.faces()/.edges()/.vertices()` enumeration order: the same `index` `get_selection` reports for the same entity, but NOT the index embedded in a `selectionId`, which is a BRepGraph node index that only coincides for faces; call `select_topology` to mint a `selectionId` rather than composing one by hand), and geometric properties (type, area/length as applicable). Face entries (#197) also carry `center` (a point at the surface's UV midpoint, which can lie off a heavily trimmed face) and `normal` at that point, so faces can be compared without selecting each one first. With `includeNeighbors` (#199), a face also carries `neighbors` (`[{index, convexity, sharedEdgeCount}]`, ascending `index`, all in `Shape.faces()` order so they match `face[N]` and `get_selection`'s `index`), `neighborCount` (the true count) and `neighborsTruncated` (true when `neighborLimit` cut the list). On a compound where two solids share a face, the shared face's occurrences merge into one entry and their shared-edge counts add. With `oppositeFaces`, a planar face also carries `oppositeFace` (`{index, distance, method}`), the nearest planar face that is anti-parallel, lies behind this face along its outward normal, and overlaps it when both are projected into this face's plane (ties go to the lower index). It is advisory: absent for non-planar faces and when nothing qualifies. `exact` traces each face's outer wire and tests the two outlines for positive-area overlap, so a candidate that only touches the face's range, or sits in the missing corner of an L-shaped face, is rejected; holes are ignored. If an outline cannot be traced as one closed loop, that pair falls back to the bounding-box test, `oppositeFace.method` reads `bbox`, and the report gains a top-level `warnings` array (omitted when empty) naming how many reported hits the bbox test decided. Edge entries (#119) also carry `endpoints` (`[start, end]`, every edge kind) plus a unit `direction` for LINE edges, and `circleCenter`/`radius`/`axis`/`startAngle`/`endAngle` (radians, measured from the circle's own xAxis) for CIRCULAR edges. Face entries whose `surfaceType` is `cylinder` or `sphere` (#249) also carry `radius`; a cylinder adds a unit `axis` direction and `axisPoint`, a point on that axis, and a sphere adds `sphereCenter` (a sphere has no `axis`). Both are absent on every other surface type, and the same fields appear on the `select_topology` and `get_selection` anchors. Returns an empty array when no entities match the filter.
 
@@ -126,6 +140,11 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
   "total": 6,
   "truncated": false
 }
+```
+
+```json
+// tool call arguments: two faces by index, in this order
+{ "bodyId": "bracket", "entity": "face", "indices": [2, 0] }
 ```
 
 **Notes**: The returned IDs can be passed directly to [`select_topology`](selection.md#select_topology) to mint a `selectionId` for use in remap and annotation workflows.
