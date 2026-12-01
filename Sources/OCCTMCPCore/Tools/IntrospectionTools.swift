@@ -227,6 +227,8 @@ public enum IntrospectionTools {
             public let neighborsTruncated: Bool?
             /// Nearest overlapping anti-parallel planar face behind this one (#199).
             public let oppositeFace: OppositeFaces.Hit?
+            /// A vertex's point as `[x, y, z]`, nil for faces and edges (SecondMouseAU/OCCTMCP#316).
+            public let position: [Double]?
 
             public init(
                 id: String, index: Int? = nil, surfaceType: String? = nil, curveType: String? = nil,
@@ -237,7 +239,8 @@ public enum IntrospectionTools {
                 axisPoint: [Double]? = nil, sphereCenter: [Double]? = nil,
                 startAngle: Double? = nil, endAngle: Double? = nil,
                 neighbors: [FaceAdjacency.Neighbour]? = nil, neighborCount: Int? = nil,
-                neighborsTruncated: Bool? = nil, oppositeFace: OppositeFaces.Hit? = nil
+                neighborsTruncated: Bool? = nil, oppositeFace: OppositeFaces.Hit? = nil,
+                position: [Double]? = nil
             ) {
                 self.id = id
                 self.index = index
@@ -260,6 +263,7 @@ public enum IntrospectionTools {
                 self.neighborCount = neighborCount
                 self.neighborsTruncated = neighborsTruncated
                 self.oppositeFace = oppositeFace
+                self.position = position
             }
         }
 
@@ -449,7 +453,7 @@ public enum IntrospectionTools {
                 return .init("query_topology: \(error)", isError: true)
             }
             totalScanned = allVertices.count
-            for (i, _) in candidates(allVertices, at: indices) {
+            for (i, point) in candidates(allVertices, at: indices) {
                 results.append(
                     .init(
                         id: "vertex[\(i)]",
@@ -457,7 +461,8 @@ public enum IntrospectionTools {
                         surfaceType: nil,
                         curveType: nil,
                         area: nil,
-                        boundingBox: nil
+                        boundingBox: nil,
+                        position: position(of: point)
                     ))
             }
         default:
@@ -478,6 +483,17 @@ public enum IntrospectionTools {
                 truncated: truncated,
                 warnings: warnings.isEmpty ? nil : warnings
             ))
+    }
+
+    /// The sentence the `query_topology` description uses to say what a vertex row carries.
+    static let vertexFieldsSentence =
+        "Vertex results carry `position` ([x, y, z]), the vertex's point in the same coordinates"
+        + " as a face's `center` and an edge's `endpoints`."
+
+    /// A vertex's point as the `position` of its row, with a negative zero written as zero.
+    static func position(of point: SIMD3<Double>) -> [Double] {
+        let p = SelectionTools.centerOrZero(point)
+        return [p.x, p.y, p.z]
     }
 
     /// Pairs each entity with its enumeration index: all of them, or only the ones at `indices`.
