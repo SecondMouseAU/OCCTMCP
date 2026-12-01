@@ -238,9 +238,9 @@ pointer to OCCTSwift source documentation.
 
 **Notes**: Call this at session start with `category: "mcp_tools"` to let the LLM discover the
 full tool surface without relying on static documentation. The `mcp_tools` answer is large (it is
-every tool's description and JSON Schema in one text, about 127 KB for the 83 tools, 94 KB with no indentation), which some clients refuse
-to show inline: read the tool descriptions from the client's own tool list when it has one, and
-call `get_api_reference` with `category: "script"` before writing `execute_script` code. The
+every tool's description and JSON Schema in one text, about 97 KB for the 83 tools), which some
+clients refuse to show inline: read the tool descriptions from the client's own tool list when it
+has one, and call `get_api_reference` with `category: "script"` before writing `execute_script` code. The
 `script` text is written from the pinned OCCTSwiftScripts `ScriptContext`
 (`ScriptReference.checkedAgainst`), and a test fails when the pin moves until it is re-read.
 

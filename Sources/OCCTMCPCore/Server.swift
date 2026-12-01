@@ -3000,7 +3000,7 @@ func dispatch(
         let category = arguments["category"]?.stringValue ?? "mcp_tools"
         if category == "mcp_tools" {
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let catalog = catalogTools(extraTools: extraTools)
             let payload = ToolCatalog(tools: catalog, count: catalog.count)
             if let data = try? encoder.encode(payload),
