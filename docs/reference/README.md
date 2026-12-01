@@ -24,7 +24,9 @@ names the field, never an ignored argument, for these: `select_topology`'s and `
 `generate_mesh`'s and `simplify_mesh`'s `linearDeflection` and `angularDeflection`,
 `simplify_mesh`'s `targetReduction` and `maxHausdorffDistance`, `set_assembly_metadata`'s
 `metadata.weight`, and the drawing tools' numeric arguments. A number inside an array (`color`,
-`translate`, `rotateAxisAngle`) is read the same way.
+`translate`, `rotateAxisAngle`) is read the same way. `select_topology` and `query_topology` also
+refuse a `filter` that is not an object and a `limit` that is not a whole number of at least 1,
+naming the argument (SecondMouseAU/OCCTMCP#313).
 
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.

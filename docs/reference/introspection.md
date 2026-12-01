@@ -97,8 +97,8 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | Body to query. |
 | `entity` | string (enum) | yes | Entity kind: `face`, `edge`, or `vertex`. |
-| `filter` | object | no | Optional filter: `surfaceType`, `curveType`, `minArea`, `maxArea`. On the Swift server `minArea` and `maxArea` take a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296). `null` reads as no bound. |
-| `limit` | integer (≥1) | no | Maximum number of results to return. |
+| `filter` | object | no | Optional filter: `surfaceType`, `curveType`, `minArea`, `maxArea`. On the Swift server `minArea` and `maxArea` take a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296). `null` reads as no bound. A `filter` that is not an object (a string, a number, a boolean, an array) is an error naming `filter` (SecondMouseAU/OCCTMCP#313), never read as no filter. |
+| `limit` | integer (≥1) | no | Maximum number of results to return. A `limit` that is not a whole number of at least 1 (`"1"`, `1.5`, `0`, `-1`) is an error naming `limit`, never read as no limit (SecondMouseAU/OCCTMCP#313); before that a string or a fraction was ignored and a negative number stopped the server with a Swift runtime trap. |
 | `index` | integer (≥0) | no | Read the one entity at this position (SecondMouseAU/OCCTMCP#298), any `entity`. See [Reading by index](#reading-by-index). |
 | `indices` | array of integers (each ≥0) | no | Read the entities at these positions, in this order (SecondMouseAU/OCCTMCP#298), any `entity`. Not combined with `index`. |
 | `includeNeighbors` | boolean | no | Face only (#199). Add `neighbors`, `neighborCount` and `neighborsTruncated` to each face. Default false. |
