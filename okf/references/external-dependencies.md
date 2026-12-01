@@ -35,9 +35,9 @@ usage_window: { from: 2026-07-27, to: 2026-09-07 }
 
 # External dependencies, and what each version floor buys
 
-## Current pins (v1.38.0)
+## Current pins (v1.38.1)
 
-`Package.swift` is the source of truth; this is what it says as of v1.38.0. The entries
+`Package.swift` is the source of truth; this is what it says as of v1.38.1. The entries
 under "Swift implementation" below record why each floor moved over time and still describe the
 history, so their version numbers are older than these.
 
@@ -53,7 +53,7 @@ history, so their version numbers are older than these.
 | swift-sdk | `from: "0.11.0"` | MCP transport and types. |
 
 The siblings went stable with OCCTSwift 4.0.0, and v1.37.1 was the first stable release of this
-line, taken with `from: "1.37.1"` and no longer by naming a pre-release. v1.38.0 moves no pin: the
+line, taken with `from: "1.37.1"` and no longer by naming a pre-release. v1.38.0 and v1.38.1 move no pin: the
 table is what it was at v1.37.1. The bump rule: re-check each
 pin against what a fresh clone resolves (`OCCTMCP_FORCE_REMOTE_DEPS=1 swift build`), not against
 local sibling checkouts.
