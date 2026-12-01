@@ -190,9 +190,9 @@ public struct AnchorSnapshot: Sendable, Codable {
     public var center: [Double]
     /// Normal at face midpoint UV. nil for edges/vertices.
     public var normal: [Double]?
-    /// Face area (mm^2). nil for edges/vertices.
+    /// Face area (model units squared). nil for edges/vertices.
     public var area: Double?
-    /// Edge length (mm). nil for faces/vertices.
+    /// Edge length (model units). nil for faces/vertices.
     public var length: Double?
     /// Face surface type (plane / cylinder / ...). nil for edges/vertices.
     public var surfaceType: String?
@@ -222,7 +222,7 @@ public struct AnchorSnapshot: Sendable, Codable {
     /// curved edge's tangent varies along its length and has no single
     /// "direction" to report here. nil for faces/vertices/non-line edges.
     public var direction: [Double]?
-    /// Circle radius (mm), or the radius of a cylindrical or spherical face.
+    /// Circle radius (model units), or the radius of a cylindrical or spherical face.
     ///
     /// Populated for circular edges, alongside `circleCenter` (#119), and for
     /// faces whose `surfaceType` is `cylinder` or `sphere` (#249). nil otherwise.
