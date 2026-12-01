@@ -215,8 +215,8 @@ server's catalog order). With `tool` or `family` the same shape holds only the t
 catalog order and each once, with `count` the number of them: `tool: "query_topology"` is one
 entry of about 4 KB where the whole catalog is about 100 KB. `tool` and `family` apply to
 `mcp_tools` only, so either with another category is an error, and a JSON null counts as not
-given. A tool an embedding host registered (see Embedding below) is answered by `tool` and belongs
-to no family. When `category` is `"script"`: plain text, a few KB, naming the template,
+given. A tool an embedding host registered (see Embedding below) is answered by `tool`; it belongs to
+no family unless it replaces a built-in, which it then replaces in that built-in's family. When `category` is `"script"`: plain text, a few KB, naming the template,
 every `ScriptContext` call with its signature, `ScriptContext.Colors`, `ScriptError`, what the
 server does with a run (a clean run replaces the scene; a failing, non-zero or `ctx.fail` run leaves
 it as it was) and the OCCTSwift habits a script needs (optionals unwrapped with `guard let`, the
@@ -312,7 +312,8 @@ let server = await makeOCCTMCPServer(extraTools: [
 - A handler that throws produces an error result (`isError: true`); the server keeps running.
 - `get_api_reference` with `category: "mcp_tools"` lists the live catalog, so it includes the extra
   tools and omits any built-in they replaced. Its `tool` argument answers an extra by name; its
-  `family` argument names the built-in families only, so an extra is in none of them.
+  `family` argument names the built-in families only, so an extra is in none of them unless it
+  replaces a built-in, and then it stands in that built-in's family.
 - With no extras (the default) the catalog and behaviour are unchanged.
 
 ### What an extra tool can hold, add and report

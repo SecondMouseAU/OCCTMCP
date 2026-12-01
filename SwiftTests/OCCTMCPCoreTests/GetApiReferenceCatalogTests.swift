@@ -6,9 +6,8 @@
 
 import Foundation
 import MCP
-import Testing
-
 @testable import OCCTMCPCore
+import Testing
 
 @Suite("get_api_reference mcp_tools catalog (SecondMouseAU/OCCTMCP#317)", .serialized)
 struct GetApiReferenceCatalogTests {
@@ -100,7 +99,7 @@ struct GetApiReferenceCatalogTests {
     @Test("the whole-catalog answer stays under the size limit")
     func catalogStaysUnderTheLimit() async throws {
         let size = try await Self.catalogAnswer().utf8.count
-        #expect(size >= Self.catalogFloorBytes,"an answer this short is not the catalog (\(size))")
+        #expect(size >= Self.catalogFloorBytes, "an answer this short is not the catalog (\(size))")
         #expect(
             size <= Self.catalogLimitBytes,
             "the catalog answer is \(size) bytes, over \(Self.catalogLimitBytes)")

@@ -6,15 +6,16 @@
 
 import Foundation
 import MCP
-import Testing
-
 @testable import OCCTMCPCore
+import Testing
 
 @Suite("get_api_reference tool and family filters (SecondMouseAU/OCCTMCP#317)", .serialized)
 struct GetApiReferenceSelectionTests {
 
-    /// The most bytes `query_topology`'s own answer may take: the issue's figure, which is a
-    /// schema read for one tool and not a catalog.
+    /// The most bytes the answer for `query_topology` alone may take.
+    ///
+    /// It is the figure SecondMouseAU/OCCTMCP#317 gives for a schema read of one tool, where the
+    /// whole catalog is about 100,000.
     static let oneToolLimitBytes = 8_000
 
     static func ask(
@@ -54,6 +55,13 @@ struct GetApiReferenceSelectionTests {
         let result = await ask(arguments, extraTools: extraTools)
         #expect(result.isError == true, "\(arguments) did not fail")
         return try text(result)
+    }
+
+    /// The names an error message lists at its end, after its `Expected one of: `.
+    static func listed(in message: String) throws -> [String] {
+        let tail = try #require(message.components(separatedBy: "Expected one of: ").last)
+        #expect(tail.hasSuffix("."), "the list does not end the message: \(message.suffix(60))")
+        return tail.dropLast().components(separatedBy: ", ")
     }
 
     static func extra(_ name: String) -> ExtraTool {
@@ -98,7 +106,9 @@ struct GetApiReferenceSelectionTests {
 
     @Test("a list of names answers those tools once each, in catalog order")
     func listOfNames() async throws {
-        let asked: [Value] = [.string("measure_distance"), .string("get_scene"), .string("get_scene")]
+        let asked: [Value] = [
+            .string("measure_distance"), .string("get_scene"), .string("get_scene"),
+        ]
         let result = try Self.answer(await Self.ask(["tool": .array(asked)]))
         // The control: the order asked for is not the catalog's, so this tells them apart.
         let inCatalog = catalogTools().map(\.name).filter {
@@ -114,10 +124,8 @@ struct GetApiReferenceSelectionTests {
         let message = try await Self.failure(["tool": .string("query_topolgy")])
         #expect(message.contains("'query_topolgy'"), "\(message)")
         #expect(message.contains("unknown tool"), "\(message)")
-        // The list after "Expected one of: " is every catalog name once, in alphabetical order.
-        let tail = try #require(message.components(separatedBy: "Expected one of: ").last)
-        let listed = tail.dropLast().components(separatedBy: ", ")
-        #expect(tail.hasSuffix("."))
+        // The list is every catalog name once, in alphabetical order.
+        let listed = try Self.listed(in: message)
         #expect(listed == catalogTools().map(\.name).sorted())
         #expect(listed.count == 83)
         // The control for the listing: it is names, not the catalog.
@@ -198,9 +206,11 @@ struct GetApiReferenceSelectionTests {
     func unknownFamily() async throws {
         let message = try await Self.failure(["family": .string("selections")])
         #expect(message.contains("unknown family 'selections'"), "\(message)")
-        for family in ToolFamilies.names {
-            #expect(message.contains(family), "the family list lost \(family)")
-        }
+        // The list is every family once, alphabetical. Not a `contains` per family: `selection`
+        // and `io` are substrings of the echoed `selections` and of other family names.
+        let listed = try Self.listed(in: message)
+        #expect(listed == ToolFamilies.names)
+        #expect(listed.count == 13)
         let empty = try await Self.failure(["family": .string("")])
         #expect(empty.contains("unknown family ''"), "\(empty)")
     }
@@ -251,7 +261,8 @@ struct GetApiReferenceSelectionTests {
     @Test("an extra tool is answered by name, and belongs to no family")
     func extraTools() async throws {
         let extras = [Self.extra("host_tool")]
-        let one = try Self.answer(await Self.ask(["tool": .string("host_tool")], extraTools: extras))
+        let one = try Self.answer(
+            await Self.ask(["tool": .string("host_tool")], extraTools: extras))
         #expect(Self.names(one.tools) == ["host_tool"])
 
         let both = try Self.answer(
@@ -265,11 +276,30 @@ struct GetApiReferenceSelectionTests {
             #expect(!Self.names(result.tools).contains("host_tool"), "\(family)")
         }
 
-        // Without it registered, the same name is unknown, and the valid names include it when it is.
+        // Without the extra registered the name is unknown; with it, the valid names include it.
         let missing = try await Self.failure(["tool": .string("host_tool")])
         #expect(missing.contains("unknown tool 'host_tool'"), "\(missing)")
+        #expect(!(try Self.listed(in: missing)).contains("host_tool"))
         let typo = try await Self.failure(["tool": .string("host_too")], extraTools: extras)
-        #expect(typo.contains("host_tool"), "the valid names lost the extra")
+        #expect(try Self.listed(in: typo).contains("host_tool"), "the valid names lost the extra")
+    }
+
+    @Test("an extra that replaces a built-in answers in that built-in's family")
+    func replacingExtra() async throws {
+        // The catalog holds one tool of each name, and the extra's takes the built-in's place,
+        // so the family, which is a list of names, answers the extra.
+        let extras = [Self.extra("ping")]
+        let result = try Self.answer(
+            await Self.ask(["family": .string("core")], extraTools: extras))
+        let ping = try #require(result.tools.first { $0["name"] as? String == "ping" })
+        #expect(ping["description"] as? String == "extra ping")
+        #expect(Self.names(result.tools).filter { $0 == "ping" }.count == 1)
+        #expect(result.tools.count == 6, "core keeps its six tools")
+
+        // The control: without the extra, the same family answers the built-in's description.
+        let plain = try Self.answer(await Self.ask(["family": .string("core")]))
+        let builtin = try #require(plain.tools.first { $0["name"] as? String == "ping" })
+        #expect(builtin["description"] as? String != "extra ping")
     }
 
     // MARK: - the family table
@@ -322,10 +352,10 @@ struct GetApiReferenceSelectionTests {
                 return line.dropFirst(4).split(separator: "`", maxSplits: 1).first.map(String.init)
             }
             #expect(!documented.isEmpty, "\(page) documents no tool")
+            let members = (ToolFamilies.tools[page] ?? []).sorted()
             #expect(
-                Set(documented) == Set(ToolFamilies.tools[page] ?? []),
-                "\(page): docs \(documented.sorted()), family \((ToolFamilies.tools[page] ?? []).sorted())"
-            )
+                Set(documented) == Set(members),
+                "\(page): docs \(documented.sorted()), family \(members)")
         }
     }
 
