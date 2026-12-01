@@ -122,7 +122,7 @@ Headless Metal render of the current scene (or a named subset of bodies) to a PN
 | `options.height` | integer (≥ 1) | no | Output image height in pixels. |
 | `options.renderAnnotations` | boolean | no | Overlay sidecar annotations (Trihedron / WorkPlane / Axis / BoundingBox / DiffMarker). Default `true`. |
 
-**Returns** — Path to the written PNG and image dimensions. Returns an error if the scene is empty or Metal is unavailable.
+**Returns** — Path to the written PNG and image dimensions. Returns an error if the scene is empty or Metal is unavailable. The Swift server also returns an error, naming the file, when `OCCTSwiftViewport_OCCTSwiftViewport.bundle` is not in the directory the server binary is in (the shaders are read from it; `scripts/install-server.sh` installs both, [#311](https://github.com/SecondMouseAU/OCCTMCP/issues/311)). The other tools that render ([`signed_deviation_heatmap`](#signed_deviation_heatmap), [`overlay_render`](#overlay_render) and the mesh-zone, mesh-feature, mesh-curvature and fit-primitives previews) do the same.
 
 **Notes** — Mesh-scale bodies (imported STL/OBJ scans; more than 10k B-rep edges) take a linear tessellation path ([#75](https://github.com/SecondMouseAU/OCCTMCP/issues/75)): an STL lands as one face per facet, and the standard bridge's per-edge extraction is quadratic in edge count — hours at scan scale. Edge overlays are kept up to 100k edges via OCCTSwift's bulk `allEdgePolylines` (O(edges), [OCCTSwift#275](https://github.com/SecondMouseAU/OCCTSwift/issues/275)); beyond that, bodies render surface-only regardless of `displayMode` — at that facet density wireframe is visual noise anyway. `pick_surface_point` and `overlay_render` apply the same rule.
 

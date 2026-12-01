@@ -528,8 +528,8 @@ public enum MeshZoneTools {
         }
         guard !bodies.isEmpty else { return "no zone triangles to render" }
 
-        guard let renderer = OffscreenRenderer() else {
-            return "OffscreenRenderer init failed (no Metal device available)."
+        guard let renderer = RendererAccess.make() else {
+            return RendererAccess.failureMessage()
         }
         var ro = OffscreenRenderOptions(
             width: options.width, height: options.height,

@@ -341,8 +341,8 @@ public enum MeshFeatureTools {
                 (label: "ring:\(bodyId)#\(i)\(ring.closed ? "" : " (open)")", color: color))
         }
 
-        guard let renderer = OffscreenRenderer() else {
-            return "OffscreenRenderer init failed (no Metal device available)."
+        guard let renderer = RendererAccess.make() else {
+            return RendererAccess.failureMessage()
         }
         var ro = OffscreenRenderOptions(
             width: options.width, height: options.height,
