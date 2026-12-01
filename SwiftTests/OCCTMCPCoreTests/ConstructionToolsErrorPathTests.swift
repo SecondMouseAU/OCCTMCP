@@ -127,18 +127,22 @@ struct ConstructionToolsErrorPathTests {
     // ── transform_body: scale (SecondMouseAU/OCCTMCP#314) ───────────────────
 
     /// A scene of "box", a 10 x 20 x 30 box whose x runs 95 to 105 (so a reflection through the
-    /// origin moves it), and "cyl", a cylinder of radius 10 and height 20 standing on z = 0.
+    /// origin moves it), "cyl", a cylinder of radius 10 and height 20 standing on z = 0, and "ball",
+    /// a sphere of radius 10 at the origin.
     ///
-    /// The two answer `Shape.scaled(by: 0)` differently: nil for the cylinder, an invalid shape
-    /// for the box.
+    /// The three answer the kernel's scale differently, which is why each is here: for a factor
+    /// of 0 the cylinder gives nil and the box and the sphere an invalid shape, and for 1e200 the
+    /// box and the cylinder give nil and the sphere an invalid shape.
     func scaleScene() throws -> ManifestStore {
         let dir = NSTemporaryDirectory() + "occtmcp-scale-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let centred = try #require(Shape.box(width: 10, height: 20, depth: 30))
         let box = try #require(centred.translated(by: SIMD3(100, 0, 0)))
         let cyl = try #require(Shape.cylinder(radius: 10, height: 20))
+        let ball = try #require(Shape.sphere(radius: 10))
         try Exporter.writeBREP(shape: box, to: URL(fileURLWithPath: "\(dir)/box.brep"))
         try Exporter.writeBREP(shape: cyl, to: URL(fileURLWithPath: "\(dir)/cyl.brep"))
+        try Exporter.writeBREP(shape: ball, to: URL(fileURLWithPath: "\(dir)/ball.brep"))
         let store = ManifestStore(path: "\(dir)/manifest.json")
         try store.write(
             ScriptManifest(
@@ -146,6 +150,7 @@ struct ConstructionToolsErrorPathTests {
                 bodies: [
                     BodyDescriptor(id: "box", file: "box.brep", color: [1, 0, 0, 1]),
                     BodyDescriptor(id: "cyl", file: "cyl.brep", color: [0, 1, 0, 1]),
+                    BodyDescriptor(id: "ball", file: "ball.brep", color: [0, 0, 1, 1]),
                 ]))
         return store
     }
@@ -169,7 +174,7 @@ struct ConstructionToolsErrorPathTests {
 
     @Test("transform_body: a scale of 0 names `scale` and says why, whatever the kernel answers")
     func transformScaleZero() async throws {
-        for body in ["box", "cyl"] {
+        for body in ["box", "cyl", "ball"] {
             for scale in [0.0, -0.0] {
                 for output in [nil, "out"] as [String?] {
                     let store = try scaleScene()
@@ -192,7 +197,7 @@ struct ConstructionToolsErrorPathTests {
 
     @Test("transform_body: a scale that is not finite names `scale`")
     func transformScaleNotFinite() async throws {
-        for body in ["box", "cyl"] {
+        for body in ["box", "cyl", "ball"] {
             for scale in [Double.nan, .infinity, -.infinity] {
                 let store = try scaleScene()
                 defer { cleanup(store) }
@@ -257,20 +262,26 @@ struct ConstructionToolsErrorPathTests {
         #expect(abs(extents.z - 60) < 1e-3, "\(extents)")
     }
 
-    @Test("transform_body: a scale that collapses the body is an error that names `scale`")
-    func transformScaleCollapses() async throws {
-        // 1e-15 leaves the kernel an invalid shape for both bodies. The box also survives 1e-9
-        // and the cylinder does not, so no one cut-off in `scale` separates them.
-        for body in ["box", "cyl"] {
+    @Test("transform_body: a scale that leaves an invalid shape is an error that names `scale`")
+    func transformScaleLeavesInvalidShape() async throws {
+        // Pins what OCCTSwift 4.0.0 (kernel 8.0.2) returns, which an upstream change may move:
+        // 1e-15 leaves an invalid shape for all three bodies, and 1e200 leaves one for the
+        // sphere only (the box and the cylinder give nil). The box also survives 1e-9 and the
+        // cylinder does not, so no one cut-off in `scale` separates them.
+        let cases: [(body: String, scale: Double, text: String)] = [
+            ("box", 1e-15, "Scaling by 1e-15"), ("cyl", 1e-15, "Scaling by 1e-15"),
+            ("ball", 1e-15, "Scaling by 1e-15"), ("ball", 1e200, "Scaling by 1e+200"),
+        ]
+        for (body, scale, text) in cases {
             let store = try scaleScene()
             defer { cleanup(store) }
             let before = try contents(of: store)
             let result = await ConstructionTools.transformBody(
-                bodyId: body, options: .init(scale: 1e-15), store: store, history: SceneHistory())
-            #expect(result.isError, "\(body): \(result.text)")
-            #expect(result.text.contains("Scaling by 1e-15"), "\(body): \(result.text)")
-            #expect(result.text.contains("`scale`"), "\(body): \(result.text)")
-            #expect(try contents(of: store) == before, "\(body)")
+                bodyId: body, options: .init(scale: scale), store: store, history: SceneHistory())
+            #expect(result.isError, "\(body) \(scale): \(result.text)")
+            #expect(result.text.contains(text), "\(body) \(scale): \(result.text)")
+            #expect(result.text.contains("`scale`"), "\(body) \(scale): \(result.text)")
+            #expect(try contents(of: store) == before, "\(body) \(scale)")
         }
     }
 
@@ -278,8 +289,9 @@ struct ConstructionToolsErrorPathTests {
     func transformScaleOfInvalidBody() async throws {
         let store = try scaleScene()
         defer { cleanup(store) }
-        // `Shape.scaled(by: 0)` of a box hands back a non-nil invalid shape, which is a body
-        // `execute_script` or an import can leave in a scene.
+        // `Shape.scaled(by: 0)` of a box hands back a non-nil invalid shape (OCCTSwift 4.0.0, an
+        // upstream change may move it), which is a body `execute_script` or an import can leave
+        // in a scene.
         let box = try shape(of: "box", in: store)
         let broken = try #require(box.scaled(by: 0))
         #expect(!broken.isValid)

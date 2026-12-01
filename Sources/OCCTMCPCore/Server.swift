@@ -1549,7 +1549,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "transform_body",
             description:
-                "Apply translate / rotate / uniform-scale to a scene body. Without outputBodyId, replaces in place; with outputBodyId, adds a new body. `scale` is about the origin and applied after any translate and rotate. A `scale` of 0 or a non-finite number is refused with an error that names `scale`; a negative one scales by its magnitude and reflects the body through the origin; one small enough to collapse the body (1e-15 on a 10 x 20 x 30 box) is refused as an invalid shape. A refusal writes nothing. Brep bodies only (a body of another manifest format is refused).",
+                "Apply translate / rotate / uniform-scale to a scene body. Without outputBodyId, replaces in place; with outputBodyId, adds a new body. `scale` is about the origin and applied after any translate and rotate. A `scale` of 0 or a non-finite number is refused with an error that names `scale`; a negative one scales by its magnitude and reflects the body through the origin; one so far from 1 that the kernel's result is an invalid shape (1e-15 on a 10 x 20 x 30 box, 1e200 on a sphere of radius 10) is refused, naming `scale`. A refusal writes nothing. Brep bodies only (a body of another manifest format is refused).",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

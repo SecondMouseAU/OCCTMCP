@@ -145,7 +145,7 @@ public enum ConstructionTools {
             {
                 return .init(
                     "Scaling by \(s) gave a shape the kernel reports as invalid, so nothing was "
-                        + "written. A `scale` small enough to collapse the body does this.",
+                        + "written. A `scale` far from 1, small or large, can do this.",
                     isError: true)
             }
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
