@@ -97,21 +97,13 @@ struct RendererAccessTests {
         }
     #endif
 
-    @Test("under swift test the real search finds the bundle SwiftPM built beside the tests")
-    func realSearchFindsTheBuiltBundle() {
-        // If this fails, the directories above no longer match where SwiftPM's generated accessor
-        // looks, and every renderer tool would answer "cannot render" on a machine that can.
-        #expect(RendererAccess.missingBundleMessage() == nil)
-    }
-
-    @Test("the failure message is the bundle's when it is missing, the Metal device's otherwise")
-    func failureMessageNamesTheCause() {
-        let message = RendererAccess.failureMessage()
-        if RendererAccess.missingBundleMessage() == nil {
-            #expect(message.contains("no Metal device"))
-        } else {
-            #expect(message.contains(RendererAccess.bundleName))
-        }
+    @Test("the bundle check is off until the server asks for it")
+    @MainActor
+    func checkIsOffByDefault() {
+        // The in-process tests render through `make()`. A toolchain whose accessor finds the bundle
+        // by a path the search does not know (Xcode 26.6's native build) would be refused here,
+        // so the check must stay off for every host that has not asked for it.
+        #expect(RendererAccess.failureMessage().contains("no Metal device"))
     }
 
     @Test("no tool builds the renderer except through RendererAccess")

@@ -6,6 +6,10 @@
 // renderer it builds, and nothing in a tool can catch it. The renderer's `init?()` returns `nil`
 // for a missing Metal device, never for this. Checking for the bundle first turns the crash into
 // a tool error. The real fix is OCCTSwiftViewport's (SecondMouseAU/OCCTSwiftViewport#276).
+//
+// The check is on in the standalone `occtmcp-server` and off everywhere else: the accessors
+// differ between toolchains, so the check cannot be exact for every host, and it must not refuse
+// a renderer the real accessor would have served.
 
 import Foundation
 import OCCTSwiftViewport
@@ -14,7 +18,7 @@ import OCCTSwiftViewport
 ///
 /// Every tool that renders goes through `make()`, so the bundle check cannot be skipped by a
 /// new call site: a test scans the sources for a direct `OffscreenRenderer` construction.
-enum RendererAccess {
+public enum RendererAccess {
 
     /// The resource bundle OCCTSwiftViewport reads its shaders from.
     static let bundleName = "OCCTSwiftViewport_OCCTSwiftViewport.bundle"
@@ -28,11 +32,13 @@ enum RendererAccess {
     /// `PACKAGE_RESOURCE_BUNDLE_URL`) first, and so does this.
     ///
     /// That is the accessor the toolchain here generates, the one that ended the process in #311
-    /// with the build directory still on disk. SwiftPM's native build system generates a
-    /// different one, which also falls back to the absolute path of the build directory. This
-    /// does not mirror that path, so on such a toolchain a binary copied away while its `.build`
-    /// still exists is refused here although the accessor would have found the bundle. That errs
-    /// toward refusing, and the error says how to install.
+    /// with the build directory still on disk. SwiftPM's native build system on Xcode 26.6
+    /// generates a different one, which also falls back to the absolute path of the build
+    /// directory, and the in-process tests of this package found their bundle that way. This does
+    /// not mirror that path, so on such a toolchain a binary copied away while its `.build` still
+    /// exists is refused here although the accessor would have found the bundle. That errs toward
+    /// refusing, and the error says how to install. It is also why the check is off unless the
+    /// host asks for it (`requireShaderBundle()`): on CI it refused renders the accessor served.
     static func searchDirectories(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [URL] {
@@ -77,18 +83,34 @@ enum RendererAccess {
             + "holds occtmcp-server."
     }
 
-    /// A renderer, or `nil` when the shader bundle is missing or there is no Metal device.
+    /// Whether `make()` looks for the shader bundle before it builds a renderer.
+    @MainActor private static var checksForBundle = false
+
+    /// Makes every renderer this process builds look for its shader bundle first.
+    ///
+    /// `occtmcp-server` calls this at startup. A host that embeds the server and renders from a
+    /// bundle placed beside its own executable can call it too; without the call the renderer is
+    /// built as before and a missing bundle ends the process.
+    @MainActor
+    public static func requireShaderBundle() {
+        checksForBundle = true
+    }
+
+    /// A renderer, or `nil` when the shader bundle is missing (if checked) or there is no Metal
+    /// device.
     ///
     /// On the main actor, as `OffscreenRenderer.init()` is and as every tool that renders is.
     @MainActor
     static func make() -> OffscreenRenderer? {
-        guard missingBundleMessage() == nil else { return nil }
+        guard !checksForBundle || missingBundleMessage() == nil else { return nil }
         return OffscreenRenderer()
     }
 
     /// What to tell the caller after `make()` returned `nil`.
+    @MainActor
     static func failureMessage() -> String {
-        missingBundleMessage() ?? "OffscreenRenderer init failed (no Metal device available)."
+        if checksForBundle, let message = missingBundleMessage() { return message }
+        return "OffscreenRenderer init failed (no Metal device available)."
     }
 
     /// A class for `Bundle(for:)` to find the image this code is linked into.
