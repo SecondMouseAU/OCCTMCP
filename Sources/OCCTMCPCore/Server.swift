@@ -1033,7 +1033,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "select_topology",
             description:
-                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis).",
+                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1223,7 +1223,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "query_topology",
             description:
-                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error.",
+                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. The `filter` bounds minArea and maxArea take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities of that kind on the body (every face, edge or vertex), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `results`, and `truncated` is true when `limit` cut them. There is no separate match count.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1235,7 +1235,8 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "Optional: surfaceType, curveType, minArea, maxArea."),
+                            "Optional: surfaceType, curveType, minArea, maxArea (a whole number or a decimal)."
+                        ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
                     "includeNeighbors": .object(["type": .string("boolean")]),
@@ -2705,16 +2706,25 @@ func dispatch(
         if case .object(let f)? = arguments["filter"] {
             filter.surfaceType = f["surfaceType"]?.stringValue
             filter.curveType = f["curveType"]?.stringValue
-            filter.minArea = f["minArea"]?.doubleValue
-            filter.maxArea = f["maxArea"]?.doubleValue
-            filter.minLength = f["minLength"]?.doubleValue
-            filter.maxLength = f["maxLength"]?.doubleValue
+            do {
+                filter.minArea = try DrawingReadTools.optionalNumber(
+                    f["minArea"], name: "filter.minArea")
+                filter.maxArea = try DrawingReadTools.optionalNumber(
+                    f["maxArea"], name: "filter.maxArea")
+                filter.minLength = try DrawingReadTools.optionalNumber(
+                    f["minLength"], name: "filter.minLength")
+                filter.maxLength = try DrawingReadTools.optionalNumber(
+                    f["maxLength"], name: "filter.maxLength")
+                filter.normalTolerance = try DrawingReadTools.optionalNumber(
+                    f["normalTolerance"], name: "filter.normalTolerance")
+            } catch {
+                return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
+            }
             if let arr = f["normalDirection"]?.arrayValue, arr.count == 3,
                 let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
             {
                 filter.normalDirection = SIMD3(x, y, z)
             }
-            filter.normalTolerance = f["normalTolerance"]?.doubleValue
         }
         let limit = arguments["limit"]?.intValue
         return await SelectionTools.selectTopology(
@@ -2762,7 +2772,13 @@ func dispatch(
             meta.title = m["title"]?.stringValue
             meta.drawnBy = m["drawnBy"]?.stringValue
             meta.material = m["material"]?.stringValue
-            meta.weight = m["weight"]?.doubleValue
+            do {
+                meta.weight = try DrawingReadTools.optionalNumber(
+                    m["weight"], name: "metadata.weight")
+            } catch {
+                return ToolText("set_assembly_metadata: \(error)", isError: true)
+                    .asCallToolResult()
+            }
             meta.revision = m["revision"]?.stringValue
             meta.partNumber = m["partNumber"]?.stringValue
             if case .object(let attrs)? = m["customAttrs"] {
@@ -2786,9 +2802,16 @@ func dispatch(
         let density: EngineeringTools.SamplingDensity =
             (arguments["samplingDensity"]?.stringValue)
             .flatMap(EngineeringTools.SamplingDensity.init(rawValue:)) ?? .medium
+        let minAcceptable: Double?
+        do {
+            minAcceptable = try DrawingReadTools.optionalNumber(
+                arguments["minAcceptable"], name: "minAcceptable")
+        } catch {
+            return ToolText("check_thickness: \(error)", isError: true).asCallToolResult()
+        }
         return await EngineeringTools.checkThickness(
             bodyId: bodyId,
-            minAcceptable: arguments["minAcceptable"]?.doubleValue,
+            minAcceptable: minAcceptable,
             samplingDensity: density
         ).asCallToolResult()
 
@@ -3094,15 +3117,26 @@ func dispatch(
         guard let bodyId = arguments["bodyId"]?.stringValue else {
             return ToolText("set_appearance requires `bodyId`.", isError: true).asCallToolResult()
         }
-        let update = SceneTools.AppearanceUpdate(
-            color: arguments["color"]?.arrayValue?.compactMap {
-                $0.doubleValue.flatMap { Float($0) }
-            },
-            opacity: arguments["opacity"]?.doubleValue.flatMap { Float($0) },
-            roughness: arguments["roughness"]?.doubleValue.flatMap { Float($0) },
-            metallic: arguments["metallic"]?.doubleValue.flatMap { Float($0) },
-            name: arguments["name"]?.stringValue
-        )
+        let update: SceneTools.AppearanceUpdate
+        do {
+            update = SceneTools.AppearanceUpdate(
+                color: arguments["color"]?.arrayValue?.compactMap {
+                    $0.numberValue.flatMap { Float($0) }
+                },
+                opacity: try DrawingReadTools.optionalNumber(
+                    arguments["opacity"], name: "opacity"
+                ).flatMap { Float($0) },
+                roughness: try DrawingReadTools.optionalNumber(
+                    arguments["roughness"], name: "roughness"
+                ).flatMap { Float($0) },
+                metallic: try DrawingReadTools.optionalNumber(
+                    arguments["metallic"], name: "metallic"
+                ).flatMap { Float($0) },
+                name: arguments["name"]?.stringValue
+            )
+        } catch {
+            return ToolText("set_appearance: \(error)", isError: true).asCallToolResult()
+        }
         return await SceneTools.setAppearance(bodyId: bodyId, update: update).asCallToolResult()
 
     case "compute_metrics":
@@ -3125,8 +3159,14 @@ func dispatch(
         if case .object(let f)? = arguments["filter"] {
             filter.surfaceType = f["surfaceType"]?.stringValue
             filter.curveType = f["curveType"]?.stringValue
-            filter.minArea = f["minArea"]?.doubleValue
-            filter.maxArea = f["maxArea"]?.doubleValue
+            do {
+                filter.minArea = try DrawingReadTools.optionalNumber(
+                    f["minArea"], name: "filter.minArea")
+                filter.maxArea = try DrawingReadTools.optionalNumber(
+                    f["maxArea"], name: "filter.maxArea")
+            } catch {
+                return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
+            }
         }
         let limit = arguments["limit"]?.intValue
         var relations = IntrospectionTools.FaceRelations()
@@ -3298,7 +3338,7 @@ func dispatch(
         }
         if let arr = arguments["rotateAxisAngle"]?.arrayValue, arr.count == 4,
             let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue,
-            let r = arr[3].doubleValue
+            let r = arr[3].numberValue
         {
             opts.rotateAxisAngle = (SIMD3(x, y, z), r)
         }
@@ -3307,7 +3347,11 @@ func dispatch(
         {
             opts.rotateEulerXyz = SIMD3(x, y, z)
         }
-        opts.scale = arguments["scale"]?.doubleValue
+        do {
+            opts.scale = try DrawingReadTools.optionalNumber(arguments["scale"], name: "scale")
+        } catch {
+            return ToolText("transform_body: \(error)", isError: true).asCallToolResult()
+        }
         opts.inPlace = arguments["inPlace"]?.boolValue
         opts.outputBodyId = arguments["outputBodyId"]?.stringValue
         return await ConstructionTools.transformBody(bodyId: bodyId, options: opts)
@@ -3367,7 +3411,12 @@ func dispatch(
                 p.axisDirection = SIMD3(x, y, z)
             }
             p.totalCount = f["totalCount"]?.intValue
-            p.totalAngle = f["totalAngle"]?.doubleValue
+            do {
+                p.totalAngle = try DrawingReadTools.optionalNumber(
+                    f["totalAngle"], name: "params.totalAngle")
+            } catch {
+                return ToolText("mirror_or_pattern: \(error)", isError: true).asCallToolResult()
+            }
         }
         return await ConstructionTools.mirrorOrPattern(
             bodyId: bodyId, kind: kind, params: p,
@@ -3378,13 +3427,19 @@ func dispatch(
         guard let bodyId = arguments["bodyId"]?.stringValue else {
             return ToolText("generate_mesh requires `bodyId`.", isError: true).asCallToolResult()
         }
-        return await MeshTools.generateMesh(
-            bodyId: bodyId,
-            linearDeflection: arguments["linearDeflection"]?.doubleValue ?? 0.1,
-            angularDeflection: arguments["angularDeflection"]?.doubleValue ?? 0.5,
-            returnGeometry: arguments["returnGeometry"]?.boolValue ?? false,
-            outputPath: arguments["outputPath"]?.stringValue
-        ).asCallToolResult()
+        do {
+            return await MeshTools.generateMesh(
+                bodyId: bodyId,
+                linearDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["linearDeflection"], name: "linearDeflection") ?? 0.1,
+                angularDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["angularDeflection"], name: "angularDeflection") ?? 0.5,
+                returnGeometry: arguments["returnGeometry"]?.boolValue ?? false,
+                outputPath: arguments["outputPath"]?.stringValue
+            ).asCallToolResult()
+        } catch {
+            return ToolText("generate_mesh: \(error)", isError: true).asCallToolResult()
+        }
 
     case "simplify_mesh":
         guard let bodyId = arguments["bodyId"]?.stringValue,
@@ -3393,16 +3448,24 @@ func dispatch(
             return ToolText("simplify_mesh requires `bodyId` and `outputPath`.", isError: true)
                 .asCallToolResult()
         }
-        return await MeshTools.simplifyMesh(
-            bodyId: bodyId, outputPath: outputPath,
-            targetTriangleCount: arguments["targetTriangleCount"]?.intValue,
-            targetReduction: arguments["targetReduction"]?.doubleValue,
-            preserveBoundary: arguments["preserveBoundary"]?.boolValue ?? true,
-            preserveTopology: arguments["preserveTopology"]?.boolValue ?? true,
-            maxHausdorffDistance: arguments["maxHausdorffDistance"]?.doubleValue,
-            linearDeflection: arguments["linearDeflection"]?.doubleValue ?? 0.1,
-            angularDeflection: arguments["angularDeflection"]?.doubleValue ?? 0.5
-        ).asCallToolResult()
+        do {
+            return await MeshTools.simplifyMesh(
+                bodyId: bodyId, outputPath: outputPath,
+                targetTriangleCount: arguments["targetTriangleCount"]?.intValue,
+                targetReduction: try DrawingReadTools.optionalNumber(
+                    arguments["targetReduction"], name: "targetReduction"),
+                preserveBoundary: arguments["preserveBoundary"]?.boolValue ?? true,
+                preserveTopology: arguments["preserveTopology"]?.boolValue ?? true,
+                maxHausdorffDistance: try DrawingReadTools.optionalNumber(
+                    arguments["maxHausdorffDistance"], name: "maxHausdorffDistance"),
+                linearDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["linearDeflection"], name: "linearDeflection") ?? 0.1,
+                angularDeflection: try DrawingReadTools.optionalNumber(
+                    arguments["angularDeflection"], name: "angularDeflection") ?? 0.5
+            ).asCallToolResult()
+        } catch {
+            return ToolText("simplify_mesh: \(error)", isError: true).asCallToolResult()
+        }
 
     case "heal_shape":
         guard let bodyId = arguments["bodyId"]?.stringValue else {
@@ -3418,7 +3481,7 @@ func dispatch(
             return ToolText("read_brep requires `inputPath`.", isError: true).asCallToolResult()
         }
         let color = arguments["color"]?.arrayValue?.compactMap {
-            $0.doubleValue.flatMap { Float($0) }
+            $0.numberValue.flatMap { Float($0) }
         }
         return await IOTools.readBrep(
             inputPath: inputPath,
