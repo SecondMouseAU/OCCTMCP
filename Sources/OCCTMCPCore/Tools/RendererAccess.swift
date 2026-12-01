@@ -26,6 +26,13 @@ enum RendererAccess {
     /// directory, which for a command-line tool are all the directory the binary is in. A debug
     /// build tries a directory named by `PACKAGE_RESOURCE_BUNDLE_PATH` (or the older
     /// `PACKAGE_RESOURCE_BUNDLE_URL`) first, and so does this.
+    ///
+    /// That is the accessor the toolchain here generates, the one that ended the process in #311
+    /// with the build directory still on disk. SwiftPM's native build system generates a
+    /// different one, which also falls back to the absolute path of the build directory. This
+    /// does not mirror that path, so on such a toolchain a binary copied away while its `.build`
+    /// still exists is refused here although the accessor would have found the bundle. That errs
+    /// toward refusing, and the error says how to install.
     static func searchDirectories(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [URL] {
@@ -72,7 +79,7 @@ enum RendererAccess {
 
     /// A renderer, or `nil` when the shader bundle is missing or there is no Metal device.
     ///
-    /// On the main actor, as `OffscreenRenderer.init()` is and as every tool that renders already is.
+    /// On the main actor, as `OffscreenRenderer.init()` is and as every tool that renders is.
     @MainActor
     static func make() -> OffscreenRenderer? {
         guard missingBundleMessage() == nil else { return nil }

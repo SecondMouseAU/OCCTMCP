@@ -48,8 +48,19 @@ function buildDir(generation, { bundle = true, binary = true } = {}) {
   return dir;
 }
 
-function install(from, prefix) {
-  return spawnSync("bash", [script, "--from", from, "--prefix", prefix], { encoding: "utf8" });
+function install(from, prefix, env = process.env) {
+  return spawnSync("bash", [script, "--from", from, "--prefix", prefix], { encoding: "utf8", env });
+}
+
+/** A directory holding an `mv` that refuses to move the new bundle into place, ahead of the real one. */
+function failingMvDir() {
+  const dir = scratch("stub-mv");
+  writeFileSync(
+    join(dir, "mv"),
+    '#!/bin/sh\ncase "$1" in\n  *OCCTSwiftViewport*.new.*) echo "stub mv: refusing" >&2; exit 1 ;;\nesac\nexec /bin/mv "$@"\n',
+  );
+  chmodSync(join(dir, "mv"), 0o755);
+  return dir;
 }
 
 describe("scripts/install-server.sh", () => {
@@ -65,9 +76,15 @@ describe("scripts/install-server.sh", () => {
   it("replaces an earlier install, bundle contents included", () => {
     const prefix = scratch("prefix");
     assert.equal(install(buildDir("one"), prefix).status, 0);
+    const inodeBefore = statSync(join(prefix, BINARY)).ino;
     const result = install(buildDir("two"), prefix);
     assert.equal(result.status, 0, result.stderr);
     assert.match(readFileSync(join(prefix, BINARY), "utf8"), /echo two/);
+    assert.notEqual(
+      statSync(join(prefix, BINARY)).ino,
+      inodeBefore,
+      "the binary is renamed into place, not overwritten: a running server keeps its own file",
+    );
     assert.ok(existsSync(join(prefix, BUNDLE, "Contents", "gen-two")));
     assert.ok(
       !existsSync(join(prefix, BUNDLE, "Contents", "gen-one")),
@@ -101,6 +118,21 @@ describe("scripts/install-server.sh", () => {
     assert.notEqual(result.status, 0);
     assert.match(readFileSync(join(prefix, BINARY), "utf8"), /echo one/);
     assert.ok(existsSync(join(prefix, BUNDLE, "Contents", "gen-one")));
+  });
+
+  it("puts the earlier bundle back when the new one cannot be moved into place", () => {
+    const prefix = scratch("prefix");
+    assert.equal(install(buildDir("one"), prefix).status, 0);
+    const env = { ...process.env, PATH: `${failingMvDir()}:${process.env.PATH}` };
+    const result = install(buildDir("two"), prefix, env);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /stub mv: refusing/);
+    assert.match(readFileSync(join(prefix, BINARY), "utf8"), /echo one/);
+    assert.ok(
+      existsSync(join(prefix, BUNDLE, "Contents", "gen-one")),
+      "the earlier bundle is restored, not deleted",
+    );
+    assert.deepEqual(readdirSync(prefix).sort(), [BINARY, BUNDLE].sort(), "no temporary is left");
   });
 
   it("rejects an unknown argument", () => {
