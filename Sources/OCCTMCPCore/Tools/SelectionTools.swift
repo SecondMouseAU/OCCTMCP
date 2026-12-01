@@ -26,6 +26,8 @@ public enum SelectionTools {
     public struct SelectionResult: Encodable {
         public let selections: [SelectionEntry]
         public let total: Int
+        /// How many entities passed the filter, counted before `limit` applies.
+        public let matched: Int
         public let truncated: Bool
     }
 
@@ -214,13 +216,15 @@ public enum SelectionTools {
                 "Unknown kind '\(kind)'. Expected one of: body, face, edge, vertex.", isError: true)
         }
 
-        let truncated = limit.map { entries.count > $0 } ?? false
+        let matched = entries.count
+        let truncated = limit.map { matched > $0 } ?? false
         if let n = limit { entries = Array(entries.prefix(n)) }
 
         return IntrospectionTools.encode(
             SelectionResult(
                 selections: entries,
                 total: totalScanned,
+                matched: matched,
                 truncated: truncated
             ))
     }

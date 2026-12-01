@@ -173,6 +173,11 @@ public enum IntrospectionTools {
         public let entity: String
         public let results: [Result]
         public let total: Int
+        /// How many entities passed the filter, counted before `limit` applies.
+        ///
+        /// With no filter it equals `total`; for an `index` / `indices` read it is the number of
+        /// rows listed.
+        public let matched: Int
         public let truncated: Bool
 
         public struct Result: Encodable {
@@ -262,12 +267,13 @@ public enum IntrospectionTools {
         public let warnings: [String]?
 
         public init(
-            entity: String, results: [Result], total: Int, truncated: Bool,
+            entity: String, results: [Result], total: Int, matched: Int, truncated: Bool,
             warnings: [String]? = nil
         ) {
             self.entity = entity
             self.results = results
             self.total = total
+            self.matched = matched
             self.truncated = truncated
             self.warnings = warnings
         }
@@ -459,19 +465,16 @@ public enum IntrospectionTools {
                 "Unknown entity '\(entity)'. Expected one of: face, edge, vertex.", isError: true)
         }
 
-        let truncated: Bool
-        if let before = totalResultsBeforeLimit {
-            truncated = limit.map { before > $0 } ?? false
-        } else {
-            truncated = limit.map { results.count > $0 } ?? false
-            if let n = limit { results = Array(results.prefix(n)) }
-        }
+        let matched = totalResultsBeforeLimit ?? results.count
+        let truncated = limit.map { matched > $0 } ?? false
+        if totalResultsBeforeLimit == nil, let n = limit { results = Array(results.prefix(n)) }
 
         return encode(
             QueryReport(
                 entity: entity,
                 results: results,
                 total: totalScanned,
+                matched: matched,
                 truncated: truncated,
                 warnings: warnings.isEmpty ? nil : warnings
             ))

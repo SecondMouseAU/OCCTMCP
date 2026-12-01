@@ -40,12 +40,15 @@ registers server-tracked `selectionId`s in the format `sel:<bodyId>#<kind>[<idx>
 | `filter` | object | no | face: `surfaceType`, `minArea`, `maxArea`, `normalDirection`, `normalTolerance` (a tolerance on `|cos θ - 1|` between the face normal and `normalDirection`, default 0.01, not degrees). edge: `curveType`, `minLength`, `maxLength`. A vertex or a body takes no key, and a key for the other kind of entity is not applied. [`query_topology`](introspection.md#query_topology) takes the same six keys, read and applied by the same code (SecondMouseAU/OCCTMCP#312). `minArea`, `maxArea`, `minLength`, `maxLength` and `normalTolerance` take a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296), and so is a `normalDirection` that is not an array of three finite numbers or is all zero, and a `surfaceType` or `curveType` that is not a string. `null` reads as no bound. A key that is not one of these is not read. A `filter` that is not an object (a string, a number, a boolean, an array) is an error naming `filter` (SecondMouseAU/OCCTMCP#313), never read as no filter. |
 | `limit` | integer (≥ 1) | no | Maximum number of entities to return. A `limit` that is not a whole number of at least 1 (`"1"`, `1.5`, `0`, `-1`) is an error naming `limit`, never read as no limit (SecondMouseAU/OCCTMCP#313); before that a string or a fraction was ignored and a negative number stopped the server with a Swift runtime trap. |
 
-**Returns:** An object `{ selections, total, truncated }`. `selections` is the array of
+**Returns:** An object `{ selections, total, matched, truncated }`. `selections` is the array of
 `selectionId` strings plus an anchor snapshot (centroid, kind, index) for each matched entity.
 `total` is the number of entities the tool examined on the body (every face, edge or vertex of
 that kind, or 1 for `body`), counted before `filter` and `limit` apply: it does not shrink when
-the filter matches fewer, so it is not a match count (SecondMouseAU/OCCTMCP#296). The matches are
-`selections` itself, and `truncated` is true when `limit` cut them. The registry retains these until `clear_selections` is called or the session
+the filter matches fewer, so it is not a match count (SecondMouseAU/OCCTMCP#296). `matched`
+(SecondMouseAU/OCCTMCP#315) is the match count: how many entities passed the filter, counted before
+`limit` applies, so with no filter it equals `total` (`1` for `body`), and when `truncated` is true it
+is the size of the whole match. `selections` holds the matches, up to `limit`, and `truncated` is
+true when `matched` is more than the rows it holds. The registry retains these until `clear_selections` is called or the session
 ends. Edge anchors (#119) also carry `endpoints` (`[start, end]`, every edge kind) plus a unit
 `direction` for LINE edges, and `circleCenter`/`radius`/`axis`/`startAngle`/`endAngle` (radians,
 measured from the circle's own xAxis) for CIRCULAR edges.
@@ -59,7 +62,7 @@ Face anchors (#249) for a `cylinder` or `sphere` surface carry `radius`, plus `a
 { "bodyId": "part", "kind": "face", "filter": { "surfaceType": "plane", "normalDirection": [0, 0, 1], "normalTolerance": 0.01 }, "limit": 1 }
 ```
 ```json
-// example result: 1 face matched, on a body that has 6 (total is not the match count)
+// example result: 1 face matched, on a body that has 6 (total counts the body, matched the filter)
 {
   "selections": [
     {
@@ -71,6 +74,7 @@ Face anchors (#249) for a `cylinder` or `sphere` surface carry `radius`, plus `a
     }
   ],
   "total": 6,
+  "matched": 1,
   "truncated": false
 }
 ```

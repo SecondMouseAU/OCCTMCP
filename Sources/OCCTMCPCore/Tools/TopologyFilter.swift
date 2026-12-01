@@ -52,6 +52,12 @@ extension SelectionTools.Filter {
 
     typealias ArgumentError = DrawingReadTools.ArgumentError
 
+    /// The sentence both tool descriptions use to say what `matched` counts.
+    static let matchedSentence =
+        "`matched` is the number of entities that passed the filter, counted before `limit`"
+        + " applies, so with no filter it equals `total`, and when `truncated` is true it is the"
+        + " size of the whole match."
+
     /// The sentence both tool descriptions use to say which keys apply to which entity.
     static let keysByEntity =
         "`filter` keys by entity: face takes surfaceType, minArea, maxArea, normalDirection and"
