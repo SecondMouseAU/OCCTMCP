@@ -522,7 +522,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "get_api_reference",
             description:
-                "Returns a catalog of every MCP tool this server exposes (category=mcp_tools), or the script API an execute_script author writes against (category=script: ScriptContext, add, emit, the colours and what a run does to the scene), or a pointer to OCCTSwift docs for the OCCT API categories. Use mcp_tools for LLM auto-discovery and script before writing execute_script code.",
+                "Returns a catalog of every MCP tool this server exposes (category=mcp_tools), or the script API an execute_script author writes against (category=script: ScriptContext, add, emit, the colours and what a run does to the scene), or a pointer to OCCTSwift docs for the OCCT API categories. Use mcp_tools for LLM auto-discovery and script before writing execute_script code. The whole mcp_tools catalog is about 100 KB, so for one tool's schema pass tool (a name or a list of names), or family (a group of tools), which answers only those.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -531,7 +531,26 @@ private func listedBuiltinTools() -> [Tool] {
                         "description": .string(
                             "'mcp_tools' for the live tool catalog; 'script' for the execute_script script API (ScriptContext and what the harness provides); any other value returns a pointer to the OCCTSwift sources / docs."
                         ),
-                    ])
+                    ]),
+                    "tool": .object([
+                        "oneOf": .array([
+                            .object(["type": .string("string")]),
+                            .object([
+                                "type": .string("array"),
+                                "items": .object(["type": .string("string")]),
+                            ]),
+                        ]),
+                        "description": .string(
+                            "With category 'mcp_tools' (the default): a tool name, or an array of names, to answer only those tools, each with its description and input schema. An unknown name is an error that lists the valid ones. Not combined with `family`."
+                        ),
+                    ]),
+                    "family": .object([
+                        "type": .string("string"),
+                        "enum": .array(ToolFamilies.names.map { .string($0) }),
+                        "description": .string(
+                            "With category 'mcp_tools' (the default): a tool family, named as its page in docs/reference/ is, to answer only that family's tools. Not combined with `tool`."
+                        ),
+                    ]),
                 ]),
                 "additionalProperties": .bool(false),
             ])
@@ -2998,11 +3017,24 @@ func dispatch(
 
     case "get_api_reference":
         let category = arguments["category"]?.stringValue ?? "mcp_tools"
+        if category != "mcp_tools" && ToolCatalogSelection.isGiven(arguments) {
+            return ToolText(
+                "get_api_reference: `tool` and `family` pick tools from category=mcp_tools, "
+                    + "not category=\(category).", isError: true
+            ).asCallToolResult()
+        }
         if category == "mcp_tools" {
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let catalog = catalogTools(extraTools: extraTools)
-            let payload = ToolCatalog(tools: catalog, count: catalog.count)
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let selected: [Tool]
+            switch ToolCatalogSelection.select(
+                from: catalogTools(extraTools: extraTools), arguments: arguments)
+            {
+            case .success(let tools): selected = tools
+            case .failure(let error):
+                return ToolText("get_api_reference: \(error)", isError: true).asCallToolResult()
+            }
+            let payload = ToolCatalog(tools: selected, count: selected.count)
             if let data = try? encoder.encode(payload),
                 let str = String(data: data, encoding: .utf8)
             {
@@ -3015,7 +3047,8 @@ func dispatch(
         }
         return ToolText(
             "OCCTSwift API documentation lives at https://github.com/SecondMouseAU/OCCTSwift; browse the public func declarations there. "
-                + "Pass category=\"mcp_tools\" to get this server's live tool catalog as JSON, "
+                + "Pass category=\"mcp_tools\" to get this server's live tool catalog as JSON "
+                + "(add `tool` or `family` for part of it), "
                 + "or category=\"script\" for the API an execute_script script is written against."
         ).asCallToolResult()
 
