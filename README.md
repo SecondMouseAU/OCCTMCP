@@ -23,7 +23,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 
 ## Tools
 
-83 tools, organized below. Call `get_api_reference({ category: "mcp_tools" })` to dump every tool's JSON Schema in one shot, useful for LLM auto-discovery. Most flows can answer "what's the volume?", "make it red", "boolean-subtract these", "render a preview", "add a dimension between these two faces", "export to STEP", and "draw this" without ever touching `execute_script`.
+83 tools, organized below. Call `get_api_reference({ category: "mcp_tools" })` to dump every tool's JSON Schema in one shot, useful for LLM auto-discovery. The answer is about 100 KB, so on the Swift server `get_api_reference({ tool: "query_topology" })` (or a list of names) and `get_api_reference({ family: "selection" })` answer only those tools. Most flows can answer "what's the volume?", "make it red", "boolean-subtract these", "render a preview", "add a dimension between these two faces", "export to STEP", and "draw this" without ever touching `execute_script`.
 
 ### Authoring
 
@@ -31,7 +31,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 |------|---------|
 | `execute_script` | Write & execute arbitrary Swift CAD code (full OCCTSwift API) |
 | `get_script` | Read the most recent script's source |
-| `get_api_reference` | Browse OCCTSwift API by category, dump the tool catalog (`mcp_tools`), or (Swift) read the `execute_script` script API (`script`: `ScriptContext`, `add`, `emit`, the colours, what a run does to the scene) |
+| `get_api_reference` | Browse OCCTSwift API by category, dump the tool catalog (`mcp_tools`), or (Swift) read the `execute_script` script API (`script`: `ScriptContext`, `add`, `emit`, the colours, what a run does to the scene). Swift only: `tool` (a name or a list of names) or `family` (a page of `docs/reference/`) cuts the `mcp_tools` answer to those tools, as compact JSON; an unknown name is an error that lists the valid ones |
 
 ### Scene reads
 
@@ -320,7 +320,7 @@ The `get_api_reference` tool provides documentation for the categories below. Th
 - **surfaces**: plane, cylinder, cone, sphere, extrusion, revolution, plate
 - **analysis**: volume, area, distance, bounds, validation
 - **import_export**: STL, STEP, IGES, BREP, OBJ, PLY
-- **mcp_tools**: every MCP tool's JSON Schema (handy for LLM auto-discovery)
+- **mcp_tools**: every MCP tool's JSON Schema (handy for LLM auto-discovery). On the Swift server, `tool` or `family` answers only those tools
 - **script**: the `execute_script` API (Swift server only): the template, `ScriptContext` and its calls, `ScriptContext.Colors`, `ScriptError`, and what a run does to the scene
 
 ## Versioning
