@@ -76,7 +76,7 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 | `translate` | number[3] | no | Translation vector `[dx, dy, dz]` in mm. |
 | `rotateAxisAngle` | number[4] | no | Axis-angle rotation `[axisX, axisY, axisZ, radians]`. |
 | `rotateEulerXyz` | number[3] | no | Euler rotation `[rx, ry, rz]` in radians applied X→Y→Z. |
-| `scale` | number | no | Uniform scale factor. |
+| `scale` | number | no | Uniform scale factor, about the origin, applied after `translate` and the rotations. Swift server: not `0` and not infinite or NaN (an error that names `scale`); a negative number scales by its magnitude and also reflects the body through the origin. |
 | `inPlace` | boolean | no | If true, replaces the body in place (default behaviour when `outputBodyId` is omitted). |
 | `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. |
 
@@ -103,7 +103,20 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 }
 ```
 
-**Notes**: Multiple transform parameters may be combined in a single call; they are composed in the order translate → rotateAxisAngle → rotateEulerXyz → scale. `transform_body` is a rigid/similarity transform and preserves topology 1-to-1, so [`remap_selection`](selection.md#remap_selection) resolves any `selectionId` on the original via the implicit identity path (no history record is written). Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
+**Notes**: Multiple transform parameters may be combined in a single call; they are composed in the order translate → rotateAxisAngle → rotateEulerXyz → scale. What a bad `scale` answers on the Swift server (SecondMouseAU/OCCTMCP#314), measured against OCCTSwift 4.0.0, where `Shape.scaled(by:)` does not refuse a zero or NaN factor itself and answers nil for some bodies (a cylinder) and an invalid shape for others (a box, a sphere):
+
+| `scale` | Answer |
+|---------|--------|
+| `0` (or `-0`) | An error: `` `scale` must not be 0 ``, with the reason. Nothing is written. |
+| `NaN`, `Infinity`, `-Infinity` | An error that names `scale` (`` `scale` must be a number `` from the argument reader). A JSON request cannot carry one, since `1e999` fails to decode, so this is reached only by a caller that builds the number in process. Nothing is written. |
+| a negative number | Accepted. The body is scaled by the magnitude and reflected through the origin: `-2` on a box spanning x 95 to 105 gives x -210 to -190, a valid solid of 8 times the volume. |
+| a positive number so far from 1 that the kernel's result is an invalid shape | An error that names `scale` and says the kernel reports the result as an invalid shape (only when the body was valid before the scale: one that was already invalid keeps `Failed to write BREP: Shape is invalid or empty`). `1e-15` does this for a box, a cylinder and a sphere of radius 10, and `1e200` does it for the sphere; `1e-9` does it for the cylinder and the sphere but not for a 10 x 20 x 30 box. Nothing is written. |
+| a number so large the kernel returns no shape (`1e150` on a box, `1e20` on a cylinder) | An error that starts `Scale failed` and names the `scale`. |
+| any other positive number | Applied, however small the result. The kernel keeps a 10 x 20 x 30 box valid at `1e-9`, which is a box 1e-8 x 2e-8 x 3e-8 across, below its own linear tolerance of 1e-7, and the tool does not second-guess it: `scale` times the body's size is not a rule the measurements above support, because the box survives at a size where the cylinder does not. |
+
+The Node server has none of this. It wraps `occtkit transform`, which passes the factor to the same `Shape.scaled(by:)` and, going by the source of OCCTSwiftScripts 1.7.1 (not run), answers a zero scale with `occtkit transform failed.` and `scale failed` for a body the kernel answers nil for, or with `Failed to write BREP at <path>: Shape is invalid or empty` for one it does not. It is the same kernel call, so a negative scale is scaled and reflected the same way.
+
+`transform_body` is a rigid/similarity transform and preserves topology 1-to-1, so [`remap_selection`](selection.md#remap_selection) resolves any `selectionId` on the original via the implicit identity path (no history record is written). Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
 
 **Drives**: `OCCTSwift.Shape.transformed`; `occtkit transform` (Node).
 

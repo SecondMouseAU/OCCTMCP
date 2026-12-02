@@ -399,6 +399,42 @@ struct NumericArgumentTests {
         #expect(reply.text.contains("`scale` must be a number"), "\(reply.text)")
     }
 
+    @Test("transform_body: a scale of 0 (even a whole number) or a non-finite one is refused")
+    func transformBodyZeroScale() async throws {
+        let id = freshId("tz")
+        let dir = try makeBoxScene(id: id)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ManifestStore(path: dir.appendingPathComponent("manifest.json").path)
+
+        // `0` arrives as `Value.int(0)`, which `optionalNumber` now reads, so it reaches the
+        // kernel. It used to answer "Failed to write BREP: Shape is invalid or empty" for a box
+        // and "Scale failed." for a cylinder.
+        for literal in ["0", "0.0", "-0.0"] {
+            let reply = try await call(
+                "transform_body",
+                #"{"bodyId": "\#(id)", "outputBodyId": "zero", "scale": \#(literal)}"#, in: dir)
+            #expect(reply.isError, "\(literal): \(reply.text)")
+            #expect(reply.text.contains("`scale` must not be 0"), "\(literal): \(reply.text)")
+            #expect(try store.requireScene().body(withId: "zero") == nil, "\(literal)")
+        }
+
+        // JSON text cannot carry NaN or an infinity, so these arrive as built values. The reader
+        // refuses them by name before the tool's own check is reached.
+        for bad in [Double.nan, .infinity, -.infinity] {
+            let args: [String: Value] = [
+                "bodyId": .string(id), "outputBodyId": .string("zero"), "scale": .double(bad),
+            ]
+            let result = await OCCTMCPPaths.withOutputDirectory(dir) {
+                await dispatch(callName: "transform_body", arguments: args)
+            }
+            var text = ""
+            if case .text(let t, _, _) = result.content.first { text = t }
+            #expect(result.isError == true, "\(bad): \(text)")
+            #expect(text.contains("`scale` must be a number"), "\(bad): \(text)")
+            #expect(try store.requireScene().body(withId: "zero") == nil, "\(bad)")
+        }
+    }
+
     func triangleCount(_ reply: Reply) throws -> Int {
         try #require(try reply.object()["triangleCount"] as? Int)
     }

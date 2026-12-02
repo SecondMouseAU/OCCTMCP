@@ -68,7 +68,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 | Tool | Purpose |
 |------|---------|
 | `apply_feature` | Drill / fillet / chamfer / extrude / revolve / thread / boolean (FeatureSpec) |
-| `transform_body` | Translate / rotate / uniform-scale (records identity history for remap) |
+| `transform_body` | Translate / rotate / uniform-scale (records identity history for remap). On the Swift server a `scale` of 0 or a non-finite number is an error that names `scale`, and a negative one also reflects the body through the origin |
 | `boolean_op` | Union / subtract / intersect / split (records per-input history for remap) |
 | `mirror_or_pattern` | Mirror / linear / circular pattern → N new bodies |
 
