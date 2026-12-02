@@ -506,7 +506,8 @@ server.tool(
   "query_topology",
   "Find faces / edges / vertices on a body matching criteria. Returns stable " +
     "IDs (face[N], edge[N], vertex[N]) usable in measure_distance and other " +
-    "tools. Wraps occtkit query-topology.",
+    "tools. Wraps occtkit query-topology. " +
+    LENGTH_AREA_VOLUME_UNITS,
   {
     bodyId: z.string(),
     entity: z.enum(["face", "edge", "vertex"]),
