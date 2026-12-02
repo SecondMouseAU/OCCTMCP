@@ -15,18 +15,6 @@ import simd
 
 public enum SelectionTools {
 
-    public struct Filter {
-        public var surfaceType: String?
-        public var curveType: String?
-        public var minArea: Double?
-        public var maxArea: Double?
-        public var minLength: Double?
-        public var maxLength: Double?
-        public var normalDirection: SIMD3<Double>?
-        public var normalTolerance: Double?
-        public init() {}
-    }
-
     public struct SelectionEntry: Encodable {
         public let selectionId: String
         public let bodyId: String
@@ -38,6 +26,8 @@ public enum SelectionTools {
     public struct SelectionResult: Encodable {
         public let selections: [SelectionEntry]
         public let total: Int
+        /// How many entities passed the filter, counted before `limit` applies.
+        public let matched: Int
         public let truncated: Bool
     }
 
@@ -121,19 +111,14 @@ public enum SelectionTools {
             for (i, face) in shape.faces().enumerated() {
                 totalScanned += 1
                 let surfaceType = String(describing: face.surfaceType)
-                if let want = filter.surfaceType, want != surfaceType { continue }
-                let area = face.area()
-                if let lo = filter.minArea, area < lo { continue }
-                if let hi = filter.maxArea, area > hi { continue }
+                lazy var area = face.area()
+                lazy var centerAndNormal = faceCenterAndNormal(face: face)
+                guard
+                    filter.matchesFace(
+                        surfaceType: surfaceType, area: area, normal: centerAndNormal.1)
+                else { continue }
 
-                let (center, normal) = faceCenterAndNormal(face: face)
-                if let dir = filter.normalDirection,
-                    let n = normal
-                {
-                    let cos = simd_dot(simd_normalize(dir), simd_normalize(n))
-                    let limit = filter.normalTolerance ?? 0.01
-                    if abs(cos - 1.0) > limit { continue }
-                }
+                let (center, normal) = centerAndNormal
                 let index = graphIndex(
                     for: Shape.fromFace(face), kind: .face, in: graph, fallback: i)
                 // #182: mint the uid before constructing the anchor, so
@@ -167,10 +152,8 @@ public enum SelectionTools {
             for (i, edge) in shape.edges().enumerated() {
                 totalScanned += 1
                 let curveType = String(describing: edge.curveType)
-                if let want = filter.curveType, want != curveType { continue }
-                let length = edgeLength(edge: edge)
-                if let lo = filter.minLength, length < lo { continue }
-                if let hi = filter.maxLength, length > hi { continue }
+                lazy var length = edgeLength(edge: edge)
+                guard filter.matchesEdge(curveType: curveType, length: length) else { continue }
 
                 let center = edgeMidpoint(edge: edge)
                 let geom = edgeGeometryFields(edge: edge)
@@ -233,13 +216,15 @@ public enum SelectionTools {
                 "Unknown kind '\(kind)'. Expected one of: body, face, edge, vertex.", isError: true)
         }
 
-        let truncated = limit.map { entries.count > $0 } ?? false
+        let matched = entries.count
+        let truncated = limit.map { matched > $0 } ?? false
         if let n = limit { entries = Array(entries.prefix(n)) }
 
         return IntrospectionTools.encode(
             SelectionResult(
                 selections: entries,
                 total: totalScanned,
+                matched: matched,
                 truncated: truncated
             ))
     }

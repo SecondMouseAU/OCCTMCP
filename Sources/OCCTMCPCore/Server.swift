@@ -1053,7 +1053,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "select_topology",
             description:
-                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them. \(ModelUnits.lengthsAreasVolumes)",
+                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). \(SelectionTools.Filter.keysByEntity) A `body` selection takes none either. The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number, a normalDirection that is not three numbers (or is all zero), a surfaceType or curveType that is not a string, and a negative normalTolerance or one with no normalDirection to apply to are errors naming the field, never an ignored key. A `filter` that is not an object, and a `limit` that is not a whole number of at least 1, are errors naming the argument, never ignored. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them. \(SelectionTools.Filter.matchedSentence) \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1067,7 +1067,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength."
+                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none."
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
@@ -1243,7 +1243,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "query_topology",
             description:
-                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. The `filter` bounds minArea and maxArea take a whole number or a decimal; a value that is not a number is an error naming the field, never an ignored bound. `total` is the number of entities of that kind on the body (every face, edge or vertex), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `results`, and `truncated` is true when `limit` cut them. There is no separate match count. To read back entities whose `index` you already hold (from get_selection or an earlier query_topology) without listing the body, pass `index` (one integer) or `indices` (an array of integers), for any entity: the answer is the same rows the full query returns for those entries only, in the order given, in the same faces() / edges() / vertices() index space as the rows' `index` (not a selectionId's graph index). `total` still counts every entity of that kind and `truncated` is false; a repeated index gives a repeated row; an empty `indices` gives no rows; a negative, non-integer or too large index is an error that names the valid range. `index` and `indices` select entities directly, so combining them with each other, with `filter` or with `limit` is an error; includeNeighbors, neighborLimit and oppositeFaces still apply, and the maxUnlimitedFaces guard counts the entries you list, repeats included. \(ModelUnits.lengthsAreasVolumes)",
+                "Find faces / edges / vertices on a body matching criteria. Returns stable IDs (face[N], edge[N], vertex[N]) plus `index` (N, the same enumeration index get_selection reports as `index` for the same entity; it is NOT the index inside a selectionId, which is a BRepGraph node index that only coincides for faces, so call select_topology to mint a selectionId rather than composing one by hand). Face results carry `center` (a point at the surface's UV midpoint) and `normal` at that point, so faces can be compared without selecting each one first. Edge results (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). \(IntrospectionTools.vertexFieldsSentence) Face-only extras: `includeNeighbors` adds `neighbors` ([{index, convexity, sharedEdgeCount}], faces() order, capped at `neighborLimit`, default 16), `neighborCount` (true count) and `neighborsTruncated`; `oppositeFaces` adds `oppositeFace` ({index, distance, method}) for planar faces: the nearest anti-parallel planar face behind this one whose outline overlaps it in projection (advisory; absent when none). `oppositeMethod` is `exact` (default, face-outline overlap) or `bbox` (cheaper, can over-report on L-shaped faces). Without a `limit`, either flag on more than `maxUnlimitedFaces` (default 200) matching faces is an error: pass `limit`, narrow with `filter`, or raise the guard. Either flag with entity other than face is an error. \(SelectionTools.Filter.keysByEntity) The `filter` bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number, a normalDirection that is not three numbers (or is all zero), a surfaceType or curveType that is not a string, and a negative normalTolerance or one with no normalDirection to apply to are errors naming the field, never an ignored key. A `filter` that is not an object, and a `limit` that is not a whole number of at least 1, are errors naming the argument, never ignored. `total` is the number of entities of that kind on the body (every face, edge or vertex), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `results`, and `truncated` is true when `limit` cut them. \(SelectionTools.Filter.matchedSentence) To read back entities whose `index` you already hold (from get_selection or an earlier query_topology) without listing the body, pass `index` (one integer) or `indices` (an array of integers), for any entity: the answer is the same rows the full query returns for those entries only, in the order given, in the same faces() / edges() / vertices() index space as the rows' `index` (not a selectionId's graph index). `total` still counts every entity of that kind, `matched` is the number of rows listed and `truncated` is false; a repeated index gives a repeated row; an empty `indices` gives no rows; a negative, non-integer or too large index is an error that names the valid range. `index` and `indices` select entities directly, so combining them with each other, with `filter` or with `limit` is an error; includeNeighbors, neighborLimit and oppositeFaces still apply, and the maxUnlimitedFaces guard counts the entries you list, repeats included. \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1255,7 +1255,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "Optional: surfaceType, curveType, minArea, maxArea (a whole number or a decimal)."
+                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none."
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
@@ -2739,31 +2739,14 @@ func dispatch(
             return ToolText("select_topology requires `bodyId` and `kind`.", isError: true)
                 .asCallToolResult()
         }
-        var filter = SelectionTools.Filter()
-        if case .object(let f)? = arguments["filter"] {
-            filter.surfaceType = f["surfaceType"]?.stringValue
-            filter.curveType = f["curveType"]?.stringValue
-            do {
-                filter.minArea = try DrawingReadTools.optionalNumber(
-                    f["minArea"], name: "filter.minArea")
-                filter.maxArea = try DrawingReadTools.optionalNumber(
-                    f["maxArea"], name: "filter.maxArea")
-                filter.minLength = try DrawingReadTools.optionalNumber(
-                    f["minLength"], name: "filter.minLength")
-                filter.maxLength = try DrawingReadTools.optionalNumber(
-                    f["maxLength"], name: "filter.maxLength")
-                filter.normalTolerance = try DrawingReadTools.optionalNumber(
-                    f["normalTolerance"], name: "filter.normalTolerance")
-            } catch {
-                return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
-            }
-            if let arr = f["normalDirection"]?.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            {
-                filter.normalDirection = SIMD3(x, y, z)
-            }
+        let filter: SelectionTools.Filter
+        let limit: Int?
+        do {
+            filter = try SelectionTools.Filter.read(arguments["filter"])
+            limit = try TopologyArguments.limit(arguments["limit"])
+        } catch {
+            return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
         }
-        let limit = arguments["limit"]?.intValue
         return await SelectionTools.selectTopology(
             bodyId: bodyId, kind: kind, filter: filter, limit: limit
         ).asCallToolResult()
@@ -3210,20 +3193,6 @@ func dispatch(
             return ToolText("query_topology requires `bodyId` and `entity`.", isError: true)
                 .asCallToolResult()
         }
-        var filter = IntrospectionTools.TopologyFilter()
-        if case .object(let f)? = arguments["filter"] {
-            filter.surfaceType = f["surfaceType"]?.stringValue
-            filter.curveType = f["curveType"]?.stringValue
-            do {
-                filter.minArea = try DrawingReadTools.optionalNumber(
-                    f["minArea"], name: "filter.minArea")
-                filter.maxArea = try DrawingReadTools.optionalNumber(
-                    f["maxArea"], name: "filter.maxArea")
-            } catch {
-                return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
-            }
-        }
-        let limit = arguments["limit"]?.intValue
         var relations = IntrospectionTools.FaceRelations()
         relations.includeNeighbors = arguments["includeNeighbors"]?.boolValue ?? false
         relations.neighborLimit = arguments["neighborLimit"]?.intValue ?? relations.neighborLimit
@@ -3239,6 +3208,16 @@ func dispatch(
         {
         case .success(let read): indices = read
         case .failure(let error):
+            return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
+        }
+        // After the `index` / `indices` read, so a list given with a bad `filter` or `limit` is
+        // still reported as the conflict it is.
+        let filter: IntrospectionTools.TopologyFilter
+        let limit: Int?
+        do {
+            filter = try IntrospectionTools.TopologyFilter.read(arguments["filter"])
+            limit = try TopologyArguments.limit(arguments["limit"])
+        } catch {
             return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
         }
         return await IntrospectionTools.queryTopology(

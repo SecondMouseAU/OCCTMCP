@@ -173,6 +173,11 @@ public enum IntrospectionTools {
         public let entity: String
         public let results: [Result]
         public let total: Int
+        /// How many entities passed the filter, counted before `limit` applies.
+        ///
+        /// With no filter it equals `total`; for an `index` / `indices` read it is the number of
+        /// rows listed.
+        public let matched: Int
         public let truncated: Bool
 
         public struct Result: Encodable {
@@ -222,6 +227,8 @@ public enum IntrospectionTools {
             public let neighborsTruncated: Bool?
             /// Nearest overlapping anti-parallel planar face behind this one (#199).
             public let oppositeFace: OppositeFaces.Hit?
+            /// A vertex's point as `[x, y, z]`, nil for faces and edges (SecondMouseAU/OCCTMCP#316).
+            public let position: [Double]?
 
             public init(
                 id: String, index: Int? = nil, surfaceType: String? = nil, curveType: String? = nil,
@@ -232,7 +239,8 @@ public enum IntrospectionTools {
                 axisPoint: [Double]? = nil, sphereCenter: [Double]? = nil,
                 startAngle: Double? = nil, endAngle: Double? = nil,
                 neighbors: [FaceAdjacency.Neighbour]? = nil, neighborCount: Int? = nil,
-                neighborsTruncated: Bool? = nil, oppositeFace: OppositeFaces.Hit? = nil
+                neighborsTruncated: Bool? = nil, oppositeFace: OppositeFaces.Hit? = nil,
+                position: [Double]? = nil
             ) {
                 self.id = id
                 self.index = index
@@ -255,6 +263,7 @@ public enum IntrospectionTools {
                 self.neighborCount = neighborCount
                 self.neighborsTruncated = neighborsTruncated
                 self.oppositeFace = oppositeFace
+                self.position = position
             }
         }
 
@@ -262,12 +271,13 @@ public enum IntrospectionTools {
         public let warnings: [String]?
 
         public init(
-            entity: String, results: [Result], total: Int, truncated: Bool,
+            entity: String, results: [Result], total: Int, matched: Int, truncated: Bool,
             warnings: [String]? = nil
         ) {
             self.entity = entity
             self.results = results
             self.total = total
+            self.matched = matched
             self.truncated = truncated
             self.warnings = warnings
         }
@@ -284,23 +294,8 @@ public enum IntrospectionTools {
         public init() {}
     }
 
-    public struct TopologyFilter: Equatable {
-        public var surfaceType: String?
-        public var curveType: String?
-        public var minArea: Double?
-        public var maxArea: Double?
-        public init(
-            surfaceType: String? = nil,
-            curveType: String? = nil,
-            minArea: Double? = nil,
-            maxArea: Double? = nil
-        ) {
-            self.surfaceType = surfaceType
-            self.curveType = curveType
-            self.minArea = minArea
-            self.maxArea = maxArea
-        }
-    }
+    /// The filter `query_topology` takes, which is the one `select_topology` takes.
+    public typealias TopologyFilter = SelectionTools.Filter
 
     /// Lists the faces, edges or vertices of a body, or just the ones named by `indices`.
     ///
@@ -364,11 +359,12 @@ public enum IntrospectionTools {
             var rows: [(index: Int, face: Face, kind: String, area: Double)] = []
             for (i, face) in candidates(allFaces, at: indices) {
                 let kind = String(describing: face.surfaceType)
-                if let want = filter.surfaceType, want != kind { continue }
-                let a = face.area()
-                if let lo = filter.minArea, a < lo { continue }
-                if let hi = filter.maxArea, a > hi { continue }
-                rows.append((i, face, kind, a))
+                lazy var area = face.area()
+                lazy var normal = SelectionTools.faceCenterAndNormal(face: face).1
+                guard filter.matchesFace(surfaceType: kind, area: area, normal: normal) else {
+                    continue
+                }
+                rows.append((i, face, kind, area))
             }
             // Only guard unbounded work: an explicit `limit` is the caller's consent to the cost.
             if wantsRelations, limit == nil, rows.count > relations.maxUnlimitedFaces {
@@ -432,7 +428,7 @@ public enum IntrospectionTools {
             totalScanned = allEdges.count
             for (i, edge) in candidates(allEdges, at: indices) {
                 let kind = String(describing: edge.curveType)
-                if let want = filter.curveType, want != kind { continue }
+                guard filter.matchesEdge(curveType: kind, length: edge.length) else { continue }
                 let geom = SelectionTools.edgeGeometryFields(edge: edge)
                 results.append(
                     .init(
@@ -457,7 +453,7 @@ public enum IntrospectionTools {
                 return .init("query_topology: \(error)", isError: true)
             }
             totalScanned = allVertices.count
-            for (i, _) in candidates(allVertices, at: indices) {
+            for (i, point) in candidates(allVertices, at: indices) {
                 results.append(
                     .init(
                         id: "vertex[\(i)]",
@@ -465,7 +461,8 @@ public enum IntrospectionTools {
                         surfaceType: nil,
                         curveType: nil,
                         area: nil,
-                        boundingBox: nil
+                        boundingBox: nil,
+                        position: position(of: point)
                     ))
             }
         default:
@@ -473,22 +470,30 @@ public enum IntrospectionTools {
                 "Unknown entity '\(entity)'. Expected one of: face, edge, vertex.", isError: true)
         }
 
-        let truncated: Bool
-        if let before = totalResultsBeforeLimit {
-            truncated = limit.map { before > $0 } ?? false
-        } else {
-            truncated = limit.map { results.count > $0 } ?? false
-            if let n = limit { results = Array(results.prefix(n)) }
-        }
+        let matched = totalResultsBeforeLimit ?? results.count
+        let truncated = limit.map { matched > $0 } ?? false
+        if totalResultsBeforeLimit == nil, let n = limit { results = Array(results.prefix(n)) }
 
         return encode(
             QueryReport(
                 entity: entity,
                 results: results,
                 total: totalScanned,
+                matched: matched,
                 truncated: truncated,
                 warnings: warnings.isEmpty ? nil : warnings
             ))
+    }
+
+    /// The sentence the `query_topology` description uses to say what a vertex row carries.
+    static let vertexFieldsSentence =
+        "Vertex results carry `position` ([x, y, z]), the vertex's point in the same coordinates"
+        + " as a face's `center` and an edge's `endpoints`."
+
+    /// A vertex's point as the `position` of its row, with a negative zero written as zero.
+    static func position(of point: SIMD3<Double>) -> [Double] {
+        let p = SelectionTools.centerOrZero(point)
+        return [p.x, p.y, p.z]
     }
 
     /// Pairs each entity with its enumeration index: all of them, or only the ones at `indices`.
