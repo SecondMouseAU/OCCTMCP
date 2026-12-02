@@ -55,6 +55,13 @@ measured from the circle's own xAxis) for CIRCULAR edges.
 Face anchors (#249) for a `cylinder` or `sphere` surface carry `radius`, plus `axis` and `axisPoint`
 (a point on the axis) for a cylinder or `sphereCenter` for a sphere; `get_selection` anchors carry the same.
 
+**Units:** an anchor's `area` is in the square of the model unit. Its `center`, `circleCenter`,
+`endpoints`, `axisPoint`, `sphereCenter`, `radius` and `length` are in the model unit itself, and
+`startAngle` and `endAngle` are radians. The unit is millimetres for a body that came from STEP and
+otherwise the unit the body was made or read in. Nothing is converted or labelled (see
+[Units](core.md#units)). The `minArea`, `maxArea`, `minLength` and `maxLength` bounds are compared
+with `area` and `length` as they are, so they are in the same unit.
+
 **Example**
 
 ```json
@@ -234,6 +241,11 @@ pocket, without requiring a prior `query_topology` call.
 (kind, representative face indices). The picks are registered in the `SelectionRegistry` and
 can be forwarded directly to `add_dimension`.
 
+**Units:** each pick's anchor `detail` carries `area` in the square of the model unit and `center` in
+the model unit, on the face the feature was found on. The unit is millimetres for a body that came
+from STEP and otherwise the unit the body was made or read in. Nothing is converted or labelled (see
+[Units](core.md#units)).
+
 **Example**
 
 ```json
@@ -364,6 +376,12 @@ added later does not break the read. It is reported as an unknown kind whether o
 is in the scene, and its row carries only `bodyId`, `kind` and `error`. `highlight_selection` takes
 only the model kinds (`body`, `face`, `edge`, `vertex`): highlighting a drawing entity is not part
 of this bridge.
+
+**Units:** an `anchor` is the same snapshot `select_topology` returns, so its `area` is in the square
+of the model unit and its `center`, `endpoints`, `radius` and `length` are in the model unit itself,
+the unit being millimetres for a body that came from STEP and otherwise the unit the body was made or
+read in (see [Units](core.md#units)). A `drawing-entity` pick is not resolved against the scene and
+carries no such number.
 
 **Example**
 

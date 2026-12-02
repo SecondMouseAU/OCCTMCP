@@ -468,9 +468,12 @@ units. An area is in the square of the length unit and a volume in its cube.
 
 The descriptions of `get_scene`, `compute_metrics`, `measure_distance`, `measure_deviation`,
 `deviation_histogram`, `signed_deviation_heatmap`, `measure_vertex_fit`,
-`symmetric_difference_volume`, `show_bounding_box`, `check_thickness` and `analyze_clearance` carry
-one shared sentence saying this (`ModelUnits` in the Swift server; the Node server carries it on the
-tools it has), and `import_file`'s description says what a STEP read does.
+`symmetric_difference_volume`, `show_bounding_box`, `check_thickness`, `analyze_clearance`,
+`query_topology`, `select_topology`, `get_selection` and `select_by_feature` carry one shared
+sentence saying this (`ModelUnits` in the Swift server; the Node server carries it on the tools it
+has, which of the last four is `query_topology` alone), and `import_file`'s description says what a
+STEP read does. The last four report lengths and areas (`length`, `radius`, `endpoints`, `center`,
+`area`), so they carry the sentence that names an area as well; none of them reports a volume.
 
 ## Body formats, and supplying a body's shape
 

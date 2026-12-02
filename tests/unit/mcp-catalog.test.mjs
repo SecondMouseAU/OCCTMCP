@@ -86,14 +86,17 @@ describe("tool descriptions (SecondMouseAU/OCCTMCP#299)", () => {
     LENGTHS + " Areas are in the square of that unit and volumes in its cube.";
 
   it("the measuring tools state the unit, with the same sentence the Swift server uses", () => {
-    const withAreas = ["get_scene", "compute_metrics"];
+    // query_topology reports lengths and areas (SecondMouseAU/OCCTMCP#318). It is the one of the
+    // four tools #318 names that the Node server has: select_topology, get_selection and
+    // select_by_feature are Swift only.
+    const withAreas = ["get_scene", "compute_metrics", "query_topology"];
     const lengthsOnly = [
       "measure_distance",
       "measure_deviation",
       "check_thickness",
       "analyze_clearance",
     ];
-    assert.equal(withAreas.length + lengthsOnly.length, 6);
+    assert.equal(withAreas.length + lengthsOnly.length, 7);
     for (const name of withAreas) {
       assert.ok(description(name).includes(LENGTHS_AREAS_VOLUMES), `${name} states no unit`);
     }

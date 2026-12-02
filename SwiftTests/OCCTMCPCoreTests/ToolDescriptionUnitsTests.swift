@@ -2,7 +2,9 @@
 // measure_distance and get_scene stated none, so an agent took the unit from the producer's own
 // tool. The sentence is one constant (ModelUnits) shared by the descriptions, and it says only
 // what the code supports: a STEP read is scaled into millimetres, and nothing else here converts
-// or labels a unit.
+// or labels a unit. query_topology, select_topology, get_selection and select_by_feature return
+// lengths and areas and stated none either (SecondMouseAU/OCCTMCP#318), so they are held to the
+// same sentence.
 
 import Foundation
 import OCCTSwift
@@ -16,6 +18,12 @@ struct ToolDescriptionUnitsTests {
     /// Tools that report a length, an area and a volume: the full sentence.
     static let lengthsAreasVolumes = [
         "get_scene", "compute_metrics", "symmetric_difference_volume",
+    ]
+
+    /// Tools that report lengths and areas but no volume (SecondMouseAU/OCCTMCP#318): they carry
+    /// the full sentence too, because `ModelUnits` has no shorter one that names an area.
+    static let lengthsAndAreas = [
+        "query_topology", "select_topology", "get_selection", "select_by_feature",
     ]
 
     /// Tools that report a length only: the length sentence.
@@ -34,10 +42,21 @@ struct ToolDescriptionUnitsTests {
     func listMembership() {
         #expect(Self.lengthsAreasVolumes.count == 3)
         #expect(Self.lengthsOnly.count == 8)
-        let all = Self.lengthsAreasVolumes + Self.lengthsOnly
+        #expect(Self.lengthsAndAreas.count == 4)
+        let all = Self.lengthsAreasVolumes + Self.lengthsAndAreas + Self.lengthsOnly
         #expect(Set(all).count == all.count, "a tool is listed twice")
         #expect(all.contains("measure_distance"))
         #expect(all.contains("get_scene"))
+        #expect(all.contains("query_topology"))
+        #expect(all.contains("select_by_feature"))
+    }
+
+    @Test("the topology and selection tools state the unit (SecondMouseAU/OCCTMCP#318)")
+    func topologyAndSelectionToolsStateTheUnit() throws {
+        for name in Self.lengthsAndAreas {
+            let text = try description(name)
+            #expect(text.contains(ModelUnits.lengthsAreasVolumes), "\(name) states no unit")
+        }
     }
 
     @Test("every measuring tool's description carries the unit sentence")
