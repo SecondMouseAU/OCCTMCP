@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-07 (chore/repin-occtswift-4.0.1)
+
+* **Update**: OCCTSwift moves from `4.0.0` to `4.0.1` ([OCCTSwift#3577](https://github.com/SecondMouseAU/OCCTSwift/issues/3577)). The kernel downloads of earlier OCCTSwift releases carried the build machine's path and were deleted, so a lockfile on one of them no longer resolves. No source change here: 4.0.1 has the same sources as 4.0.0 and a rebuilt kernel.
+
 ## 2026-12-02 (release/v1.39.0)
 
 * **Update**: Release v1.39.0. `serverVersion` is bumped to match the tag and the pins page says "as of v1.39.0". No pin moves: the sibling floors are those of v1.37.1, so it is taken with `from: "1.39.0"` and still requires OCCTSwift 4.0.0 or later. A minor release, because a caller can see new fields and arguments, new errors where an argument used to be ignored, and a public initializer that now takes `matched:`. It carries SecondMouseAU/OCCTMCP#312, #313, #315 and #316 (one filter for `query_topology` and `select_topology`, a negative `limit` that no longer ends the server, `matched` and vertex `position`, SecondMouseAU/OCCTMCP#325), SecondMouseAU/OCCTMCP#314 (`transform_body` refuses a `scale` of 0 or a non-finite one by name, SecondMouseAU/OCCTMCP#323), SecondMouseAU/OCCTMCP#317 (`get_api_reference` answers `mcp_tools` as compact JSON and takes `tool` and `family`, SecondMouseAU/OCCTMCP#324) and SecondMouseAU/OCCTMCP#318 (four more tools state their unit, SecondMouseAU/OCCTMCP#321). Open and filed, not fixed: SecondMouseAU/OCCTMCP#326 (a filter key that does not apply to the entity is ignored) and SecondMouseAU/OCCTMCP#322 (wrong-typed arguments in about twenty other tools are read as absent).
