@@ -257,6 +257,9 @@ From v1.39.1 each release also carries a prebuilt server for Apple silicon, macO
 browser marks its download as quarantined and macOS may then refuse to run it, which
 `xattr -dr com.apple.quarantine <the extracted directory>` clears.
 
+This repository's own `.mcp.json`, for working on it with Claude Code, starts
+`~/.local/bin/occtmcp-server`, so install the server there first.
+
 The Swift package is published on the [Swift Package Index](https://swiftpackageindex.com/SecondMouseAU/OCCTMCP).
 
 ### Node implementation
