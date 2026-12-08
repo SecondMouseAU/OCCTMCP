@@ -1,8 +1,7 @@
 {
   "mcpServers": {
     "occtmcp": {
-      "command": "node",
-      "args": ["/Users/elb/Projects/OCCTMCP/dist/index.js"]
+      "command": "${HOME}/.local/bin/occtmcp-server"
     }
   }
 }
