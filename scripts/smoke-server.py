@@ -56,7 +56,12 @@ class Server:
             except queue.Empty:
                 raise Failure(f"no answer to {called} in {TIMEOUT_SECONDS} s") from None
             if line is None:
-                raise Failure(f"the server ended while answering {called}")
+                # A negative status is the number of the signal that killed it.
+                try:
+                    status = self.process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    status = "unknown"
+                raise Failure(f"the server ended while answering {called} (status {status})")
             try:
                 answer = json.loads(line)
             except ValueError:
