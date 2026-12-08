@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-08 (release/v1.39.1)
+
+* **Update**: v1.39.1. No tool or behaviour change. It raises OCCTSwift to 4.0.1 (SecondMouseAU/OCCTMCP#329), without which a clean checkout does not build, and its prebuilt server is the first packaged by `scripts/package-server.sh` (SecondMouseAU/OCCTMCP#328). The v1.39.0 download is withdrawn.
+
 ## 2026-12-08 (fix/328-package-clean-asset)
 
 * **Update**: SecondMouseAU/OCCTMCP#328. The v1.39.0 binary asset carried the build machine's home path: 1,567 matches by a byte search, 1,517 of them symbol-table entries naming this repository's object files, the other 50 from the OCCT kernel (SecondMouseAU/OCCTSwift#3577, fixed by the 4.0.1 floor). `strings`, which the first count used, does not print the symbol table. The tarball also named the account as owner of every entry. New `scripts/check-binary-paths.sh` (byte search for `/Users/`, `/home/`, `$HOME` and any `--root`) and `scripts/package-server.sh` (strip, sign, `root:wheel`, then check the bytes that ship and write nothing on a match). A `packaging` job runs their tests on macOS. The release steps are written down for the first time in `okf/references/release-procedure.md`. Proven to fail: with `strip -S` removed, with the owner flags removed, with the final check removed, and with the byte search replaced by `strings`, the tests go red each time. A pre-PR review then found that the check called an unreadable file clean and skipped a linked or empty directory without saying so; both are fixed, and each fix was undone on purpose to see its test fail. Still open: building the asset in CI.
