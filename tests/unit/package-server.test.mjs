@@ -2,12 +2,21 @@
 // release asset carries no path from the machine that built it.
 //
 // The check is portable and runs everywhere. Packaging needs strip, codesign and BSD tar, so those
-// tests run on macOS only (the swift job in tests.yml); they compile a small C fixture, so they need
+// tests run on macOS only (the packaging job in tests.yml); they compile a small C fixture, so they need
 // no Swift build, and write nothing outside temporary directories.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
@@ -68,6 +77,46 @@ describe("check-binary-paths.sh", () => {
     assert.match(result.stderr, /1 of 2 file/);
   });
 
+  it("reads through a directory that is a link, and reads what a link points at", () => {
+    const real = scratch("real");
+    writeFileSync(join(real, "dirty"), "/Users/somebody/x");
+    const linked = join(scratch("link"), "release");
+    symlinkSync(real, linked);
+    assert.equal(run(check, [linked]).status, 1);
+
+    const tree = scratch("tree-with-link");
+    writeFileSync(join(tree, "clean"), "nothing");
+    symlinkSync("/Users/somebody/elsewhere", join(tree, "pointer"));
+    assert.equal(run(check, [tree]).status, 1);
+  });
+
+  // Root reads everything, so these cannot be set up for it.
+  it("refuses a file or a directory it may not read", { skip: process.getuid() === 0 }, () => {
+    const locked = fileWith("/Users/somebody/x", "locked");
+    chmodSync(locked, 0o000);
+    const dir = scratch("half-locked");
+    writeFileSync(join(dir, "clean"), "nothing");
+    mkdirSync(join(dir, "closed"));
+    chmodSync(join(dir, "closed"), 0o000);
+    try {
+      const file = run(check, [locked]);
+      assert.equal(file.status, 2, file.stdout);
+      assert.match(file.stderr, /could not read/);
+      const tree = run(check, [dir]);
+      assert.equal(tree.status, 2, tree.stdout);
+      assert.match(tree.stderr, /could not list/);
+    } finally {
+      chmodSync(locked, 0o600);
+      chmodSync(join(dir, "closed"), 0o700);
+    }
+  });
+
+  it("refuses an empty path even when another one has files", () => {
+    const result = run(check, [fileWith("nothing"), scratch("empty-among-others")]);
+    assert.equal(result.status, 2, result.stdout);
+    assert.match(result.stderr, /nothing there was checked/);
+  });
+
   it("refuses what it cannot read, and a root that matches everything", () => {
     assert.equal(run(check, [scratch("empty")]).status, 2);
     assert.equal(run(check, [fileWith("x", "asset.tar.gz")]).status, 2);
@@ -77,11 +126,11 @@ describe("check-binary-paths.sh", () => {
 });
 
 /** A build directory holding a compiled stand-in for the server and a stub shader bundle. */
-function buildDir(source, { bundle = true } = {}) {
-  const dir = scratch("build");
-  mkdirSync(join(dir, "src"));
+function buildDir(source, { bundle = true, dir = scratch("build") } = {}) {
+  mkdirSync(join(dir, "src"), { recursive: true });
   writeFileSync(join(dir, "src", "main.c"), source);
-  const compiled = run("cc", ["-g", "-o", join(dir, BINARY), join(dir, "src", "main.c")]);
+  // arm64 whatever the host is: the script packages nothing else.
+  const compiled = run("cc", ["-arch", "arm64", "-g", "-o", join(dir, BINARY), join(dir, "src", "main.c")]);
   assert.equal(compiled.status, 0, compiled.stderr);
   if (bundle) {
     mkdirSync(join(dir, BUNDLE, "Contents"), { recursive: true });
@@ -117,7 +166,7 @@ describe("package-server.sh", { skip: process.platform !== "darwin" }, () => {
     const shipped = join(unpacked, asset, BINARY);
     assert.equal(run(check, ["--root", from, join(unpacked, asset)]).status, 0);
     assert.equal(run("codesign", ["--verify", "--strict", shipped]).status, 0);
-    assert.equal(run(shipped, []).status, 0);
+    if (process.arch === "arm64") assert.equal(run(shipped, []).status, 0);
     assert.ok(existsSync(join(unpacked, asset, BUNDLE, "Contents", "Info.plist")));
   });
 
@@ -133,12 +182,28 @@ describe("package-server.sh", { skip: process.platform !== "darwin" }, () => {
     assert.ok(!existsSync(join(out, `${asset}.tar.gz.sha256`)));
   });
 
+  it("looks for the checkout that was built, not only its own", () => {
+    const checkout = scratch("other-checkout");
+    const from = buildDir(
+      `#include <stdio.h>\nint main(void) { puts("${checkout}/Sources/a.swift"); return 0; }\n`,
+      { dir: join(checkout, ".build", "release") },
+    );
+    const out = scratch("out");
+    const result = run(pack, ["--version", "9.8.7", "--from", from, "--out", out]);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /hold a build path/);
+  });
+
   it("refuses a build without the bundle, and a version with a leading v", () => {
     const out = scratch("out");
     const noBundle = buildDir(CLEAN, { bundle: false });
-    assert.equal(run(pack, ["--version", "9.8.7", "--from", noBundle, "--out", out]).status, 1);
+    const missing = run(pack, ["--version", "9.8.7", "--from", noBundle, "--out", out]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /no OCCTSwiftViewport_OCCTSwiftViewport\.bundle in/);
     const from = buildDir(CLEAN);
-    assert.equal(run(pack, ["--version", "v9.8.7", "--from", from, "--out", out]).status, 1);
+    const prefixed = run(pack, ["--version", "v9.8.7", "--from", from, "--out", out]);
+    assert.equal(prefixed.status, 1);
+    assert.match(prefixed.stderr, /is not X\.Y\.Z/);
     assert.ok(!existsSync(join(out, `${asset}.tar.gz`)));
   });
 });

@@ -12,7 +12,7 @@
 # which skips a Mach-O symbol table: the v1.39.0 asset showed 50 matches that way and held 1,567.
 # A compressed file is refused, because its bytes cannot be read here.
 #
-# Exit 0 clean, 1 on a match, 2 on a usage error or when no file was read.
+# Exit 0 clean, 1 on a match, 2 on a usage error or when anything given could not be read.
 
 set -euo pipefail
 export LC_ALL=C
@@ -52,26 +52,43 @@ case "${HOME:-/}" in
     *) patterns+=(-e "${HOME}") ;;
 esac
 
+list="$(mktemp)"
+trap 'rm -f "${list}"' EXIT
+
 scanned=0
 leaking=0
 for path in "${paths[@]}"; do
     [ -e "${path}" ] || usage_error "no such file or directory: ${path}"
+    # -H follows a PATH that is itself a link, such as .build/release.
+    find -H "${path}" \( -type f -o -type l \) -print0 >"${list}" ||
+        usage_error "could not list all of ${path}, so it was not checked"
+    here=0
     while IFS= read -r -d '' file; do
+        here=$((here + 1))
         case "${file}" in
             *.zip | *.gz | *.tgz | *.bz2 | *.xz)
                 usage_error "${file} is compressed; extract it first"
                 ;;
         esac
-        scanned=$((scanned + 1))
-        matches=$({ grep -a -o -F "${patterns[@]}" "${file}" || true; } | wc -l | tr -d ' ')
-        if [ "${matches}" -gt 0 ]; then
+        status=0
+        if [ -L "${file}" ] && [ "${file}" != "${path}" ]; then
+            # A link ships as the text of its target, so that text is what to search.
+            found="$(readlink "${file}" | grep -o -F "${patterns[@]}")" || status=$?
+        else
+            found="$(grep -a -o -F "${patterns[@]}" "${file}")" || status=$?
+        fi
+        # grep exits 0 on a match and 1 without one; anything else means it did not read the file.
+        [ "${status}" -le 1 ] || usage_error "could not read ${file}, so it was not checked"
+        if [ "${status}" -eq 0 ]; then
             leaking=$((leaking + 1))
+            matches="$(printf '%s\n' "${found}" | wc -l | tr -d ' ')"
             echo "check-binary-paths: ${file} holds ${matches} build-path match(es)" >&2
         fi
-    done < <(find "${path}" -type f -print0)
+    done <"${list}"
+    [ "${here}" -gt 0 ] || usage_error "no file under ${path}, so nothing there was checked"
+    scanned=$((scanned + here))
 done
 
-[ "${scanned}" -gt 0 ] || usage_error "no file under the given paths, so nothing was checked"
 if [ "${leaking}" -gt 0 ]; then
     echo "check-binary-paths: ${leaking} of ${scanned} file(s) carry a build path" >&2
     exit 1

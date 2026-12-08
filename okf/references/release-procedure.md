@@ -23,8 +23,9 @@ sources:
 4. `scripts/package-server.sh --version X.Y.Z`. It strips the symbol table, signs again, packs with
    the owner `root:wheel`, and writes nothing if the bytes that would ship hold a build path.
 5. Test the packaged copy, not the build directory: extract it into an empty directory and drive it
-   over stdio, `render_preview` included.
-6. `gh release upload vX.Y.Z .build/package/*`, then download the asset again, check its
+   over stdio, `render_preview` included. Check that `serverInfo.version` in the `initialize` answer
+   is X.Y.Z: the script cannot tell a stale build from a fresh one.
+6. `gh release upload vX.Y.Z .build/package/occtmcp-server-vX.Y.Z-macos-arm64.tar.gz*`, then download the asset again, check its
    `.sha256`, and run `scripts/check-binary-paths.sh` on the extracted directory.
 7. Add a Download section to the release notes.
 8. Re-index the docs: `context add https://github.com/SecondMouseAU/OCCTMCP --tag vX.Y.Z --pkg-version X.Y.Z`.

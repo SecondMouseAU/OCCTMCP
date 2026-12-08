@@ -63,6 +63,8 @@ done
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(dirname "${script_dir}")"
 from_real="$(cd "${from}" && pwd -P)"
+# The checkout that was built, which need not be the one this script is in.
+built_root="${from_real%%/.build/*}"
 
 archs="$(lipo -archs "${from}/${binary_name}")"
 [ "${archs}" = "arm64" ] || fail "the asset is named arm64 but the binary is: ${archs}"
@@ -87,7 +89,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata \
 
 # Check the bytes that ship: the decompressed archive holds every file and every entry header.
 gzip -dc "${work}/${name}.tar.gz" >"${work}/payload.tar"
-"${script_dir}/check-binary-paths.sh" --root "${repo_root}" --root "${from_real}" "${work}/payload.tar" ||
+"${script_dir}/check-binary-paths.sh" --root "${repo_root}" --root "${built_root}" --root "${from_real}" "${work}/payload.tar" ||
     fail "the packaged files hold a build path, so nothing was written"
 owners="$(tar -tvzf "${work}/${name}.tar.gz" | awk '{print $3 ":" $4}' | sort -u)"
 [ "${owners}" = "root:wheel" ] || fail "tar entries are owned by: ${owners}"
