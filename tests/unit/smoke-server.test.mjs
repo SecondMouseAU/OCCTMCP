@@ -73,7 +73,7 @@ describe("smoke-server.py", () => {
     ["version", /reports version 9\.9\.8, not 9\.9\.9/],
     ["tools", /tools missing.*render_preview/],
     ["error", /render_preview answered an error: no shader bundle/],
-    ["dies", /ended while answering tools\/call/],
+    ["dies", /ended while answering tools\/call render_preview/],
     ["unreadable", /read_brep answered an error: cannot read that file/],
     ["garbage", /not JSON/],
     ["nofile", /wrote no file/],

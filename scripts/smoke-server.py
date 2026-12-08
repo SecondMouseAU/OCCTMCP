@@ -49,13 +49,14 @@ class Server:
     def request(self, method, params=None):
         self.last_id += 1
         self.send({"id": self.last_id, "method": method, "params": params or {}})
+        called = f"{method} {params['name']}" if method == "tools/call" else method
         while True:
             try:
                 line = self.lines.get(timeout=TIMEOUT_SECONDS)
             except queue.Empty:
-                raise Failure(f"no answer to {method} in {TIMEOUT_SECONDS} s") from None
+                raise Failure(f"no answer to {called} in {TIMEOUT_SECONDS} s") from None
             if line is None:
-                raise Failure(f"the server ended while answering {method}")
+                raise Failure(f"the server ended while answering {called}")
             try:
                 answer = json.loads(line)
             except ValueError:
