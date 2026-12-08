@@ -2,7 +2,7 @@ name: Require Xcode
 description: Make sure the job compiles with the toolchain OCCTMCP needs, Xcode 27.2 or later (SecondMouseAU/OCCTMCP#334).
 
 # The one place the minimum is written. Repositories that build against OCCTMCP use it as
-# SecondMouseAU/OCCTMCP/.github/actions/require-xcode@main.
+# SecondMouseAU/OCCTMCP/.github/actions/require-xcode@<full commit SHA>.
 
 inputs:
   xcode:

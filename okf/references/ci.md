@@ -20,11 +20,11 @@ generated: { by: claude-code/sonnet-5, at: 2026-10-07 }
 ## Rules
 
 - **Every job that compiles Swift runs `.github/actions/require-xcode`** (Xcode 27.2 and Swift 6.4.2
-  or later, #334). It is the one place the minimum is written. Repositories that build against
-  OCCTMCP (OCCTDesignLoop, ACADStudio) call it as
-  `SecondMouseAU/OCCTMCP/.github/actions/require-xcode@main`, so raising it here raises it there:
-  check their runners before raising it. It takes a minimum, so a newer Xcode on an image is used
-  without an edit.
+  or later, #334). It is the one place the minimum is written. It takes a minimum, so a newer Xcode
+  on an image is used without an edit. Repositories that build against OCCTMCP (OCCTDesignLoop,
+  ACADStudio) call it pinned to a commit, because their runners are persistent self-hosted Macs: a
+  change here must not run there until someone moves the pin. After raising the minimum, check those
+  runners and move both pins.
 - **No workflow-level `paths` or `paths-ignore`.** A workflow the filter skips reports no check, so
   a required status would wait forever. The `changes` job classifies the diff and the `swift`,
   `node` and `packaging` jobs hang off it.
