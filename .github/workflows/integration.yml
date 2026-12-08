@@ -45,6 +45,9 @@ jobs:
           git -C "$dest" fetch -q --depth 1 https://github.com/SecondMouseAU/OCCTSwiftScripts.git "$rev"
           git -C "$dest" checkout -q FETCH_HEAD
           cd "$dest"
+          # That revision's lockfile can name an OCCTSwift whose kernel download has since been
+          # deleted (SecondMouseAU/OCCTSwift#3577), so move OCCTSwift alone to the newest in range.
+          swift package update OCCTSwift
           swift build -c release --product occtkit
           echo "OCCTKIT_BIN=$PWD/.build/release/occtkit" >> "$GITHUB_ENV"
           test -x .build/release/occtkit
