@@ -22,6 +22,7 @@ function standIn(fault) {
     `#!${process.execPath}
 const fs = require("node:fs");
 const fault = ${JSON.stringify(fault)};
+let loaded;
 const say = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
 require("node:readline")
   .createInterface({ input: process.stdin })
@@ -33,9 +34,16 @@ require("node:readline")
       say(id, { tools: names.map((name) => ({ name })) });
     }
     if (method !== "tools/call") return;
+    const refuse = (text) => say(id, { isError: true, content: [{ type: "text", text }] });
+    if (params.name === "read_brep") {
+      if (fault === "garbage") return process.stdout.write("Fatal error: not JSON\\n");
+      if (fault === "unreadable") return refuse("cannot read that file");
+      if (!fs.existsSync(params.arguments.inputPath)) return refuse("no such file");
+      loaded = params.arguments.bodyId;
+    }
+    if (params.name === "render_preview" && !params.arguments.bodyIds.includes(loaded)) return refuse("unknown body");
     if (fault === "dies" && params.name === "render_preview") process.exit(0);
-    if (fault === "error" && params.name === "render_preview")
-      return say(id, { isError: true, content: [{ type: "text", text: "no shader bundle" }] });
+    if (fault === "error" && params.name === "render_preview") return refuse("no shader bundle");
     if (params.name === "render_preview" && fault !== "nofile") {
       const header = fault === "notpng" ? "GIF89a" : "\\x89PNG\\r\\n\\x1a\\n";
       fs.writeFileSync(params.arguments.outputPath, Buffer.from(header, "latin1"));
@@ -66,6 +74,8 @@ describe("smoke-server.py", () => {
     ["tools", /tools missing.*render_preview/],
     ["error", /render_preview answered an error: no shader bundle/],
     ["dies", /ended while answering tools\/call/],
+    ["unreadable", /read_brep answered an error: cannot read that file/],
+    ["garbage", /not JSON/],
     ["nofile", /wrote no file/],
     ["notpng", /not a PNG/],
     ["exit", /exited with status 3/],

@@ -56,7 +56,10 @@ class Server:
                 raise Failure(f"no answer to {method} in {TIMEOUT_SECONDS} s") from None
             if line is None:
                 raise Failure(f"the server ended while answering {method}")
-            answer = json.loads(line)
+            try:
+                answer = json.loads(line)
+            except ValueError:
+                raise Failure(f"the server wrote a line that is not JSON: {line[:200]!r}") from None
             if answer.get("id") == self.last_id:
                 if "error" in answer:
                     raise Failure(f"{method} failed: {answer['error']}")

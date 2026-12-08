@@ -29,12 +29,14 @@ sources:
 
 ## When the workflow fails
 
-Read which step failed and fix the cause. A transient failure is a re-run of the same run. By hand,
-`gh workflow run release-asset.yml -f ref=vX.Y.Z -f attach_to=vX.Y.Z` builds the tag again; it will
-not replace a file that is already attached. A fault in the tagged source needs a new release.
-**Do not build the asset on your own machine and upload it.**
+Read which step failed and fix the cause. A transient failure is a re-run of the failed jobs. By
+hand, `gh workflow run release-asset.yml -f ref=vX.Y.Z -f attach_to=vX.Y.Z` builds the tag again.
+Neither replaces a file that is already attached: if one of the two files went up and the other did
+not, delete the attached one (`gh release delete-asset`) first. A fault in the tagged source needs a
+new release. **Do not build the asset on your own machine and upload it.**
 
-`attach_to` can name a draft release, which rehearses the whole path without publishing anything.
+A draft release with a name that is not a version rehearses the whole path without publishing:
+`-f ref=main -f attach_to=<the draft's name>`.
 
 ## Never upload a binary straight from a build directory
 
