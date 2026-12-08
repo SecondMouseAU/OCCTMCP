@@ -11,14 +11,20 @@ generated: { by: claude-code/sonnet-5, at: 2026-10-07 }
 
 | Workflow | Runs | Trigger |
 |---|---|---|
-| `tests.yml` | `changes`, then `swift` (macos-latest: lockfile check, `swift build`, `swift test`, all with `OCCTMCP_FORCE_REMOTE_DEPS=1`), `node` (ubuntu: `npx tsc`, `npm test`), `packaging` (macos-latest: the release-packaging tests, only when those scripts, their test or this workflow change), `asset` (`build-asset.yml`, only when the manifest, the lockfile, the packaging scripts or these workflows change), then `ci-gate` | every PR, push to `main`, manual |
-| `build-asset.yml` | on a clean xcode-27 runner (Swift 6.3 leaves a build path in the binary): release build from the committed lockfile, package, check for build paths, smoke-test the unpacked copy | called by `tests.yml` and `release-asset.yml` |
+| `tests.yml` | `changes`, then `swift` (xcode-27: lockfile check, `swift build`, `swift test`, all with `OCCTMCP_FORCE_REMOTE_DEPS=1`), `node` (ubuntu: `npx tsc`, `npm test`), `packaging` (macos-latest: the release-packaging tests, only when those scripts, their test or this workflow change), `asset` (`build-asset.yml`, only when the manifest, the lockfile, the packaging scripts or these workflows change), then `ci-gate` | every PR, push to `main`, manual |
+| `build-asset.yml` | on a clean xcode-27 runner: release build from the committed lockfile, package, check for build paths, smoke-test the unpacked copy | called by `tests.yml` and `release-asset.yml` |
 | `release-asset.yml` | `build-asset.yml` on the tag, then attaches the files to the release; only that last job may write | a published release, manual |
 | `code-style.yml` | swift-format, SwiftLint, style manifest | PR and push to `main` |
 | `integration.yml` | the Node end-to-end suite against a built `occtkit` | nightly and manual only |
 
 ## Rules
 
+- **Every job that compiles Swift runs `.github/actions/require-xcode`** (Xcode 27.2 and Swift 6.4.2
+  or later, #334). It is the one place the minimum is written. Repositories that build against
+  OCCTMCP (OCCTDesignLoop, ACADStudio) call it as
+  `SecondMouseAU/OCCTMCP/.github/actions/require-xcode@main`, so raising it here raises it there:
+  check their runners before raising it. It takes a minimum, so a newer Xcode on an image is used
+  without an edit.
 - **No workflow-level `paths` or `paths-ignore`.** A workflow the filter skips reports no check, so
   a required status would wait forever. The `changes` job classifies the diff and the `swift`,
   `node` and `packaging` jobs hang off it.

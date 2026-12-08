@@ -21,10 +21,11 @@ on:
 
 jobs:
   node-integration:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/require-xcode
       - uses: actions/setup-node@v4
         with:
           node-version: 20
