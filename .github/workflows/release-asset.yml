@@ -1,0 +1,79 @@
+name: release-asset
+
+# Attach the prebuilt server to a release. It is built here, from the tag, so that no asset comes
+# from a developer machine (#328).
+#
+# Publishing a release runs it. By hand, `ref` says what to build and `attach_to` names the release
+# to attach to; without `attach_to` it only builds. A release named vX.Y.Z takes only what the tag
+# vX.Y.Z builds. Any other name has to be a draft, which rehearses the upload.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "What to build: a tag or a branch"
+        type: string
+        required: true
+      attach_to:
+        description: "Release to attach to; empty builds only"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      tag: ${{ steps.plan.outputs.tag }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          PUBLISHED: ${{ github.event.release.tag_name }}
+          REF: ${{ inputs.ref }}
+          ATTACH_TO: ${{ inputs.attach_to }}
+        run: scripts/plan-release-asset.sh "$EVENT" "$PUBLISHED" "$REF" "$ATTACH_TO" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    uses: ./.github/workflows/build-asset.yml
+    with:
+      ref: ${{ needs.plan.outputs.ref }}
+      tag: ${{ needs.plan.outputs.tag }}
+
+  # The only job that may write, and it runs none of the repository's or a dependency's code.
+  attach:
+    needs: [plan, build]
+    if: needs.plan.outputs.release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-asset
+          path: asset
+
+      # No --clobber: a file already published is never replaced without someone deleting it first.
+      - name: Check and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.plan.outputs.release }}
+        run: |
+          if ! [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            draft="$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+            if [ "$draft" != true ]; then
+              echo "::error::$RELEASE is not a draft, and only a draft can rehearse the upload"
+              exit 1
+            fi
+          fi
+          cd asset
+          sha256sum -c ./*.sha256
+          gh release upload "$RELEASE" ./occtmcp-server-v* --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,87 @@
+name: build-asset
+
+# Build the prebuilt server on a clean runner, package it, and check that what came out works
+# (#328). Called by release-asset.yml for a release, and by tests.yml when a change could break the
+# asset. It attaches nothing and needs no write access.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "What to build (default: the commit that triggered the caller)"
+        type: string
+        default: ""
+      tag:
+        description: "The release tag, vX.Y.Z; empty takes the version from the source"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Apple silicon: the asset is arm64 only.
+    runs-on: xcode-27
+    env:
+      OCCTMCP_FORCE_REMOTE_DEPS: "1"
+      # Named, not the image's default. Swift 6.3 (macos-26) writes the shader bundle's build
+      # location into the binary, and the server built by Swift 6.4.0 aborted in the smoke test.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$TAG" ]; then
+            version="${TAG#v}"
+          else
+            version="$(sed -n 's/.*static let serverVersion = "\([^"]*\)".*/\1/p' Sources/OCCTMCPCore/Server.swift)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # No cache: a release is built from nothing but the committed lockfile.
+      - name: swift build -c release
+        run: swift build -c release --force-resolved-versions
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # Not under .build: the artifact upload leaves out hidden directories.
+        run: scripts/package-server.sh --version "$VERSION" --out "$RUNNER_TEMP/package"
+
+      - name: Show what the path check found
+        if: failure()
+        run: |
+          [ -x .build/release/occtmcp-server ] || exit 0
+          cp .build/release/occtmcp-server "$RUNNER_TEMP/stripped"
+          strip -S "$RUNNER_TEMP/stripped"
+          { grep -a -o -E '/(Users|home)/[^[:cntrl:]"]{0,160}' "$RUNNER_TEMP/stripped" || true; } | sort -u | head -40
+
+      # The unpacked copy, so the bundle that ships is the one that renders. A wrong serverVersion
+      # fails here: the server must report the version the asset is named after.
+      - name: Smoke-test the unpacked asset
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/package/occtmcp-server-v$VERSION-macos-arm64.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          scripts/smoke-server.py --version "$VERSION" --brep tests/fixtures/cylinder.brep \
+            "$RUNNER_TEMP/unpacked/occtmcp-server-v$VERSION-macos-arm64/occtmcp-server"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-asset
+          path: ${{ runner.temp }}/package/occtmcp-server-v*
+          if-no-files-found: error

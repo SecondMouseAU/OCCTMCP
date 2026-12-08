@@ -19,18 +19,26 @@ sources:
    [the dependencies page](external-dependencies.md), and add a section to `okf/log.md`.
 2. Wait for CI to pass on the merge commit on `main`, then tag it:
    `gh release create vX.Y.Z --target <sha> --latest --title ... --notes-file ...`.
-3. Build from the tag in a clean checkout: `OCCTMCP_FORCE_REMOTE_DEPS=1 swift build -c release`.
-4. `scripts/package-server.sh --version X.Y.Z`. It strips the symbol table, signs again, packs with
-   the owner `root:wheel`, and writes nothing if the bytes that would ship hold a build path.
-5. Test the packaged copy, not the build directory: extract it into an empty directory and drive it
-   over stdio, `render_preview` included. Check that `serverInfo.version` in the `initialize` answer
-   is X.Y.Z: the script cannot tell a stale build from a fresh one.
-6. `gh release upload vX.Y.Z .build/package/occtmcp-server-vX.Y.Z-macos-arm64.tar.gz*`, then download the asset again, check its
-   `.sha256`, and run `scripts/check-binary-paths.sh` on the extracted directory.
-7. Add a Download section to the release notes.
-8. Re-index the docs: `context add https://github.com/SecondMouseAU/OCCTMCP --tag vX.Y.Z --pkg-version X.Y.Z`.
+3. Publishing runs `release-asset.yml`, which builds from the tag on a clean runner, packages with
+   `scripts/package-server.sh`, drives the unpacked server with `scripts/smoke-server.py` and
+   attaches the tarball and its `.sha256`. Wait for it to succeed.
+4. Download the asset, check its `.sha256`, and run `scripts/check-binary-paths.sh` on the extracted
+   directory.
+5. Add a Download section to the release notes.
+6. Re-index the docs: `context add https://github.com/SecondMouseAU/OCCTMCP --tag vX.Y.Z --pkg-version X.Y.Z`.
 
-## Never upload a binary straight from the build directory
+## When the workflow fails
+
+Read which step failed and fix the cause. A transient failure is a re-run of the failed jobs. By
+hand, `gh workflow run release-asset.yml -f ref=vX.Y.Z -f attach_to=vX.Y.Z` builds the tag again.
+Neither replaces a file that is already attached: if one of the two files went up and the other did
+not, delete the attached one (`gh release delete-asset`) first. A fault in the tagged source needs a
+new release. **Do not build the asset on your own machine and upload it.**
+
+A draft release with a name that is not a version rehearses the whole path without publishing:
+`-f ref=main -f attach_to=<the draft's name>`.
+
+## Never upload a binary straight from a build directory
 
 A linked `occtmcp-server` names every object file it was built from in its symbol table, so it
 carries the build machine's account name and checkout path. `tar` records the account name as the
@@ -44,6 +52,5 @@ It was withdrawn.
 
 ## What this does not cover
 
-The asset is built on a developer machine and is ad-hoc signed, not notarized. It is Apple silicon
-only. Building it in CI is still open under
-[#328](https://github.com/SecondMouseAU/OCCTMCP/issues/328).
+The asset is ad-hoc signed, not notarized, and Apple silicon only. v1.39.1 was built on a developer
+machine, with the same script; later releases are built by the workflow.

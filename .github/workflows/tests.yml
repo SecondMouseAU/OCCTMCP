@@ -37,6 +37,8 @@ name: tests
 #   swift       build + test on the real published dependency graph.
 #   node        tsc + the node:test unit suite (needs no occtkit), on Linux.
 #   packaging   the release-packaging tests, which need strip, codesign and BSD tar, on macOS.
+#   asset       the release asset built and smoke-tested (build-asset.yml), when dependencies or
+#               packaging change, so a leak or a broken asset is found before a release.
 #   ci-gate     the one job to require on main. `if: always()` so it reports even
 #               when a needed job is skipped or fails; it fails on any failed or
 #               cancelled need, and on a skip the `changes` job did not ask for.
@@ -70,6 +72,7 @@ jobs:
       swift: ${{ steps.filter.outputs.swift }}
       node: ${{ steps.filter.outputs.node }}
       packaging: ${{ steps.filter.outputs.packaging }}
+      asset: ${{ steps.filter.outputs.asset }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,15 +90,17 @@ jobs:
           # workflow_dispatch, or no diff available: run everything
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$files" ]; then
             echo "swift=true" >> "$GITHUB_OUTPUT"; echo "node=true" >> "$GITHUB_OUTPUT"
-            echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "packaging=true" >> "$GITHUB_OUTPUT"; echo "asset=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "$files"
-          if echo "$files" | grep -qE '^(Sources/|SwiftTests/|Package\.|\.github/workflows/tests\.yml)'; then
+          if grep -qE '^(Sources/|SwiftTests/|Package\.|\.github/workflows/tests\.yml)' <<<"$files"; then
             echo "swift=true" >> "$GITHUB_OUTPUT"; else echo "swift=false" >> "$GITHUB_OUTPUT"; fi
-          if echo "$files" | grep -qE '^(src/|tests/|package(-lock)?\.json|tsconfig\.json|scripts/|\.github/workflows/tests\.yml)'; then
+          if grep -qE '^(src/|tests/|package(-lock)?\.json|tsconfig\.json|scripts/|\.github/workflows/tests\.yml)' <<<"$files"; then
             echo "node=true" >> "$GITHUB_OUTPUT"; else echo "node=false" >> "$GITHUB_OUTPUT"; fi
-          if echo "$files" | grep -qE '^(scripts/(package-server|check-binary-paths)\.sh|tests/unit/package-server\.test\.mjs|\.github/workflows/tests\.yml)'; then
+          if grep -qE '^(scripts/(package-server|check-binary-paths)\.sh|tests/unit/package-server\.test\.mjs|\.github/workflows/tests\.yml)' <<<"$files"; then
             echo "packaging=true" >> "$GITHUB_OUTPUT"; else echo "packaging=false" >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(Package\.(swift|resolved)|scripts/(package-server\.sh|check-binary-paths\.sh|smoke-server\.py)|\.github/workflows/(build-asset|tests)\.yml)' <<<"$files"; then
+            echo "asset=true" >> "$GITHUB_OUTPUT"; else echo "asset=false" >> "$GITHUB_OUTPUT"; fi
 
   swift:
     needs: changes
@@ -164,9 +169,14 @@ jobs:
       - name: release packaging tests
         run: node --test tests/unit/package-server.test.mjs
 
+  asset:
+    needs: changes
+    if: needs.changes.outputs.asset == 'true'
+    uses: ./.github/workflows/build-asset.yml
+
   ci-gate:
     if: always()
-    needs: [changes, swift, node, packaging]
+    needs: [changes, swift, node, packaging, asset]
     runs-on: ubuntu-latest
     steps:
       - name: Require every needed job to have passed or been legitimately skipped
@@ -185,4 +195,5 @@ jobs:
           check swift "${{ needs.swift.result }}" "${{ needs.changes.outputs.swift }}"
           check node "${{ needs.node.result }}" "${{ needs.changes.outputs.node }}"
           check packaging "${{ needs.packaging.result }}" "${{ needs.changes.outputs.packaging }}"
+          check asset "${{ needs.asset.result }}" "${{ needs.changes.outputs.asset }}"
           exit $fail
