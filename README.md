@@ -251,6 +251,12 @@ binary's own directory, so a binary copied alone cannot render: every tool that 
 error that names the bundle (v1.38.0 and earlier ended the server process instead,
 [#311](https://github.com/SecondMouseAU/OCCTMCP/issues/311)).
 
+From v1.39.1 each release also carries a prebuilt server for Apple silicon, macOS 15 or later:
+`occtmcp-server-vX.Y.Z-macos-arm64.tar.gz` with its `.sha256`. Extract it and install with
+`scripts/install-server.sh --from <the extracted directory>`. It is ad-hoc signed, not notarized: a
+browser marks its download as quarantined and macOS may then refuse to run it, which
+`xattr -dr com.apple.quarantine <the extracted directory>` clears.
+
 The Swift package is published on the [Swift Package Index](https://swiftpackageindex.com/SecondMouseAU/OCCTMCP).
 
 ### Node implementation

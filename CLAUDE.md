@@ -20,6 +20,7 @@ file into every session, which is the cost this layout exists to avoid.
 | write prose, a comment, a commit or a PR body | [`okf/policies/writing-style.md`](okf/policies/writing-style.md) |
 | open an issue | [`okf/policies/issue-tracking.md`](okf/policies/issue-tracking.md) |
 | ship or release a change | [`okf/policies/docs-current.md`](okf/policies/docs-current.md) |
+| cut a release, or upload a binary anywhere | [`okf/references/release-procedure.md`](okf/references/release-procedure.md) |
 
 The LLM-facing tool table lives in [`README.md`](README.md) and stays canonical there: 83 tools in
 Swift, 37 in Node. One copy is what stops the two from drifting.

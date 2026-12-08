@@ -36,6 +36,7 @@ name: tests
 #   changes     classifies the diff; the expensive jobs hang off it.
 #   swift       build + test on the real published dependency graph.
 #   node        tsc + the node:test unit suite (needs no occtkit), on Linux.
+#   packaging   the release-packaging tests, which need strip, codesign and BSD tar, on macOS.
 #   ci-gate     the one job to require on main. `if: always()` so it reports even
 #               when a needed job is skipped or fails; it fails on any failed or
 #               cancelled need, and on a skip the `changes` job did not ask for.
@@ -68,6 +69,7 @@ jobs:
     outputs:
       swift: ${{ steps.filter.outputs.swift }}
       node: ${{ steps.filter.outputs.node }}
+      packaging: ${{ steps.filter.outputs.packaging }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,13 +86,16 @@ jobs:
           fi
           # workflow_dispatch, or no diff available: run everything
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$files" ]; then
-            echo "swift=true" >> "$GITHUB_OUTPUT"; echo "node=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "swift=true" >> "$GITHUB_OUTPUT"; echo "node=true" >> "$GITHUB_OUTPUT"
+            echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "$files"
           if echo "$files" | grep -qE '^(Sources/|SwiftTests/|Package\.|\.github/workflows/tests\.yml)'; then
             echo "swift=true" >> "$GITHUB_OUTPUT"; else echo "swift=false" >> "$GITHUB_OUTPUT"; fi
           if echo "$files" | grep -qE '^(src/|tests/|package(-lock)?\.json|tsconfig\.json|scripts/|\.github/workflows/tests\.yml)'; then
             echo "node=true" >> "$GITHUB_OUTPUT"; else echo "node=false" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qE '^(scripts/(package-server|check-binary-paths)\.sh|tests/unit/package-server\.test\.mjs|\.github/workflows/tests\.yml)'; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"; else echo "packaging=false" >> "$GITHUB_OUTPUT"; fi
 
   swift:
     needs: changes
@@ -147,9 +152,21 @@ jobs:
       - name: unit tests
         run: npm test
 
+  packaging:
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: release packaging tests
+        run: node --test tests/unit/package-server.test.mjs
+
   ci-gate:
     if: always()
-    needs: [changes, swift, node]
+    needs: [changes, swift, node, packaging]
     runs-on: ubuntu-latest
     steps:
       - name: Require every needed job to have passed or been legitimately skipped
@@ -167,4 +184,5 @@ jobs:
           fi
           check swift "${{ needs.swift.result }}" "${{ needs.changes.outputs.swift }}"
           check node "${{ needs.node.result }}" "${{ needs.changes.outputs.node }}"
+          check packaging "${{ needs.packaging.result }}" "${{ needs.changes.outputs.packaging }}"
           exit $fail

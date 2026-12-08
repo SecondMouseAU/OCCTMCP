@@ -11,15 +11,15 @@ generated: { by: claude-code/sonnet-5, at: 2026-10-07 }
 
 | Workflow | Runs | Trigger |
 |---|---|---|
-| `tests.yml` | `changes`, then `swift` (macos-15: lockfile check, `swift build`, `swift test`, all with `OCCTMCP_FORCE_REMOTE_DEPS=1`), `node` (ubuntu: `npx tsc`, `npm test`), then `ci-gate` | every PR, push to `main`, manual |
+| `tests.yml` | `changes`, then `swift` (macos-latest: lockfile check, `swift build`, `swift test`, all with `OCCTMCP_FORCE_REMOTE_DEPS=1`), `node` (ubuntu: `npx tsc`, `npm test`), `packaging` (macos-latest: the release-packaging tests, only when those scripts, their test or this workflow change), then `ci-gate` | every PR, push to `main`, manual |
 | `code-style.yml` | swift-format, SwiftLint, style manifest | PR and push to `main` |
 | `integration.yml` | the Node end-to-end suite against a built `occtkit` | nightly and manual only |
 
 ## Rules
 
 - **No workflow-level `paths` or `paths-ignore`.** A workflow the filter skips reports no check, so
-  a required status would wait forever. The `changes` job classifies the diff and the `swift` and
-  `node` jobs hang off it.
+  a required status would wait forever. The `changes` job classifies the diff and the `swift`,
+  `node` and `packaging` jobs hang off it.
 - **`ci-gate` is the one check to require on `main`.** It runs `if: always()`, fails on any failed
   or cancelled need, and fails on a skip the `changes` job did not ask for. Give it no `name:` key:
   the rule matches the job id. Require it only after it has reported `success` on `main`'s HEAD.
