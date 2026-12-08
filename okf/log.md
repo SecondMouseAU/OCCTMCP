@@ -2,7 +2,7 @@
 
 ## 2026-12-08 (ci/328-build-asset)
 
-* **Update**: SecondMouseAU/OCCTMCP#328, the last item. The release asset is built by CI: `build-asset.yml` (clean macos-26 runner, committed lockfile, no cache, `package-server.sh`, then `scripts/smoke-server.py` on the unpacked copy) and `release-asset.yml`, which runs it when a release is published and attaches the files with the only write permission. `tests.yml` runs the same build when the manifest, the lockfile or the packaging changes, so a dependency that starts embedding a path fails a PR and not a release. The smoke test fails on a wrong version, a missing tool, a tool error, a dead server, no PNG or a non-zero exit, each shown against a stand-in server.
+* **Update**: SecondMouseAU/OCCTMCP#328, the last item. The release asset is built by CI: `build-asset.yml` (clean `xcode-27` runner, committed lockfile, no cache, `package-server.sh`, then `scripts/smoke-server.py` on the unpacked copy) and `release-asset.yml`, which runs it when a release is published and attaches the files with the only write permission. `tests.yml` runs the same build when the manifest, the lockfile or the packaging changes, so a dependency that starts embedding a path fails a PR and not a release. Its first run, on `macos-26` with Swift 6.3.3, failed as it should: the generated accessor for the shader bundle held `/Users/runner/.../OCCTSwiftViewport_OCCTSwiftViewport.bundle`, the path check refused the package and `ci-gate` went red. Swift 6.4 leaves no such string. The smoke test fails on a wrong version, a missing tool, a tool error, a dead server, no PNG or a non-zero exit, each shown against a stand-in server.
 
 ## 2026-12-08 (release/v1.39.1)
 

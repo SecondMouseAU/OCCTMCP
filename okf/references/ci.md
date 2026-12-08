@@ -12,7 +12,7 @@ generated: { by: claude-code/sonnet-5, at: 2026-10-07 }
 | Workflow | Runs | Trigger |
 |---|---|---|
 | `tests.yml` | `changes`, then `swift` (macos-latest: lockfile check, `swift build`, `swift test`, all with `OCCTMCP_FORCE_REMOTE_DEPS=1`), `node` (ubuntu: `npx tsc`, `npm test`), `packaging` (macos-latest: the release-packaging tests, only when those scripts, their test or this workflow change), `asset` (`build-asset.yml`, only when the manifest, the lockfile, the packaging scripts or these workflows change), then `ci-gate` | every PR, push to `main`, manual |
-| `build-asset.yml` | on a clean macos-26 runner: release build from the committed lockfile, package, check for build paths, smoke-test the unpacked copy | called by `tests.yml` and `release-asset.yml` |
+| `build-asset.yml` | on a clean xcode-27 runner (Swift 6.3 leaves a build path in the binary): release build from the committed lockfile, package, check for build paths, smoke-test the unpacked copy | called by `tests.yml` and `release-asset.yml` |
 | `release-asset.yml` | `build-asset.yml` on the tag, then attaches the files to the release; only that last job may write | a published release, manual |
 | `code-style.yml` | swift-format, SwiftLint, style manifest | PR and push to `main` |
 | `integration.yml` | the Node end-to-end suite against a built `occtkit` | nightly and manual only |

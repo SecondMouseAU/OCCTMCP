@@ -21,8 +21,9 @@ permissions:
 
 jobs:
   build:
-    # Apple silicon: the asset is arm64 only.
-    runs-on: macos-26
+    # Apple silicon: the asset is arm64 only. Xcode 27, because Swift 6.3 (the newest on macos-26)
+    # writes the shader bundle's build location into the binary, which the path check refuses.
+    runs-on: xcode-27
     env:
       OCCTMCP_FORCE_REMOTE_DEPS: "1"
     steps:
