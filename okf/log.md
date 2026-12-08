@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-08 (docs/occtswift-4.0.1-floor)
+
+* **Update**: The pins page still gave OCCTSwift as `from: "4.0.0"` after SecondMouseAU/OCCTMCP#329 raised `Package.swift` to `4.0.1`. The row, the section heading and the "move no pin" sentence now say what `main` declares, and the `Package.swift` comment names the current kernel tag. No code or requirement changes.
+
 ## 2026-12-07 (chore/repin-occtswift-4.0.1)
 
 * **Update**: OCCTSwift moves from `4.0.0` to `4.0.1` ([OCCTSwift#3577](https://github.com/SecondMouseAU/OCCTSwift/issues/3577)). The kernel downloads of earlier OCCTSwift releases carried the build machine's path and were deleted, so a lockfile on one of them no longer resolves. No source change here: 4.0.1 has the same sources as 4.0.0 and a rebuilt kernel.
