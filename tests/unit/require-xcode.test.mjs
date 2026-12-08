@@ -58,17 +58,14 @@ echo "Xcode $v"; echo "Build version 1A1"`,
 echo "swift-driver version: 1.0 Apple Swift version $v (fake)"`,
   );
   const githubEnv = join(root, "github_env");
-  const githubOutput = join(root, "github_output");
-  writeFileSync(githubOutput, "");
   writeFileSync(githubEnv, "");
   const env = {
     PATH: `${bin}:/usr/bin:/bin`,
     APPLICATIONS_DIR: apps,
     GITHUB_ENV: githubEnv,
-    GITHUB_OUTPUT: githubOutput,
   };
   const result = spawnSync("bash", [script, "27.2", "6.4.2"], { encoding: "utf8", env });
-  return { ...result, apps, exported: readFileSync(githubEnv, "utf8"), output: readFileSync(githubOutput, "utf8") };
+  return { ...result, apps, exported: readFileSync(githubEnv, "utf8") };
 }
 
 describe("require-xcode.sh", () => {
@@ -91,7 +88,6 @@ describe("require-xcode.sh", () => {
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(result.exported, `DEVELOPER_DIR=${result.apps}/Xcode_c.app/Contents/Developer\n`);
     assert.match(result.stdout, /Xcode 27\.10, Swift 6\.4\.2/);
-    assert.equal(result.output, "swift=6.4.2\n");
   });
 
   it("passes over a beta or release candidate, also one linked under a plain version name", () => {

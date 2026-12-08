@@ -67,7 +67,4 @@ swift_version="$(printf '%s\n' "${swift_output}" | sed -n 's/.*Swift version \([
 at_least "${swift_version}" "${min_swift}" ||
     fail "swift is ${swift_version}, older than ${min_swift}, with Xcode ${selected}; check PATH and TOOLCHAINS"
 
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "swift=${swift_version}" >>"${GITHUB_OUTPUT}"
-fi
 echo "require-xcode: Xcode ${selected}, Swift ${swift_version}"

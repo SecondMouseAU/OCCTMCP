@@ -12,16 +12,10 @@ inputs:
     description: Lowest Swift compiler version
     default: "6.4.2"
 
-outputs:
-  swift:
-    description: The Swift version the job will compile with, for a cache key
-    value: ${{ steps.check.outputs.swift }}
-
 runs:
   using: composite
   steps:
-    - id: check
-      shell: bash
+    - shell: bash
       env:
         MIN_XCODE: ${{ inputs.xcode }}
         MIN_SWIFT: ${{ inputs.swift }}
