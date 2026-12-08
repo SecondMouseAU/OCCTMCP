@@ -4,6 +4,10 @@
 
 * **Update**: SecondMouseAU/OCCTMCP#328, the last item. The release asset is built by CI: `build-asset.yml` (clean `xcode-27` runner, committed lockfile, no cache, `package-server.sh`, then `scripts/smoke-server.py` on the unpacked copy) and `release-asset.yml`, which runs it when a release is published and attaches the files with the only write permission. `tests.yml` runs the same build when the manifest, the lockfile or the packaging changes, so a dependency that starts embedding a path fails a PR and not a release. Its first run, on `macos-26` with Swift 6.3.3, failed as it should: the generated accessor for the shader bundle held `/Users/runner/.../OCCTSwiftViewport_OCCTSwiftViewport.bundle`, the path check refused the package and `ci-gate` went red. Swift 6.4 leaves no such string. The smoke test fails on a wrong version, a missing tool, a tool error, a dead server, no PNG or a non-zero exit, each shown against a stand-in server.
 
+## 2026-12-08 (docs/334-release-build-xcode)
+
+* **Update**: SecondMouseAU/OCCTMCP#334. The README and the getting-started guide now say a release build needs Xcode 27.2: with 26.6, 27.0 and 27.1 the server it builds ends on `read_brep`.
+
 ## 2026-12-08 (release/v1.39.1)
 
 * **Update**: v1.39.1. No tool or behaviour change. It raises OCCTSwift to 4.0.1 (SecondMouseAU/OCCTMCP#329), without which a clean checkout does not build, and its prebuilt server is the first packaged by `scripts/package-server.sh` (SecondMouseAU/OCCTMCP#328). The v1.39.0 download is withdrawn.
