@@ -13,6 +13,9 @@ This page covers installing OCCTMCP, wiring it into an MCP client, and making yo
 
 - macOS 15+
 - Swift 6.1+ / Xcode 16+
+- A release build (`swift build -c release`) needs Xcode 27.2. With 26.6, 27.0 or 27.1 the server it
+  builds ends on `read_brep` ([#334](https://github.com/SecondMouseAU/OCCTMCP/issues/334)). A debug
+  build (`swift build`) worked on 26.6, and the prebuilt server on each release is not affected.
 
 ### Node server
 

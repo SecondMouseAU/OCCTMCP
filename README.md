@@ -219,6 +219,9 @@ Both speak stdio MCP and read/write the same manifest format.
 
 - macOS 15+ (for the Swift implementation)
 - Swift 6.1+ / Xcode 16+
+- A release build (`swift build -c release`) needs Xcode 27.2. With 26.6, 27.0 or 27.1 the server it
+  builds ends on `read_brep` ([#334](https://github.com/SecondMouseAU/OCCTMCP/issues/334)). A debug
+  build (`swift build`) worked on 26.6, and the prebuilt server on each release is not affected.
 - For the Node implementation only: Node.js 18+, plus a sibling clone of [OCCTSwiftScripts](https://github.com/SecondMouseAU/OCCTSwiftScripts) so `occtkit` is on `$PATH` (or `make install` it)
 
 ## Setup
