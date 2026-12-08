@@ -35,15 +35,15 @@ usage_window: { from: 2026-07-27, to: 2026-09-07 }
 
 # External dependencies, and what each version floor buys
 
-## Current pins (v1.39.0)
+## Current pins (`main`, after v1.39.0)
 
-`Package.swift` is the source of truth; this is what it says as of v1.39.0. The entries
+`Package.swift` is the source of truth; this is what it says on `main`. v1.39.0 and earlier declare `from: "4.0.0"` for OCCTSwift. The entries
 under "Swift implementation" below record why each floor moved over time and still describe the
 history, so their version numbers are older than these.
 
 | Package | Pin | Why |
 |---|---|---|
-| OCCTSwift | `from: "4.0.0"` | The first stable 4.x (#294). A range with no pre-release bound never resolves a pre-release, and the kernel assets live on non-semver tags (`kernel-8.0.2-c1`), so the exact pin the betas carried (`exact: "4.0.0-beta.6"`, because the `v4.0.0-kernel.N` tags sorted above every beta) is no longer needed. |
+| OCCTSwift | `from: "4.0.1"` | The kernel downloads of earlier OCCTSwift releases carried the build machine's path and were deleted ([OCCTSwift#3577](https://github.com/SecondMouseAU/OCCTSwift/issues/3577)), so 4.0.1 is the oldest release that builds from a clean cache. 4.0.0 was the first stable 4.x (#294). A range with no pre-release bound never resolves a pre-release, and the kernel assets live on non-semver tags (`kernel-8.0.2-c2` for 4.0.1), so the exact pin the betas carried (`exact: "4.0.0-beta.6"`, because the `v4.0.0-kernel.N` tags sorted above every beta) is no longer needed. |
 | OCCTSwiftMesh | `from: "1.7.6"` | The stable form of the 1.7.6 line, which requires OCCTSwift 4.0.0 or later (the floor was the beta that shared the OCCTSwift 4 pin). |
 | OCCTSwiftScripts | `from: "1.7.1"` | Same. `ExecuteScriptTool.scriptsPin` is held equal to it by a test. Provides `occtkit` plus the in-process `ScriptHarness` and `DrawingComposer`. |
 | OCCTSwiftInteraction | `from: "3.0.0"` | The stable release, which requires OCCTSwift 4.0.0 or later and OCCTSwiftIO 2.0.0 or later. Vends `OCCTSwiftTools`, `OCCTSwiftAIS` and `OCCTSwiftCADKit`. |
@@ -53,8 +53,8 @@ history, so their version numbers are older than these.
 | swift-sdk | `from: "0.11.0"` | MCP transport and types. |
 
 The siblings went stable with OCCTSwift 4.0.0, and v1.37.1 was the first stable release of this
-line, taken with `from: "1.37.1"` and no longer by naming a pre-release. v1.38.0, v1.38.1 and v1.39.0 move no pin: the
-table is what it was at v1.37.1. The bump rule: re-check each
+line, taken with `from: "1.37.1"` and no longer by naming a pre-release. v1.38.0, v1.38.1 and v1.39.0 move no pin; `main` has
+since raised OCCTSwift to 4.0.1, and the other floors are those of v1.37.1. The bump rule: re-check each
 pin against what a fresh clone resolves (`OCCTMCP_FORCE_REMOTE_DEPS=1 swift build`), not against
 local sibling checkouts.
 
