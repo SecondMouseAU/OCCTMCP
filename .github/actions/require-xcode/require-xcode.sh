@@ -35,11 +35,13 @@ if [ -z "${selected}" ] || ! at_least "${selected}" "${min_xcode}"; then
     best=""
     best_dir=""
     for app in "${applications}"/Xcode*.app; do
-        case "${app##*/}" in
-            *[Bb]eta* | *Release_Candidate*) continue ;;
-        esac
         dir="${app}/Contents/Developer"
         [ -d "${dir}" ] || continue
+        # Runner images also link a beta under a plain version name, so look where the name leads.
+        real="$(cd "${app}" && pwd -P)"
+        case "${app##*/} ${real##*/}" in
+            *[Bb]eta* | *Release_Candidate*) continue ;;
+        esac
         version="$(
             export DEVELOPER_DIR="${dir}"
             xcode_version || true
@@ -59,9 +61,13 @@ if [ -z "${selected}" ] || ! at_least "${selected}" "${min_xcode}"; then
     selected="${best}"
 fi
 
-swift_version="$(swift --version 2>&1 | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p' | sed -n 1p)"
+swift_output="$(swift --version 2>&1)" || fail "swift --version failed with Xcode ${selected}: ${swift_output}"
+swift_version="$(printf '%s\n' "${swift_output}" | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p' | sed -n 1p)"
 [ -n "${swift_version}" ] || fail "could not read swift --version"
 at_least "${swift_version}" "${min_swift}" ||
     fail "swift is ${swift_version}, older than ${min_swift}, with Xcode ${selected}; check PATH and TOOLCHAINS"
 
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "swift=${swift_version}" >>"${GITHUB_OUTPUT}"
+fi
 echo "require-xcode: Xcode ${selected}, Swift ${swift_version}"

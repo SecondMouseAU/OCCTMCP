@@ -15,7 +15,7 @@ This page covers installing OCCTMCP, wiring it into an MCP client, and making yo
 - Xcode 27.2 or later (Swift 6.4.2), which is what CI builds with. A release build from 26.6, 27.0 or
   27.1 gives a server that crashes on `read_brep`
   ([#334](https://github.com/SecondMouseAU/OCCTMCP/issues/334)). The prebuilt server on each release
-  needs no Xcode.
+  runs without Xcode, except `execute_script`, which compiles Swift.
 
 ### Node server
 
