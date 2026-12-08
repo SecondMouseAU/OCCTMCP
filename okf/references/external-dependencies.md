@@ -37,13 +37,13 @@ usage_window: { from: 2026-07-27, to: 2026-09-07 }
 
 ## Current pins (`main`, after v1.39.0)
 
-`Package.swift` is the source of truth; this is what it says on `main`. v1.39.0 and earlier declare `from: "4.0.0"` for OCCTSwift. The entries
+`Package.swift` is the source of truth; this is what it says on `main`. v1.37.1 to v1.39.0 declare `from: "4.0.0"` for OCCTSwift. The entries
 under "Swift implementation" below record why each floor moved over time and still describe the
 history, so their version numbers are older than these.
 
 | Package | Pin | Why |
 |---|---|---|
-| OCCTSwift | `from: "4.0.1"` | The kernel downloads of earlier OCCTSwift releases carried the build machine's path and were deleted ([OCCTSwift#3577](https://github.com/SecondMouseAU/OCCTSwift/issues/3577)), so 4.0.1 is the oldest release that builds from a clean cache. 4.0.0 was the first stable 4.x (#294). A range with no pre-release bound never resolves a pre-release, and the kernel assets live on non-semver tags (`kernel-8.0.2-c2` for 4.0.1), so the exact pin the betas carried (`exact: "4.0.0-beta.6"`, because the `v4.0.0-kernel.N` tags sorted above every beta) is no longer needed. |
+| OCCTSwift | `from: "4.0.1"` | OCCTSwift deleted the kernel downloads of its earlier releases ([OCCTSwift#3577](https://github.com/SecondMouseAU/OCCTSwift/issues/3577), the build machine's path inside the libraries), so 4.0.1 is the oldest release that builds from a clean cache. 4.0.0 was the first stable 4.x (#294). A range with no pre-release bound never resolves a pre-release, and the kernel assets live on non-semver tags (`kernel-8.0.2-c2` for 4.0.1), so the exact pin the betas carried (`exact: "4.0.0-beta.6"`, because the `v4.0.0-kernel.N` tags sorted above every beta) is no longer needed. |
 | OCCTSwiftMesh | `from: "1.7.6"` | The stable form of the 1.7.6 line, which requires OCCTSwift 4.0.0 or later (the floor was the beta that shared the OCCTSwift 4 pin). |
 | OCCTSwiftScripts | `from: "1.7.1"` | Same. `ExecuteScriptTool.scriptsPin` is held equal to it by a test. Provides `occtkit` plus the in-process `ScriptHarness` and `DrawingComposer`. |
 | OCCTSwiftInteraction | `from: "3.0.0"` | The stable release, which requires OCCTSwift 4.0.0 or later and OCCTSwiftIO 2.0.0 or later. Vends `OCCTSwiftTools`, `OCCTSwiftAIS` and `OCCTSwiftCADKit`. |
