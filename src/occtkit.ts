@@ -3,7 +3,8 @@ import { existsSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { promisify } from "util";
-import { SCRIPTS_PROJECT } from "./paths.js";
+import { unlink, writeFile } from "fs/promises";
+import { SCRIPTS_PROJECT, tempScriptPath } from "./paths.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -36,6 +37,59 @@ async function onPath(): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * The limit on building the workspace `occtkit run` compiles scripts in. The first build compiles
+ * OCCTSwift and everything under it, which takes several minutes on a clean machine; a later run
+ * takes seconds.
+ */
+export const WORKSPACE_BUILD_TIMEOUT_MS = 600_000;
+
+const WORKSPACE_SCRIPT = 'import OCCTSwift\nprint("occtmcp: script workspace ready")\n';
+
+let workspaceBuild: Promise<void> | undefined;
+
+/**
+ * Builds the script workspace once, under its own limit, so that a script run after it is only
+ * compiling the script (#338). `occtkit run` builds and runs in one process, so the build is paid by
+ * whichever script comes first: a throwaway one comes first here, and the caller's own limit then
+ * covers only its own work.
+ *
+ * The build is remembered for the life of the process. Callers that arrive while it is running wait
+ * for it, and a failed build is forgotten so that the next call tries again. The limit of the call that
+ * starts a build is the one that applies to it: a caller that waits does not get its own.
+ */
+export function ensureScriptWorkspace(timeoutMs = WORKSPACE_BUILD_TIMEOUT_MS): Promise<void> {
+  workspaceBuild ??= buildScriptWorkspace(timeoutMs).catch((err: unknown) => {
+    workspaceBuild = undefined;
+    throw err;
+  });
+  return workspaceBuild;
+}
+
+async function buildScriptWorkspace(timeoutMs: number): Promise<void> {
+  const scriptPath = tempScriptPath();
+  await writeFile(scriptPath, WORKSPACE_SCRIPT, "utf-8");
+  try {
+    const oc = await resolveOcctkit();
+    await execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
+      cwd: oc.cwd,
+      timeout: timeoutMs,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+  } catch (err: unknown) {
+    const e = err as { killed?: boolean; stdout?: string; stderr?: string; message?: string };
+    if (e.killed) {
+      throw new Error(
+        `Building the script workspace did not finish within ${timeoutMs / 1000} s. Run the tool again to retry.`
+      );
+    }
+    const printed = [e.stdout?.trim(), e.stderr?.trim()].filter(Boolean).join("\n");
+    throw new Error(`Building the script workspace failed.\n\n${printed || e.message || "Unknown error"}`);
+  } finally {
+    await unlink(scriptPath).catch(() => {});
   }
 }
 
