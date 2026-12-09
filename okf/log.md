@@ -2,7 +2,7 @@
 
 ## 2026-12-10 (fix/338-export-scene-cold-build)
 
-* **Update**: SecondMouseAU/OCCTMCP#338. The Node `export_scene` no longer fails on a machine whose script workspace has not been built. The first `occtkit run` compiles OCCTSwift, which took longer than the export's 180 s limit on a clean runner, and the nightly integration job had failed on it since 1 December. `ensureScriptWorkspace` now builds the workspace once per process under a 10 minute limit of its own, and the export keeps 180 s for its own work. `execute_script`'s one-shot fallback (`TOOL_TIMEOUT_MS`, 2 minutes) has the same shape and is unchanged.
+* **Update**: SecondMouseAU/OCCTMCP#338. The Node `export_scene` no longer fails on a machine whose script workspace has not been built. The first `occtkit run` compiles OCCTSwift, which took longer than the export's 180 s limit on a clean runner, and the nightly integration job had failed on it since 1 December. `ensureScriptWorkspace` now builds the workspace once per process under a 10 minute limit of its own, and the export keeps 180 s for its own work. `execute_script` in the Node server has the same shape, with a 120 s limit on its first build, and is unchanged (SecondMouseAU/OCCTMCP#339).
 
 ## 2026-12-08 (ci/334-require-xcode-27.2)
 

@@ -104,13 +104,24 @@ const runs = () =>
   readFileSync(join(stateDir, "runs.log"), "utf-8").split("\n").filter(Boolean);
 const out = (name) => join(root, name);
 
+describe("the limits an export runs under when none are given (#338)", () => {
+  it("lets the build outlast the export by far, and keeps the export short", async () => {
+    const { WORKSPACE_BUILD_TIMEOUT_MS } = await import("../../dist/occtkit.js");
+    const { EXPORT_RUN_TIMEOUT_MS } = await import("../../dist/scene-tools.js");
+    // The first build took 222 s on a clean CI runner.
+    assert.ok(WORKSPACE_BUILD_TIMEOUT_MS >= 600_000, `build limit ${WORKSPACE_BUILD_TIMEOUT_MS} ms`);
+    assert.ok(EXPORT_RUN_TIMEOUT_MS <= 180_000, `export limit ${EXPORT_RUN_TIMEOUT_MS} ms`);
+  });
+});
+
 describe("export_scene builds the script workspace under its own limit (#338)", () => {
   it("reports a build that outlasts its limit, naming the limit", async () => {
-    const r = await exportScene("step", out("a.step"), ["cyl"], { buildTimeoutMs: 300, runTimeoutMs: 600 });
+    setEnv("FAKE_COLD_MS", "4000");
+    const r = await exportScene("step", out("a.step"), ["cyl"], { buildTimeoutMs: 1000, runTimeoutMs: 600 });
     const message = r.content[0].text;
     assert.match(message, /^Export failed\./);
     assert.match(message, /script workspace/i);
-    assert.match(message, /within 0\.3 s/);
+    assert.match(message, /within 1 s/);
     assert.deepEqual(runs(), ["workspace"], "the export itself must not run without a workspace");
     assert.equal(existsSync(out("a.step")), false);
   });

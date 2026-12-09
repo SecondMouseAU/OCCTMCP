@@ -307,7 +307,7 @@ function swiftStringLiteral(s: string): string {
 }
 
 /** The limit on one export once the script workspace is built: compiling the script and writing the file. */
-const EXPORT_RUN_TIMEOUT_MS = 180_000;
+export const EXPORT_RUN_TIMEOUT_MS = 180_000;
 
 /** The two limits an export works under; both are overridden only by tests. */
 export interface ExportLimits {
