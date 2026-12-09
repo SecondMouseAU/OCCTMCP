@@ -58,7 +58,8 @@ let workspaceBuild: Promise<void> | undefined;
  * covers only its own work.
  *
  * The build is remembered for the life of the process. Callers that arrive while it is running wait
- * for it, and a failed build is forgotten so that the next call tries again.
+ * for it, and a failed build is forgotten so that the next call tries again. The limit of the call that
+ * starts a build is the one that applies to it: a caller that waits does not get its own.
  */
 export function ensureScriptWorkspace(timeoutMs = WORKSPACE_BUILD_TIMEOUT_MS): Promise<void> {
   workspaceBuild ??= buildScriptWorkspace(timeoutMs).catch((err: unknown) => {
