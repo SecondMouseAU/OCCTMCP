@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-08 (ci/334-require-xcode-27.2)
+
+* **Update**: SecondMouseAU/OCCTMCP#334. Every job that compiles Swift here, and in the two repositories that build against OCCTMCP, now requires Xcode 27.2 and Swift 6.4.2 or later through one action, `.github/actions/require-xcode`. The `swift` and integration jobs move from `macos-latest` (26.6) to `xcode-27`, and the asset build no longer names an exact Xcode path: it takes the newest installed one that is new enough, so an image that drops 27.2 for something newer does not break a release. The `swift` job no longer caches `.build`: on `xcode-27` the Metal compiler is mounted at a path that changes between runners, so every build from the cache failed to start it. On the machine that hosts the consumers' self-hosted runners a swift.org 6.4.0 toolchain is also installed; the action refuses it if it is ever selected. The README's prerequisite is now 27.2. The nightly integration job's build step was failing too, which the OCCTSwift 4.0.1 repin had missed: it builds `occtkit` with the pinned OCCTSwiftScripts revision's own lockfile, which still named OCCTSwift 4.0.0, whose kernel download is deleted. It now updates OCCTSwift alone before building. The job still fails, for an older and separate reason: the Node server's `export_scene` has a 180 s limit that a cold build can exceed (#338).
+
 ## 2026-12-08 (chore/mcp-json-installed-server)
 
 * **Update**: the project's `.mcp.json` starts the installed Swift server, `${HOME}/.local/bin/occtmcp-server` (put there by `scripts/install-server.sh`), in place of the Node build at an absolute path in one developer's home directory. That path was in a public file, and the server did not connect from a checkout without `node_modules`.

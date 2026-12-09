@@ -21,10 +21,11 @@ on:
 
 jobs:
   node-integration:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/require-xcode
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -44,6 +45,9 @@ jobs:
           git -C "$dest" fetch -q --depth 1 https://github.com/SecondMouseAU/OCCTSwiftScripts.git "$rev"
           git -C "$dest" checkout -q FETCH_HEAD
           cd "$dest"
+          # That revision's lockfile can name an OCCTSwift whose kernel download has since been
+          # deleted (SecondMouseAU/OCCTSwift#3577), so move OCCTSwift alone to the newest in range.
+          swift package update OCCTSwift
           swift build -c release --product occtkit
           echo "OCCTKIT_BIN=$PWD/.build/release/occtkit" >> "$GITHUB_ENV"
           test -x .build/release/occtkit

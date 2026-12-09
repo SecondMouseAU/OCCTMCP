@@ -1,0 +1,22 @@
+name: Require Xcode
+description: Make sure the job compiles with the toolchain OCCTMCP needs, Xcode 27.2 or later (SecondMouseAU/OCCTMCP#334).
+
+# The one place the minimum is written. Repositories that build against OCCTMCP use it as
+# SecondMouseAU/OCCTMCP/.github/actions/require-xcode@<full commit SHA>.
+
+inputs:
+  xcode:
+    description: Lowest Xcode version
+    default: "27.2"
+  swift:
+    description: Lowest Swift compiler version
+    default: "6.4.2"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MIN_XCODE: ${{ inputs.xcode }}
+        MIN_SWIFT: ${{ inputs.swift }}
+      run: bash "$GITHUB_ACTION_PATH/require-xcode.sh" "$MIN_XCODE" "$MIN_SWIFT"

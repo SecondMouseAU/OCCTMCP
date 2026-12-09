@@ -25,13 +25,21 @@ jobs:
     runs-on: xcode-27
     env:
       OCCTMCP_FORCE_REMOTE_DEPS: "1"
-      # Named, not the image's default. Swift 6.3 (macos-26) writes the shader bundle's build
-      # location into the binary, and the server built by Swift 6.4.0 aborted in the smoke test.
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+
+      # The check comes from the commit that runs this workflow, so it is there whatever is built.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow-checkout
+          sparse-checkout: .github/actions
+
+      # A minimum, not one version: the image drops old Xcodes as it adds new ones. Swift 6.3 writes
+      # the shader bundle's build location into the binary, and 6.4.0 built a server that aborted.
+      - uses: ./.workflow-checkout/.github/actions/require-xcode
 
       - name: Toolchain
         run: |
