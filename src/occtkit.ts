@@ -47,6 +47,14 @@ async function onPath(): Promise<boolean> {
  */
 export const WORKSPACE_BUILD_TIMEOUT_MS = 600_000;
 
+/** The two limits a script run through `occtkit run` works under; both are overridden only by tests. */
+export interface ScriptLimits {
+  /** Building the script workspace, which the first script run on a machine has to wait for. */
+  buildTimeoutMs?: number;
+  /** The script run itself. */
+  runTimeoutMs?: number;
+}
+
 const WORKSPACE_SCRIPT = 'import OCCTSwift\nprint("occtmcp: script workspace ready")\n';
 
 let workspaceBuild: Promise<void> | undefined;

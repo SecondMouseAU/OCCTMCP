@@ -4,7 +4,7 @@ import { execFile } from "child_process";
 import { join } from "path";
 import { promisify } from "util";
 import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
-import { ensureScriptWorkspace, resolveOcctkit } from "./occtkit.js";
+import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -309,19 +309,11 @@ function swiftStringLiteral(s: string): string {
 /** The limit on one export once the script workspace is built: compiling the script and writing the file. */
 export const EXPORT_RUN_TIMEOUT_MS = 180_000;
 
-/** The two limits an export works under; both are overridden only by tests. */
-export interface ExportLimits {
-  /** Building the script workspace, which the first export on a machine has to wait for. */
-  buildTimeoutMs?: number;
-  /** The export itself. */
-  runTimeoutMs?: number;
-}
-
 export async function exportScene(
   format: string,
   outputPath: string,
   bodyIds?: string[],
-  limits: ExportLimits = {}
+  limits: ScriptLimits = {}
 ): Promise<ToolResult> {
   const fmt = format.toLowerCase();
   const exporter = EXPORTERS[fmt];
