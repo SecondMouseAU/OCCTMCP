@@ -5,7 +5,12 @@ import { join } from "path";
 import { promisify } from "util";
 import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
-import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
+import {
+  ensureScriptWorkspace,
+  filterBuildOutput,
+  resolveOcctkit,
+  type ScriptLimits,
+} from "./occtkit.js";
 import {
   getServeProcess,
   serveDisabled,
@@ -20,36 +25,6 @@ export const SCRIPT_RUN_TIMEOUT_MS = 120_000;
 
 /** Source of the most recent script run in this MCP session, for `get_script`. */
 let lastScriptCode: string | undefined;
-
-/**
- * Filter out noisy compiler warnings (OCCT bridge nullability warnings, etc.)
- * and keep only meaningful output: script print statements, build summary, errors.
- */
-function filterBuildOutput(raw: string): string {
-  const lines = raw.split("\n");
-  const kept: string[] = [];
-  for (const line of lines) {
-    // Skip OCCT bridge nullability warnings and their context
-    if (
-      line.includes("nullability type specifier") ||
-      line.includes("insert '_Nullable'") ||
-      line.includes("insert '_Nonnull'") ||
-      line.includes("insert '_Null_unspecified'") ||
-      line.includes("<module-includes>:") ||
-      line.includes("in file included from <module-includes>") ||
-      line.includes('#import "OCCTBridge.h"') ||
-      // Skip pure line-number-only context lines from warnings
-      /^\s*\d+\s*\|\s*$/.test(line) ||
-      // Skip caret/note lines from warnings
-      /^\s*\|.*(?:warning|note):/.test(line) ||
-      /^\s*\|\s*[`|]-/.test(line)
-    ) {
-      continue;
-    }
-    kept.push(line);
-  }
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
 
 // ── execute_script ──────────────────────────────────────────────────────────
 
@@ -66,7 +41,9 @@ export async function executeScript(
   const runTimeoutMs = limits.runTimeoutMs ?? SCRIPT_RUN_TIMEOUT_MS;
 
   try {
-    // Built first, under its own limit, so the run limit covers only this script (#339). A failure
+    // No occtkit at all is the tool's own error, not a failed script, so it is thrown from here.
+    await resolveOcctkit();
+    // Built first, under its own limit, so the build is not inside the run limit (#339). A failure
     // here is reported as the workspace's: the caller's script has not been compiled yet.
     try {
       await ensureScriptWorkspace(limits.buildTimeoutMs);

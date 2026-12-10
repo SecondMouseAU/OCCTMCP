@@ -7,12 +7,16 @@
  * and `run --serve`. Like the real workspace it is slow on the first script it is given, whichever
  * that is, and quick afterwards; the serve loop builds nothing until it is sent a request. A run that
  * is killed before it finishes leaves nothing built. The tests run in order, as one server's
- * lifetime: a successful build is remembered for the life of the process.
+ * lifetime: a successful build is remembered for the life of the process, and so is a found
+ * `occtkit`, so the cases that need neither come first.
+ *
+ * `execFile` is wrapped, before dist/ is imported, to record the limit each `occtkit run` is given:
+ * that is what shows the defaults at their point of use without waiting minutes for them.
  *
  * Run with:  node --test tests/unit/
  */
 
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdirSync,
@@ -22,8 +26,11 @@ import {
   readFileSync,
   chmodSync,
 } from "node:fs";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
+import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const FAKE_OCCTKIT_SOURCE = `#!/usr/bin/env node
@@ -41,7 +48,9 @@ async function run(scriptPath, mode) {
   appendFileSync(join(state, "runs.log"), mode + " " + what + "\\n");
   const { coldMs, warmMs, workspaceFails } = JSON.parse(readFileSync(join(state, "config.json"), "utf-8"));
   await new Promise((done) => setTimeout(done, existsSync(built) ? warmMs : coldMs));
-  if (what === "workspace" && workspaceFails) return { error: "error: the workspace did not build" };
+  if (what === "workspace" && workspaceFails) {
+    return { error: "w.h:1:1: warning: missing a nullability type specifier\\nerror: the workspace did not build" };
+  }
   writeFileSync(built, "");
   if (source.includes("BROKEN")) return { error: "main.swift:1:1: error: cannot find 'BROKEN' in scope" };
   return { output: "ran the script" };
@@ -71,10 +80,21 @@ if (argument === "--serve") {
 }
 `;
 
+const runLimits = [];
+const realExecFile = childProcess.execFile;
+function recordingExecFile(...args) {
+  return realExecFile(...args);
+}
+recordingExecFile[promisify.custom] = (file, args, options) => {
+  if (args.includes("run")) runLimits.push(options.timeout);
+  return realExecFile[promisify.custom](file, args, options);
+};
+
 let root;
 let stateDir;
 let sceneDir;
 let originalPath;
+let fakePath;
 let executeScript;
 let sceneTools;
 let serveModule;
@@ -92,12 +112,17 @@ before(async () => {
   stateDir = join(root, "state");
   sceneDir = join(root, "scene");
   const bin = join(root, "bin");
-  for (const dir of [stateDir, sceneDir, bin]) mkdirSync(dir);
+  const home = join(root, "home"); // no sibling OCCTSwiftScripts for resolveOcctkit to fall back to
+  for (const dir of [stateDir, sceneDir, bin, home]) mkdirSync(dir);
 
   writeFileSync(join(bin, "occtkit"), FAKE_OCCTKIT_SOURCE);
   chmodSync(join(bin, "occtkit"), 0o755);
 
-  process.env.PATH = bin + delimiter + originalPath;
+  fakePath = bin + delimiter + originalPath;
+  process.env.PATH = fakePath;
+  setEnv("HOME", home);
+  childProcess.execFile = recordingExecFile;
+  syncBuiltinESMExports();
   setEnv("OCCTMCP_OUTPUT_DIR", sceneDir);
   setEnv("OCCTMCP_OCCTKIT_WASM", undefined);
   setEnv("FAKE_OCCTKIT_STATE", stateDir);
@@ -108,6 +133,8 @@ before(async () => {
 
 after(() => {
   serveModule.getServeProcess().shutdown();
+  childProcess.execFile = realExecFile;
+  syncBuiltinESMExports();
   process.env.PATH = originalPath;
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
@@ -128,7 +155,10 @@ function writeScene(description) {
 
 beforeEach(() => {
   writeFileSync(join(stateDir, "runs.log"), "");
+  runLimits.length = 0;
+  process.env.PATH = fakePath;
   setEnv("OCCTMCP_OCCTKIT_NO_SERVE", undefined);
+  setEnv("OCCTMCP_OCCTKIT_WASM", undefined);
   configure();
   writeScene("before");
   sceneTools.clearHistory();
@@ -139,14 +169,22 @@ const runs = () =>
 const text = (result) => result.content[0].text;
 const LIMITS = { buildTimeoutMs: 30_000, runTimeoutMs: 3000 };
 
-describe("the limit a script runs under when none is given (#339)", () => {
-  it("stays short, because the build is no longer inside it", async () => {
-    const { SCRIPT_RUN_TIMEOUT_MS } = await import("../../dist/tools.js");
-    assert.ok(SCRIPT_RUN_TIMEOUT_MS <= 180_000, `run limit ${SCRIPT_RUN_TIMEOUT_MS} ms`);
-  });
-});
-
 describe("execute_script builds the script workspace under its own limit (#339)", () => {
+  it("throws when there is no occtkit, rather than reporting a failed workspace build", async () => {
+    process.env.PATH = ["/usr/bin", "/bin"].join(delimiter);
+    await assert.rejects(executeScript("// nowhere to run"), /^Error: occtkit not found/);
+  });
+
+  it("has no workspace to build on the WASI occtkit, which has no `run`", async () => {
+    const notWasm = join(root, "occtkit.wasm");
+    writeFileSync(notWasm, "not a module");
+    setEnv("OCCTMCP_OCCTKIT_WASM", notWasm);
+    setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
+    const r = await executeScript("// wasm", undefined, LIMITS);
+    assert.match(text(r), /^Script failed\./);
+    assert.doesNotMatch(text(r), /script workspace/);
+  });
+
   it("reports a build that outlasts its limit as the workspace's, without running the script", async () => {
     configure({ coldMs: 8000 });
     const r = await executeScript("// slow machine", undefined, { buildTimeoutMs: 3000, runTimeoutMs: 3000 });
@@ -156,13 +194,16 @@ describe("execute_script builds the script workspace under its own limit (#339)"
     assert.deepEqual(runs(), ["one-shot workspace"]);
   });
 
-  it("reports a build that fails, with what it printed", async () => {
+  it("reports a build that fails, with what it printed, under the build's own default limit", async () => {
+    const { WORKSPACE_BUILD_TIMEOUT_MS } = await import("../../dist/occtkit.js");
     configure({ coldMs: 50, workspaceFails: true });
-    const r = await executeScript("// broken machine", undefined, LIMITS);
+    const r = await executeScript("// broken machine");
     assert.match(text(r), /^Script failed\./);
     assert.match(text(r), /script workspace failed/);
     assert.match(text(r), /the workspace did not build/);
+    assert.doesNotMatch(text(r), /nullability type specifier/, "build warnings are filtered out");
     assert.deepEqual(runs(), ["one-shot workspace"]);
+    assert.deepEqual(runLimits, [WORKSPACE_BUILD_TIMEOUT_MS]);
   });
 
   it("runs first scripts after a build longer than the run limit, building once", async () => {
@@ -198,6 +239,21 @@ describe("execute_script builds the script workspace under its own limit (#339)"
     assert.match(text(r), /cannot find 'BROKEN'/);
     assert.doesNotMatch(text(r), /script workspace/);
     assert.deepEqual(runs(), ["one-shot script"]);
+  });
+
+  it("gives a script the short default limit, in serve mode and in one-shot mode", async () => {
+    const { SCRIPT_RUN_TIMEOUT_MS } = await import("../../dist/tools.js");
+    assert.ok(SCRIPT_RUN_TIMEOUT_MS <= 180_000, `run limit ${SCRIPT_RUN_TIMEOUT_MS} ms`);
+    const send = mock.method(serveModule.getServeProcess(), "send");
+    try {
+      await executeScript("// served");
+      assert.deepEqual(send.mock.calls.map((c) => c.arguments[1]), [SCRIPT_RUN_TIMEOUT_MS]);
+    } finally {
+      send.mock.restore();
+    }
+    setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
+    await executeScript("// one-shot");
+    assert.deepEqual(runLimits, [SCRIPT_RUN_TIMEOUT_MS]);
   });
 
   it("still gives the script itself the short limit, in serve mode and in the one-shot fallback", async () => {

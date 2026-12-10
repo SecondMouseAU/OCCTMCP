@@ -41,6 +41,36 @@ async function onPath(): Promise<boolean> {
 }
 
 /**
+ * Filter out noisy compiler warnings (OCCT bridge nullability warnings, etc.)
+ * and keep only meaningful output: script print statements, build summary, errors.
+ */
+export function filterBuildOutput(raw: string): string {
+  const lines = raw.split("\n");
+  const kept: string[] = [];
+  for (const line of lines) {
+    // Skip OCCT bridge nullability warnings and their context
+    if (
+      line.includes("nullability type specifier") ||
+      line.includes("insert '_Nullable'") ||
+      line.includes("insert '_Nonnull'") ||
+      line.includes("insert '_Null_unspecified'") ||
+      line.includes("<module-includes>:") ||
+      line.includes("in file included from <module-includes>") ||
+      line.includes('#import "OCCTBridge.h"') ||
+      // Skip pure line-number-only context lines from warnings
+      /^\s*\d+\s*\|\s*$/.test(line) ||
+      // Skip caret/note lines from warnings
+      /^\s*\|.*(?:warning|note):/.test(line) ||
+      /^\s*\|\s*[`|]-/.test(line)
+    ) {
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
  * The limit on building the workspace `occtkit run` compiles scripts in. The first build compiles
  * OCCTSwift and everything under it, which takes several minutes on a clean machine; a later run
  * takes seconds.
@@ -70,6 +100,8 @@ let workspaceBuild: Promise<void> | undefined;
  * starts a build is the one that applies to it: a caller that waits does not get its own.
  */
 export function ensureScriptWorkspace(timeoutMs = WORKSPACE_BUILD_TIMEOUT_MS): Promise<void> {
+  // The WASI occtkit has no `run`, so it has no workspace; the script's own run reports that.
+  if (process.env.OCCTMCP_OCCTKIT_WASM) return Promise.resolve();
   workspaceBuild ??= buildScriptWorkspace(timeoutMs).catch((err: unknown) => {
     workspaceBuild = undefined;
     throw err;
@@ -94,7 +126,7 @@ async function buildScriptWorkspace(timeoutMs: number): Promise<void> {
         `Building the script workspace did not finish within ${timeoutMs / 1000} s. Run the tool again to retry.`
       );
     }
-    const printed = [e.stdout?.trim(), e.stderr?.trim()].filter(Boolean).join("\n");
+    const printed = [e.stdout, e.stderr].map((s) => filterBuildOutput(s ?? "")).filter(Boolean).join("\n");
     throw new Error(`Building the script workspace failed.\n\n${printed || e.message || "Unknown error"}`);
   } finally {
     await unlink(scriptPath).catch(() => {});
