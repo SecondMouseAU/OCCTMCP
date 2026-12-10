@@ -115,7 +115,7 @@ struct ArgumentTypeTests {
             maximum: 10_000, reached: "Body not found"),
         whole(
             "symmetric_difference_volume", "maxSamples", #"{\#(reference), "maxSamples": @}"#,
-            minimum: 1, reached: "Body not found"),
+            minimum: 1, maximum: 1_000_000, reached: "Body not found"),
         whole(
             "mesh_thickness", "maxSamples", #"{\#(body), "maxSamples": @}"#, minimum: 1,
             reached: "Body not found"),
@@ -395,6 +395,10 @@ struct ArgumentTypeTests {
                 tool: "apply_feature", name: "feature",
                 json: #"{"bodyId": "nobody", "feature": @}"#, reached: "Body not found",
                 whenAbsent: "requires `bodyId` and `feature`"),
+            ObjectArgument(
+                tool: "generate_drawing", name: "spec",
+                json: #"{"bodyId": "nobody", "outputPath": "/nonexistent.dxf", "spec": @}"#,
+                reached: "Body not found", whenAbsent: "requires `outputPath` and `spec`"),
             ObjectArgument(
                 tool: "find_correspondences", name: "transform",
                 json: #"{"sourceSelectionIds": ["nobody"], "targetBodyId": "nobody", "#

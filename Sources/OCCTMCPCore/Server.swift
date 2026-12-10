@@ -1490,6 +1490,7 @@ private func listedBuiltinTools() -> [Tool] {
                     ]),
                     "maxSamples": .object([
                         "type": .string("integer"), "minimum": .int(1),
+                        "maximum": .int(SymmetricDifferenceTools.maxRequestedSamples),
                         "description": .string(
                             "Monte Carlo sample points (Halton low-discrepancy sequence) tested against both meshes. Default 300; cost is O(maxSamples x triangleCount) per body, much steeper per-sample than surface-deviation tools."
                         ),
@@ -2932,8 +2933,9 @@ private func dispatchBuiltIn(
         ).asCallToolResult()
 
     case "generate_drawing":
+        let specFields = try DrawingReadTools.optionalObject(arguments["spec"], name: "spec")
         guard let outputPath = arguments["outputPath"]?.stringValue,
-            let spec = arguments["spec"]
+            let spec = specFields.map(Value.object)
         else {
             return ToolText("generate_drawing requires `outputPath` and `spec`.", isError: true)
                 .asCallToolResult()
@@ -3388,7 +3390,8 @@ private func dispatchBuiltIn(
             referenceBodyId: refId,
             deflection: arguments["deflection"]?.numberValue,
             maxSamples: try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max)
+                arguments["maxSamples"], name: "maxSamples",
+                in: 1...SymmetricDifferenceTools.maxRequestedSamples)
                 ?? SymmetricDifferenceTools.defaultMaxSamples
         ).asCallToolResult()
 

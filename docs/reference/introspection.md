@@ -402,7 +402,7 @@ The two ONE-SIDED volumes between a candidate and a reference body, and their su
 | `fromBodyId` | string | yes | Candidate body (e.g. the reconstruction). |
 | `referenceBodyId` | string | yes | Reference body (e.g. the source mesh); may be a non-watertight mesh. |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the from-body bbox diagonal. |
-| `maxSamples` | integer (≥1) | no | Monte Carlo sample points (deterministic Halton low-discrepancy sequence) tested against both meshes. Default 300. |
+| `maxSamples` | integer (1 to 1000000) | no | Monte Carlo sample points (deterministic Halton low-discrepancy sequence) tested against both meshes. Default 300. |
 
 **Returns:** `{ samples, ambiguousSamples, ambiguousFraction, boundingBoxVolumeMm3, fromVolumeMm3, referenceVolumeMm3, intersectionVolumeMm3, unionVolumeMm3, fromOnlyVolumeMm3, referenceOnlyVolumeMm3, symmetricDifferenceVolumeMm3, symmetricDifferenceFraction, estimatedStdErrMm3, fromExactVolumeMm3, referenceExactVolumeMm3, fromWatertight, referenceWatertight, reliable, warnings }`.
 

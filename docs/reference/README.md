@@ -33,11 +33,12 @@ object argument** of every tool (SecondMouseAU/OCCTMCP#322): the error names the
 what was sent, for example `` `since` must be an integer, got a string. `` A whole number may be
 written `5.0` or `1e3`; one below the argument's minimum, or above its maximum where it has one, is
 an error too (`` `since` must be at least 1. ``). The maximums are 10000 for `bins`, `sections`,
-`stations`, `bands`, `params.count` and `params.totalCount`, and 16384 for `options.width` and
-`options.height`. Absent and JSON `null` keep the default. The rule also
-covers `query_topology`'s `includeNeighbors`, `oppositeFaces` and `oppositeMethod`, and in the render
-`options` object its camera vectors and `displayMode`. A boolean, string, decimal or array argument
-that is not named in these two paragraphs may still be read as absent when its type is wrong.
+`stations`, `bands`, `params.count` and `params.totalCount`, 16384 for `options.width` and
+`options.height`, and 1000000 for `symmetric_difference_volume`'s `maxSamples`. Absent and JSON
+`null` keep the default. The rule also covers `query_topology`'s `includeNeighbors`, `oppositeFaces`
+and `oppositeMethod`, and in the render `options` object its camera vectors and `displayMode`. A
+boolean, string, decimal or array argument that is not named in these two paragraphs may still be
+read as absent when its type is wrong.
 
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.
