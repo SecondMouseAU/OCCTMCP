@@ -11,11 +11,7 @@ enum TopologyArguments {
     /// Anything else that is not an object is an error naming `filter`, so a filter written as a
     /// string is never read as no filter.
     static func filterFields(_ value: Value?) throws -> [String: Value]? {
-        guard let value = DrawingReadTools.present(value) else { return nil }
-        guard case .object(let fields) = value else {
-            throw DrawingReadTools.ArgumentError(description: "`filter` must be an object.")
-        }
-        return fields
+        try DrawingReadTools.optionalObject(value, name: "filter")
     }
 
     /// The `limit` argument, or nil when it is absent or JSON null.

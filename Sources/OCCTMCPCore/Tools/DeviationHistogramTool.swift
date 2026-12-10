@@ -116,7 +116,7 @@ public enum DeviationHistogramTool {
         // so don't pay for them there.
         let wantNormals = signMode == .robust
         let all = fromTris.vertices
-        let stride = maxSamples > 0 ? max(1, (all.count + maxSamples - 1) / maxSamples) : 1
+        let stride = maxSamples > 0 ? max(1, (all.count - 1) / maxSamples + 1) : 1
         var points: [SIMD3<Double>] = []
         var normals: [SIMD3<Double>] = []
         points.reserveCapacity((all.count + stride - 1) / stride)

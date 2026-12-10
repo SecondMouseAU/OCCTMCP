@@ -145,7 +145,7 @@ public enum SymmetryTools {
         // Stride-subsample vertices for verification (mirrors
         // DeviationTools.directedStats' maxSamples convention).
         let n = tri.vertices.count
-        let stride = max(1, (n + maxSamples - 1) / maxSamples)
+        let stride = max(1, (n - 1) / maxSamples + 1)
         var sampleIndices: [Int] = []
         sampleIndices.reserveCapacity((n + stride - 1) / stride)
         var vi = 0

@@ -116,20 +116,16 @@ extension SelectionTools.Filter {
     /// The vector is divided by its largest component, so a direction too small or too large to
     /// normalise as written (`[0, 0, 1e-200]`) still reads as the direction it points in.
     private static func direction(_ value: Value?) throws -> SIMD3<Double>? {
-        guard let value = DrawingReadTools.present(value) else { return nil }
-        guard let items = value.arrayValue, items.count == 3,
-            let x = items[0].numberValue, let y = items[1].numberValue,
-            let z = items[2].numberValue, x.isFinite, y.isFinite, z.isFinite
-        else {
-            throw ArgumentError(
-                description: "`filter.normalDirection` must be an array of three numbers.")
-        }
-        let scale = max(abs(x), abs(y), abs(z))
+        guard
+            let vector = try DrawingReadTools.optionalVector3(
+                value, name: "filter.normalDirection")
+        else { return nil }
+        let scale = max(abs(vector.x), abs(vector.y), abs(vector.z))
         guard scale > 0 else {
             throw ArgumentError(
                 description: "`filter.normalDirection` must not be the zero vector.")
         }
-        return SIMD3(x, y, z) / scale
+        return vector / scale
     }
 
     /// Whether a face passes the face keys.
