@@ -83,7 +83,7 @@ files in the scene directory, `annotations.json` among them, are not touched; `p
 cleared, as `clear_scene` clears it. The stage is removed afterwards. The SPM workspace is
 `~/.occtmcp-cache/workspace`, or the directory in `OCCTMCP_SCRIPT_WORKSPACE` when that is set. Cold
 start is ~60 s on the first call (full SPM build of OCCTSwift); subsequent calls
-are ~1–2 s incremental. Fallible OCCTSwift factories return optionals: unwrap with `guard let`,
+are ~1–2 s incremental. On a clean machine the first build takes minutes. The Node server does it first, under a 10 minute limit of its own, and then gives each script run 2 minutes; a failed build is reported as the workspace's and the next call tries again. The Swift server sets no limit. Fallible OCCTSwift factories return optionals: unwrap with `guard let`,
 never force-unwrap. Boolean operators on `Shape`: `a - b` subtract, `a + b` union, `a & b`
 intersect. The manifest write triggers the OCCTSwiftViewport live 3D reload.
 
