@@ -5,7 +5,8 @@
 //
 // Cache layout: ~/.occtmcp-cache/workspace/{Package.swift,Sources/Script/main.swift}.
 // First call is slow (SPM builds OCCTSwift transitive). Subsequent calls
-// are incremental builds (~1-2s on a hot system).
+// are incremental builds (~1-2s on a hot system). The workspace is shared, so a call builds under a
+// lock and runs a copy of its program (see ExecuteScriptBuild.swift).
 //
 // The script writes into a stage directory of its own, outside the scene, never into the scene
 // (#257; see ExecuteScriptStage.swift). `ScriptContext.emit()` writes the stage's manifest.json, and
@@ -74,7 +75,7 @@ public enum ExecuteScriptTool {
             sceneHistory: sceneHistory, promoter: promoter, runner: workspaceRunner())
     }
 
-    /// The runner `execute` uses: prepare `workspace` for the script, then run it into the stage.
+    /// The runner `execute` uses: build the script in `workspace`, then run it into the stage.
     ///
     /// `swift` and `workspace` are the toolchain and the package directory; tests give it a stand-in
     /// toolchain and a scratch directory, so the whole path from the stage to the promoted scene
@@ -83,13 +84,7 @@ public enum ExecuteScriptTool {
         swift: String = "/usr/bin/swift", workspace: URL = cacheDir
     ) -> Runner {
         { code, stage in
-            do {
-                try ensureWorkspace(at: workspace)
-                try writeUserScript(code: code, at: workspace)
-            } catch {
-                throw WorkspaceSetupError(underlying: error)
-            }
-            return try await runWorkspace(stage: stage, swift: swift, workspace: workspace)
+            try await runWorkspace(code: code, stage: stage, swift: swift, workspace: workspace)
         }
     }
 
@@ -250,30 +245,26 @@ public enum ExecuteScriptTool {
         let exitCode: Int32
     }
 
-    /// Builds the workspace, then runs its script as a child that writes into `stage`.
+    /// Builds `code` in the workspace, then runs it as a child that writes into `stage`.
     ///
     /// `swift` and `workspace` are the toolchain and the package to build; tests give them a fake
-    /// toolchain and a scratch directory.
+    /// toolchain and a scratch directory. The program that runs is this call's own copy, so other
+    /// calls may build while it runs.
     static func runWorkspace(
-        stage: URL, swift: String = "/usr/bin/swift", workspace: URL = cacheDir
+        code: String, stage: URL, swift: String = "/usr/bin/swift", workspace: URL = cacheDir
     ) async throws -> RunResult {
-        // First build (catch compile errors cleanly), then run with
-        // --skip-build so script stdout isn't drowned in build noise. Only the run is told to
-        // write into the stage: the build executes none of the script.
-        let build = try await runProcess(
-            executable: swift,
-            args: ["build", "-c", "release", "--package-path", workspace.path],
-            currentDirectory: workspace
-        )
-        if build.exitCode != 0 {
-            return build
-        }
+        let own = FileManager.default.temporaryDirectory
+            .appendingPathComponent("occtmcp-run", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: own) }
+        // First build (catch compile errors cleanly), so script stdout isn't drowned in build
+        // noise. Only the program is told to write into the stage: the build executes none of it.
+        let build = try await buildScript(
+            code: code, into: own, swift: swift, workspace: workspace)
+        if build.exitCode != 0 { return build }
         return try await runProcess(
-            executable: swift,
-            args: [
-                "run", "-c", "release", "--skip-build",
-                "--package-path", workspace.path, "Script",
-            ],
+            executable: own.appendingPathComponent(productName).path,
+            args: [],
             environment: scriptEnvironment(stage: stage),
             currentDirectory: workspace
         )
