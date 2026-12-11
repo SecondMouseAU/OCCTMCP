@@ -926,7 +926,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "add_scene_primitive",
             description:
-                "Add a Trihedron / WorkPlane / Axis / PointCloud annotation to <output_dir>/annotations.json. render_preview overlays it. params shape mirrors the OCCTSwiftAIS init: trihedron {origin,axisLength}; workPlane {origin,normal,size,color}; axis {from,to,color,radius}; pointCloud {points,colors?,pointRadius}.",
+                "Add a Trihedron / WorkPlane / Axis / PointCloud annotation to <output_dir>/annotations.json. render_preview overlays it. params shape mirrors the OCCTSwiftAIS init: trihedron {origin,axisLength}; workPlane {origin,normal,size,color:[r,g,b,a]}; axis {from,to,color:[r,g,b],radius}; pointCloud {points,colors?,pointRadius}.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

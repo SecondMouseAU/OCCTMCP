@@ -34,7 +34,9 @@ extension AnnotationsTools {
         }
     }
 
-    /// One entry of a point cloud's `colors`: red, green and blue, with anything after ignored.
+    /// One entry of a point cloud's `colors`: at least red, green and blue, every one a number.
+    ///
+    /// The renderer takes a fourth as the alpha when there are exactly four.
     private static func checkColour(_ value: Value, name: String) throws {
         let expected = "an array of three or more numbers"
         let numbers = try DrawingReadTools.optionalNumbers(
