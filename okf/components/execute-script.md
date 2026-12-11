@@ -18,4 +18,4 @@ generated: { by: human:gsdali, at: 2026-09-06 }
 
 Writing `manifest.json` to the scene is the side effect that matters: `OCCTSwiftViewport`'s `ScriptWatcher` watches that file, so the promotion's manifest swap triggers the live 3D reload. The script's own `emit()` now writes the stage's manifest, which no watcher sees.
 
-The 2 min timeout is per-request.
+The Swift server puts no time limit on a script. The Node server builds the script workspace first, once per process and under a 10 minute limit, and then gives each script run 2 minutes (the `--serve` request, and again the one-shot run it falls back to). A first call on a clean machine therefore takes as long as the build (SecondMouseAU/OCCTMCP#339).

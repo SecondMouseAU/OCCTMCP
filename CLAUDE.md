@@ -73,8 +73,9 @@ does that itself.
 - **`face[i]` / `edge[i]` labels from `query_topology` and `check_thickness` are in
   `Shape.faces()` enumeration order, not `BRepGraph` node-index order.** They are a different
   index space; do not hand-build a `selectionId` from them.
-- **`execute_script` cold start is 60+ seconds** on the first call, while the underlying SwiftPM
-  workspace builds. The request timeout is 2 minutes, per request.
+- **`execute_script` cold start takes minutes on a clean machine**, while the underlying SwiftPM
+  workspace builds. The Node server builds it first, once per process, under a 10 minute limit,
+  then limits each script run to 2 minutes. The Swift server sets no limit.
 - **CI fails a PR on `swift-format lint --strict`, and a bare doc comment is the usual cause.** A
   `///` comment must be one summary sentence, then a blank `///` line, before any further text.
   The local `swift-format` can refuse the repo's `.swift-format` (missing key

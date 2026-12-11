@@ -57,14 +57,15 @@ Because both servers write to the same directory, OCCTSwiftViewport's `ScriptWat
 **Node server** (`src/tools.ts`):
 
 1. Writes the LLM's Swift source to a temporary file.
-2. Invokes `occtkit run <tempfile>`, or the same via the long-lived `occtkit run --serve` child. If `occtkit` is not on `$PATH`, it falls back to `swift run -c release occtkit` inside a sibling OCCTSwiftScripts clone.
-3. Filters OCCT bridge nullability warnings from the build output; compiler diagnostics still reach the caller on failure.
-4. Reads `manifest.json` back from the scene directory and returns it with any build output.
-5. Removes the temp file.
+2. Before the first script of the process, runs a throwaway one to build the script workspace.
+3. Invokes `occtkit run <tempfile>`, or the same via the long-lived `occtkit run --serve` child. If `occtkit` is not on `$PATH`, it falls back to `swift run -c release occtkit` inside a sibling OCCTSwiftScripts clone.
+4. Filters OCCT bridge nullability warnings from the build output; compiler diagnostics still reach the caller on failure.
+5. Reads `manifest.json` back from the scene directory and returns it with any build output.
+6. Removes the temp file.
 
 The Node server does not stage: `occtkit` writes into the scene directory itself.
 
-The cold-start cost of the underlying SwiftPM workspace is significant (60 s+) on the first call; subsequent calls amortise it via serve mode where available. The 2-minute per-request timeout applies.
+The cold-start cost of the underlying SwiftPM workspace is significant on the first call, minutes on a clean machine; subsequent calls only compile the script. The Swift server puts no time limit on a call. The Node server gives the workspace build 10 minutes and each script run after it 2.
 
 Scripts must follow this shape exactly:
 

@@ -9,7 +9,7 @@
  * shipped in tests/fixtures/) into a fresh tempdir, points
  * OCCTMCP_OUTPUT_DIR at it, and runs the chain. No live scene is touched.
  *
- * Tools exercised: validate_geometry, recognize_features, compute_metrics,
+ * Tools exercised: execute_script, validate_geometry, recognize_features, compute_metrics,
  * query_topology, transform_body, measure_distance, analyze_clearance,
  * boolean_op, mirror_or_pattern, heal_shape, check_thickness,
  * generate_mesh, simplify_mesh, render_preview, export_scene,
@@ -45,6 +45,9 @@ const FIXTURE_BREP = join(
 );
 
 let SCENE_DIR;
+let SCRIPT_OUTPUT_DIR;
+let tools;
+let serve;
 let scene;
 let verb;
 let api;
@@ -79,14 +82,20 @@ before(async () => {
   writeFileSync(join(SCENE_DIR, "manifest.json"), JSON.stringify(manifest, null, 2));
 
   // Import the modules — relies on dist/ already being built
+  tools = await import("../../dist/tools.js");
+  serve = await import("../../dist/occtkit-serve.js");
   scene = await import("../../dist/scene-tools.js");
   verb = await import("../../dist/verb-tools.js");
   api = await import("../../dist/api-tools.js");
 });
 
 after(() => {
-  if (SCENE_DIR && existsSync(SCENE_DIR)) {
-    rmSync(SCENE_DIR, { recursive: true, force: true });
+  // execute_script leaves its `occtkit run --serve` child running, which would hold this process open.
+  serve?.getServeProcess().shutdown();
+  for (const dir of [SCENE_DIR, SCRIPT_OUTPUT_DIR]) {
+    if (dir && existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -106,6 +115,44 @@ function trailingJSON(toolResult) {
 }
 
 describe("canonical chain", () => {
+  // The execute_script tests stay first: theirs is the first script run of this process, so on a
+  // clean runner it is the one that waits for the script workspace to build (#339).
+  it("execute_script runs a first script, building the workspace before it", async () => {
+    // Where the script's ScriptContext writes, so the seeded scene is left alone.
+    SCRIPT_OUTPUT_DIR = mkdtempSync(join(tmpdir(), "occtmcp-itest-script-"));
+    process.env.OCCTSWIFT_OUTPUT_DIR = SCRIPT_OUTPUT_DIR;
+    try {
+      const r = await tools.executeScript(
+        [
+          "import OCCTSwift",
+          "import ScriptHarness",
+          "",
+          "let ctx = ScriptContext()",
+          "guard let box = Shape.box(width: 10, height: 10, depth: 10) else {",
+          '    throw ScriptError.message("box failed")',
+          "}",
+          'try ctx.add(box, id: "cube", color: ScriptContext.Colors.steel, name: "Cube")',
+          'try ctx.emit(description: "10 mm steel cube")',
+          'print("occtmcp itest: emitted")',
+          "",
+        ].join("\n")
+      );
+      assert.match(r.content[0].text, /^Script executed successfully\./);
+      assert.match(r.content[0].text, /occtmcp itest: emitted/);
+      const emitted = JSON.parse(readFileSync(join(SCRIPT_OUTPUT_DIR, "manifest.json"), "utf-8"));
+      assert.deepEqual(emitted.bodies.map((b) => b.id), ["cube"]);
+    } finally {
+      delete process.env.OCCTSWIFT_OUTPUT_DIR;
+    }
+  });
+
+  it("execute_script reports a script that does not compile as that script's error", async () => {
+    const r = await tools.executeScript("import OCCTSwift\nlet x = occtmcpUndefinedName\n");
+    assert.match(r.content[0].text, /^Script failed\./);
+    assert.match(r.content[0].text, /occtmcpUndefinedName/);
+    assert.doesNotMatch(r.content[0].text, /script workspace/);
+  });
+
   it("compute_metrics returns volume + bbox + principal axes", async () => {
     const r = await verb.computeMetrics("cyl");
     const data = parseJSON(r);

@@ -5,7 +5,12 @@ import { join } from "path";
 import { promisify } from "util";
 import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
-import { resolveOcctkit } from "./occtkit.js";
+import {
+  ensureScriptWorkspace,
+  filterBuildOutput,
+  resolveOcctkit,
+  type ScriptLimits,
+} from "./occtkit.js";
 import {
   getServeProcess,
   serveDisabled,
@@ -15,40 +20,11 @@ import { snapshotScene } from "./scene-tools.js";
 
 const execFileAsync = promisify(execFile);
 
-const TOOL_TIMEOUT_MS = 120_000;
+/** The limit on one script run once the script workspace is built: compiling the script and running it. */
+export const SCRIPT_RUN_TIMEOUT_MS = 120_000;
 
 /** Source of the most recent script run in this MCP session, for `get_script`. */
 let lastScriptCode: string | undefined;
-
-/**
- * Filter out noisy compiler warnings (OCCT bridge nullability warnings, etc.)
- * and keep only meaningful output: script print statements, build summary, errors.
- */
-function filterBuildOutput(raw: string): string {
-  const lines = raw.split("\n");
-  const kept: string[] = [];
-  for (const line of lines) {
-    // Skip OCCT bridge nullability warnings and their context
-    if (
-      line.includes("nullability type specifier") ||
-      line.includes("insert '_Nullable'") ||
-      line.includes("insert '_Nonnull'") ||
-      line.includes("insert '_Null_unspecified'") ||
-      line.includes("<module-includes>:") ||
-      line.includes("in file included from <module-includes>") ||
-      line.includes('#import "OCCTBridge.h"') ||
-      // Skip pure line-number-only context lines from warnings
-      /^\s*\d+\s*\|\s*$/.test(line) ||
-      // Skip caret/note lines from warnings
-      /^\s*\|.*(?:warning|note):/.test(line) ||
-      /^\s*\|\s*[`|]-/.test(line)
-    ) {
-      continue;
-    }
-    kept.push(line);
-  }
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
 
 // ── execute_script ──────────────────────────────────────────────────────────
 
@@ -56,19 +32,33 @@ type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
 export async function executeScript(
   code: string,
-  description?: string
+  description?: string,
+  limits: ScriptLimits = {}
 ): Promise<ToolResult> {
-  await snapshotScene();
   const scriptPath = tempScriptPath();
   await writeFile(scriptPath, code, "utf-8");
   lastScriptCode = code;
+  const runTimeoutMs = limits.runTimeoutMs ?? SCRIPT_RUN_TIMEOUT_MS;
 
   try {
+    // No occtkit at all is the tool's own error, not a failed script, so it is thrown from here.
+    await resolveOcctkit();
+    // Built first, under its own limit, so the build is not inside the run limit (#339). A failure
+    // here is reported as the workspace's: the caller's script has not been compiled yet.
+    try {
+      await ensureScriptWorkspace(limits.buildTimeoutMs);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { content: [{ type: "text" as const, text: `Script failed.\n\n${msg}` }] };
+    }
+    // Taken after the build, which can take minutes: other tools can change the scene meanwhile.
+    await snapshotScene();
+
     if (!serveDisabled()) {
       const serve = getServeProcess();
       if (serve.isSupported()) {
         try {
-          const env = await serve.send(scriptPath, TOOL_TIMEOUT_MS);
+          const env = await serve.send(scriptPath, runTimeoutMs);
           return await formatServeResult(env, description);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -78,7 +68,7 @@ export async function executeScript(
         }
       }
     }
-    return await executeOneShot(scriptPath, description);
+    return await executeOneShot(scriptPath, runTimeoutMs, description);
   } finally {
     await unlink(scriptPath).catch(() => {});
   }
@@ -119,6 +109,7 @@ async function formatServeResult(
 
 async function executeOneShot(
   scriptPath: string,
+  timeoutMs: number,
   description?: string
 ): Promise<ToolResult> {
   const oc = await resolveOcctkit();
@@ -128,7 +119,7 @@ async function executeOneShot(
       [...oc.baseArgs, "run", scriptPath],
       {
         cwd: oc.cwd,
-        timeout: TOOL_TIMEOUT_MS, // 2 min for first build; incremental ~1–2s
+        timeout: timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
       }
     );
