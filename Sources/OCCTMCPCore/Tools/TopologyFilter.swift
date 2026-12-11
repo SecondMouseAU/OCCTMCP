@@ -11,8 +11,9 @@ extension SelectionTools {
     ///
     /// The face keys are `surfaceType`, `minArea`, `maxArea`, `normalDirection` and
     /// `normalTolerance`, the edge keys are `curveType`, `minLength` and `maxLength`, and every
-    /// key that is given must hold. A key for the other kind of entity is not applied, and no key
-    /// applies to a vertex.
+    /// key that is given must hold. A tool call that sends a key for another kind of entity is
+    /// refused (`read`); a filter built in code is applied by the matchers, each of which reads
+    /// its own kind's keys.
     public struct Filter: Equatable {
         public var surfaceType: String?
         public var curveType: String?
@@ -62,7 +63,8 @@ extension SelectionTools.Filter {
     static let keysByEntity =
         "`filter` keys by entity: face takes surfaceType, minArea, maxArea, normalDirection and"
         + " normalTolerance; edge takes curveType, minLength and maxLength; vertex takes none."
-        + " A key for another entity is not applied, and a key that is none of these is an error."
+        + " A key for another entity is an error unless it is null, and so is a key that is none"
+        + " of these."
         + " normalTolerance is a tolerance on |cos - 1| between the face normal and"
         + " normalDirection, \(defaultNormalTolerance) when omitted, not an angle."
 
@@ -72,15 +74,26 @@ extension SelectionTools.Filter {
         "normalDirection", "normalTolerance",
     ]
 
-    /// Reads the `filter` argument of a topology tool call.
+    /// The keys that apply to each kind of entity the tools take.
+    static let keysByKind: [String: [String]] = [
+        "face": ["surfaceType", "minArea", "maxArea", "normalDirection", "normalTolerance"],
+        "edge": ["curveType", "minLength", "maxLength"],
+        "vertex": [],
+        "body": [],
+    ]
+
+    /// Reads the `filter` argument of a topology tool call on entities of kind `entity`.
     ///
-    /// Absent and JSON null are no filter. A `filter` that is not an object, a key that is not
-    /// one of `keys`, a key of the wrong type, a negative `normalTolerance` and a
-    /// `normalTolerance` with no `normalDirection` to apply to throw an `ArgumentError` naming
-    /// the argument, never a key that is dropped.
-    static func read(_ value: Value?) throws -> Self {
+    /// Absent and JSON null are no filter, and a null key is a key not sent. A `filter` that is
+    /// not an object, a key that is not one of `keys`, a key that does not apply to `entity`, a
+    /// key of the wrong type, a negative `normalTolerance` and a `normalTolerance` with no
+    /// `normalDirection` to apply to throw an `ArgumentError` naming the argument, never a key
+    /// that is dropped. A nil `entity`, or one that is no kind, leaves which keys apply unchecked,
+    /// for the tool to refuse the entity itself.
+    static func read(_ value: Value?, entity: String?) throws -> Self {
         guard let fields = try TopologyArguments.filterFields(value) else { return Self() }
         try DrawingReadTools.rejectUnknownArguments(fields, allowed: keys, tool: "`filter`")
+        try requireApplicable(fields, to: entity)
         let filter = Self(
             surfaceType: try DrawingReadTools.optionalString(
                 fields["surfaceType"], name: "filter.surfaceType"),
@@ -109,6 +122,28 @@ extension SelectionTools.Filter {
             }
         }
         return filter
+    }
+
+    /// Throws if `fields` sends a key that `entity` does not take, naming every such key.
+    private static func requireApplicable(_ fields: [String: Value], to entity: String?) throws {
+        guard let entity, let applicable = keysByKind[entity] else { return }
+        let refused = keys.filter {
+            DrawingReadTools.present(fields[$0]) != nil && !applicable.contains($0)
+        }
+        guard !refused.isEmpty else { return }
+        let subject = "\(entity == "edge" ? "an" : "a") \(entity)"
+        let verb = refused.count == 1 ? "does" : "do"
+        let takes = applicable.isEmpty ? "no filter key" : list(applicable)
+        throw ArgumentError(
+            description:
+                "\(list(refused.map { "`filter.\($0)`" })) \(verb) not apply to \(subject). "
+                + "\(subject.prefix(1).uppercased())\(subject.dropFirst()) takes \(takes).")
+    }
+
+    /// `names` as a sentence lists them: "a", "a and b", "a, b and c".
+    private static func list(_ names: [String]) -> String {
+        guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+        return "\(names.dropLast().joined(separator: ", ")) and \(last)"
     }
 
     /// The `normalDirection` member: three finite numbers that are not all zero, or nil when absent.

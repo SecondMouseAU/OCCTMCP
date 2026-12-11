@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-11 (fix/322-argument-types)
+
+* **Update**: SecondMouseAU/OCCTMCP#326. **Behaviour change** in the Swift server: a `filter` key that does not apply to the entity is now an error in `query_topology` and `select_topology`, naming the key and the entity (`` `filter.minLength` does not apply to a face. A face takes ... ``). Any key is one on a `vertex`, and on `select_topology`'s `body`. Before, it was accepted and ignored, so the answer looked filtered and was the whole body. A caller that sends one combined filter for several kinds of entity gets an error now. A key whose value is `null` is still a key not sent, and an absent or empty `filter` is fine. The Node server passes `filter` to `occtkit` as before.
+
 ## 2026-12-10 (fix/322-argument-types)
 
 * **Update**: SecondMouseAU/OCCTMCP#322. **Behaviour change** in the Swift server: a call that succeeded with a wrong argument is now an error. Every whole-number and object argument of every tool, `query_topology`'s `includeNeighbors`, `oppositeFaces` and `oppositeMethod`, and the render `options` object with its camera vectors and `displayMode` were read as absent when they had the wrong type; each is now an error that names the argument and says what was sent (`` `since` must be an integer, got a string. ``). The shared readers add the `got ...` part to every tool that already used them. A whole number written `5.0` or `1e3` is still accepted, and absent or JSON `null` still keeps the default.

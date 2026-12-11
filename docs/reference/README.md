@@ -26,7 +26,8 @@ names the field, never an ignored argument, for these: `select_topology`'s and `
 `metadata.weight`, and the drawing tools' numeric arguments. A number inside an array (`color`,
 `translate`, `rotateAxisAngle`) is read the same way. `select_topology` and `query_topology` also
 refuse a `filter` that is not an object and a `limit` that is not a whole number of at least 1,
-naming the argument (SecondMouseAU/OCCTMCP#313).
+naming the argument (SecondMouseAU/OCCTMCP#313), and a `filter` key that does not apply to the entity
+being asked about, naming both (SecondMouseAU/OCCTMCP#326).
 
 **Wrong types.** The same rule holds on the Swift server for **every whole-number argument and every
 object argument** of every tool (SecondMouseAU/OCCTMCP#322): the error names the argument and says

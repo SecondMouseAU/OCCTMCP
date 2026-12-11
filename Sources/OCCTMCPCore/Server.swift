@@ -1059,7 +1059,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "select_topology",
             description:
-                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). \(SelectionTools.Filter.keysByEntity) A `body` selection takes none either. The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number, a normalDirection that is not three numbers (or is all zero), a surfaceType or curveType that is not a string, and a negative normalTolerance or one with no normalDirection to apply to are errors naming the field, never an ignored key. A `filter` that is not an object, and a `limit` that is not a whole number of at least 1, are errors naming the argument, never ignored. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them. \(SelectionTools.Filter.matchedSentence) \(ModelUnits.lengthsAreasVolumes)",
+                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). \(SelectionTools.Filter.keysByEntity) A `body` selection takes none either, so any filter key is an error there too. The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number, a normalDirection that is not three numbers (or is all zero), a surfaceType or curveType that is not a string, and a negative normalTolerance or one with no normalDirection to apply to are errors naming the field, never an ignored key. A `filter` that is not an object, and a `limit` that is not a whole number of at least 1, are errors naming the argument, never ignored. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them. \(SelectionTools.Filter.matchedSentence) \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1073,7 +1073,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none."
+                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none. A key for another kind is an error."
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
@@ -1261,7 +1261,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none."
+                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none. A key for another kind is an error."
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
@@ -2777,7 +2777,7 @@ private func dispatchBuiltIn(
         let filter: SelectionTools.Filter
         let limit: Int?
         do {
-            filter = try SelectionTools.Filter.read(arguments["filter"])
+            filter = try SelectionTools.Filter.read(arguments["filter"], entity: kind)
             limit = try TopologyArguments.limit(arguments["limit"])
         } catch {
             return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
@@ -3270,7 +3270,9 @@ private func dispatchBuiltIn(
         let filter: IntrospectionTools.TopologyFilter
         let limit: Int?
         do {
-            filter = try IntrospectionTools.TopologyFilter.read(arguments["filter"])
+            // `body` is a kind only select_topology takes: leave it to the unknown-entity error.
+            filter = try IntrospectionTools.TopologyFilter.read(
+                arguments["filter"], entity: entity == "body" ? nil : entity)
             limit = try TopologyArguments.limit(arguments["limit"])
         } catch {
             return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
