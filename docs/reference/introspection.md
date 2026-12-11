@@ -97,7 +97,7 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | Body to query. |
 | `entity` | string (enum) | yes | Entity kind: `face`, `edge`, or `vertex`. |
-| `filter` | object | no | Optional filter, AND-combined. face: `surfaceType`, `minArea`, `maxArea`, `normalDirection` (three numbers, not all zero), `normalTolerance` (a tolerance on `|cos θ - 1|` between the face normal and `normalDirection`, default 0.01, not degrees). edge: `curveType`, `minLength`, `maxLength`. A vertex takes no key, and a key for the other kind of entity is not applied (`minLength` on `entity: "face"` keeps every face). On the Swift server these are the same eight keys, read and applied by the same code, as `select_topology` (SecondMouseAU/OCCTMCP#312); before that `query_topology` read only `surfaceType`, `curveType`, `minArea` and `maxArea` and answered every entity for a filter that used the others. The Swift server takes `minArea`, `maxArea`, `minLength`, `maxLength` and `normalTolerance` as a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296), and so is a `normalDirection` that is not an array of three finite numbers or is all zero, and a `surfaceType` or `curveType` that is not a string. `null` reads as no bound. A key that is none of the eight is an error naming it and listing them, so a misspelt `minlength` is not read as no bound. A negative `normalTolerance`, and a `normalTolerance` with no `normalDirection` to apply to, are errors too. A face whose normal cannot be evaluated does not match a `normalDirection`. A range with its minimum above its maximum keeps nothing, and `matched` says `0`. A `filter` that is not an object (a string, a number, a boolean, an array) is an error naming `filter` (SecondMouseAU/OCCTMCP#313), never read as no filter. |
+| `filter` | object | no | Optional filter, AND-combined. face: `surfaceType`, `minArea`, `maxArea`, `normalDirection` (three numbers, not all zero), `normalTolerance` (a tolerance on `|cos θ - 1|` between the face normal and `normalDirection`, default 0.01, not degrees). edge: `curveType`, `minLength`, `maxLength`. A vertex takes no key. On the Swift server a key for another kind of entity is an error naming the key and the entity (`` `filter.minLength` does not apply to a face. A face takes ... ``), and any key is one on a vertex, unless the value is `null` (SecondMouseAU/OCCTMCP#326); before that it was ignored, so `minLength` on `entity: "face"` kept every face. On the Swift server these are the same eight keys, read and applied by the same code, as `select_topology` (SecondMouseAU/OCCTMCP#312); before that `query_topology` read only `surfaceType`, `curveType`, `minArea` and `maxArea` and answered every entity for a filter that used the others. The Swift server takes `minArea`, `maxArea`, `minLength`, `maxLength` and `normalTolerance` as a whole number (`50000`) or a decimal (`50000.5`); a value of any other type (a string, a boolean, an array, an object) is an error naming the field (`` `filter.minArea` must be a number ``), never a bound that is dropped (SecondMouseAU/OCCTMCP#296), and so is a `normalDirection` that is not an array of three finite numbers or is all zero, and a `surfaceType` or `curveType` that is not a string. `null` reads as no bound. A key that is none of the eight is an error naming it and listing them, so a misspelt `minlength` is not read as no bound. A negative `normalTolerance`, and a `normalTolerance` with no `normalDirection` to apply to, are errors too. A face whose normal cannot be evaluated does not match a `normalDirection`. A range with its minimum above its maximum keeps nothing, and `matched` says `0`. A `filter` that is not an object (a string, a number, a boolean, an array) is an error naming `filter` (SecondMouseAU/OCCTMCP#313), never read as no filter. |
 | `limit` | integer (≥1) | no | Maximum number of results to return. A `limit` that is not a whole number of at least 1 (`"1"`, `1.5`, `0`, `-1`) is an error naming `limit`, never read as no limit (SecondMouseAU/OCCTMCP#313); before that a string or a fraction was ignored and a negative number stopped the server with a Swift runtime trap. |
 | `index` | integer (≥0) | no | Read the one entity at this position (SecondMouseAU/OCCTMCP#298), any `entity`. See [Reading by index](#reading-by-index). |
 | `indices` | array of integers (each ≥0) | no | Read the entities at these positions, in this order (SecondMouseAU/OCCTMCP#298), any `entity`. Not combined with `index`. |
@@ -107,7 +107,7 @@ Find faces, edges, or vertices on a body matching optional criteria. Returns sta
 | `oppositeMethod` | string (enum) | no | `exact` (default, face-outline overlap) or `bbox` (projected bounding boxes; cheaper, can report a false opposite for an L-shaped face). |
 | `maxUnlimitedFaces` | integer (≥0) | no | Face-count guard, default 200. With no `limit`, `includeNeighbors` or `oppositeFaces` on more matching faces than this is an error asking for a `limit` or a narrower `filter`. |
 
-`includeNeighbors` and `oppositeFaces` with any `entity` other than `face` are errors.
+`includeNeighbors` and `oppositeFaces` with any `entity` other than `face` are errors. So is a value of the wrong type for any of these five (`"yes"` for a flag, `"3"` or `1.5` for a number, `5` for `oppositeMethod`): the error names the argument and says what was sent, for example `` `includeNeighbors` must be true or false, got a string. `` Before SecondMouseAU/OCCTMCP#322 each was read as absent.
 
 ### Reading by index
 
@@ -240,9 +240,9 @@ Signed, spatially-resolved surface deviation between two scene bodies, the prima
 | `fromBodyId` | string | yes | Source body (e.g. the reconstruction). |
 | `toBodyId` | string | yes | Reference body (e.g. the input mesh). |
 | `deflection` | number | no | Mesh linear deflection in model units. Smaller = finer tessellation = tighter bound. Default: 0.5% of the from-body bbox diagonal. |
-| `maxSamples` | integer | no | Max source surface samples per direction (stride-subsampled). Default 20000. |
+| `maxSamples` | integer (≥1) | no | Max source surface samples per direction (stride-subsampled). Default 20000. |
 | `sectionAxis` | number[3] | no | `[x,y,z]` axis to bin the forward samples along. With `sections`, adds a per-station `signedMean` sweep. |
-| `sections` | integer | no | Number of along-axis bins for the per-section sweep (≥2). Requires `sectionAxis`. |
+| `sections` | integer (2 to 10000) | no | Number of along-axis bins for the per-section sweep. Requires `sectionAxis`. Omit for no sweep. |
 | `signMode` | string | no | `robust` (default) or `nearest`; see [Which way is out?](#which-way-is-out-signmode). |
 
 **Returns**: JSON object:
@@ -327,6 +327,8 @@ Signed point-to-surface deviation *distribution* between two bodies, the statist
 | `fromBodyId` | string | yes | Candidate body. |
 | `referenceBodyId` | string | yes | Reference body. |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the from-body bbox diagonal. |
+| `bins` | integer (1 to 10000) | no | Histogram bucket count. Default 40. 1 is raised to 2. |
+| `maxSamples` | integer (≥1) | no | Max from-surface vertices sampled (stride-subsampled). Default 50000. |
 | `tolerance` | number | no | If set, the report includes `withinTolerance` (fraction of samples within `tolerance` of the nearest reference surface). |
 | `signMode` | string | no | `robust` (default) or `nearest`; see [Which way is out?](#which-way-is-out-signmode). |
 | `outputPath` | string | no | Write a histogram PNG here. Omit for numbers only. |
@@ -374,7 +376,7 @@ Slice **both** bodies at N stations across their shared axis-extent overlap and 
 | `fromBodyId` | string | yes | Candidate body (e.g. the reconstruction). |
 | `referenceBodyId` | string | yes | Reference body (e.g. the source mesh). |
 | `axis` | number[3] | yes | `[x,y,z]` section sweep axis (e.g. the carbody longitudinal axis). |
-| `stations` | integer | no | Number of evenly-spaced cut planes across the shared overlap. Default 12. |
+| `stations` | integer (1 to 10000) | no | Number of evenly-spaced cut planes across the shared overlap. Default 12. |
 | `through` | number[3] | no | A point the axis passes through. Default: from-body bbox centre. |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the from-body bbox diagonal. |
 | `outerEnvelope` | boolean | no | Compare against the reference's **outer boundary per angular direction** (default `true`) so inner window-return / frame paths of a thin-wall or scanned part don't pollute the metric. `false` = raw point-to-main-loop. |
@@ -400,7 +402,7 @@ The two ONE-SIDED volumes between a candidate and a reference body, and their su
 | `fromBodyId` | string | yes | Candidate body (e.g. the reconstruction). |
 | `referenceBodyId` | string | yes | Reference body (e.g. the source mesh); may be a non-watertight mesh. |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the from-body bbox diagonal. |
-| `maxSamples` | integer | no | Monte Carlo sample points (deterministic Halton low-discrepancy sequence) tested against both meshes. Default 300. |
+| `maxSamples` | integer (1 to 1000000) | no | Monte Carlo sample points (deterministic Halton low-discrepancy sequence) tested against both meshes. Default 300. |
 
 **Returns:** `{ samples, ambiguousSamples, ambiguousFraction, boundingBoxVolumeMm3, fromVolumeMm3, referenceVolumeMm3, intersectionVolumeMm3, unionVolumeMm3, fromOnlyVolumeMm3, referenceOnlyVolumeMm3, symmetricDifferenceVolumeMm3, symmetricDifferenceFraction, estimatedStdErrMm3, fromExactVolumeMm3, referenceExactVolumeMm3, fromWatertight, referenceWatertight, reliable, warnings }`.
 

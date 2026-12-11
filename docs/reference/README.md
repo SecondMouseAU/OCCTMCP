@@ -26,7 +26,20 @@ names the field, never an ignored argument, for these: `select_topology`'s and `
 `metadata.weight`, and the drawing tools' numeric arguments. A number inside an array (`color`,
 `translate`, `rotateAxisAngle`) is read the same way. `select_topology` and `query_topology` also
 refuse a `filter` that is not an object and a `limit` that is not a whole number of at least 1,
-naming the argument (SecondMouseAU/OCCTMCP#313).
+naming the argument (SecondMouseAU/OCCTMCP#313), and a `filter` key that does not apply to the entity
+being asked about, naming both (SecondMouseAU/OCCTMCP#326).
+
+**Wrong types.** The same rule holds on the Swift server for **every whole-number argument and every
+object argument** of every tool (SecondMouseAU/OCCTMCP#322): the error names the argument and says
+what was sent, for example `` `since` must be an integer, got a string. `` A whole number may be
+written `5.0` or `1e3`; one below the argument's minimum, or above its maximum where it has one, is
+an error too (`` `since` must be at least 1. ``). The maximums are 10000 for `bins`, `sections`,
+`stations`, `bands`, `params.count` and `params.totalCount`, 16384 for `options.width` and
+`options.height`, and 1000000 for `symmetric_difference_volume`'s `maxSamples`. Absent and JSON
+`null` keep the default. The rule also covers `query_topology`'s `includeNeighbors`, `oppositeFaces`
+and `oppositeMethod`, and in the render `options` object its camera vectors and `displayMode`. A
+boolean, string, decimal or array argument that is not named in these two paragraphs may still be
+read as absent when its type is wrong.
 
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.

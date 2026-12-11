@@ -118,8 +118,8 @@ Headless Metal render of the current scene (or a named subset of bodies) to a PN
 | `options.cameraUp` | number[3] | no | Camera up vector `[x, y, z]`. |
 | `options.displayMode` | string | no | `"wireframe"` `"shaded"` `"shadedWithEdges"` `"flat"` `"xray"` `"rendered"`. |
 | `options.background` | string | no | `"light"` \| `"dark"` \| `"transparent"` \| `"#rrggbb"` / `"#rrggbbaa"`. |
-| `options.width` | integer (≥ 1) | no | Output image width in pixels. |
-| `options.height` | integer (≥ 1) | no | Output image height in pixels. |
+| `options.width` | integer (1 to 16384) | no | Output image width in pixels. 16384 is Metal's largest texture side. |
+| `options.height` | integer (1 to 16384) | no | Output image height in pixels. |
 | `options.renderAnnotations` | boolean | no | Overlay sidecar annotations (Trihedron / WorkPlane / Axis / BoundingBox / DiffMarker). Default `true`. |
 
 **Returns**: Path to the written PNG and image dimensions. Returns an error if the scene is empty or Metal is unavailable. The Swift server also returns an error, naming the file, when `OCCTSwiftViewport_OCCTSwiftViewport.bundle` is not in the directory the server binary is in (the shaders are read from it; `scripts/install-server.sh` installs both, [#311](https://github.com/SecondMouseAU/OCCTMCP/issues/311)). The other tools that render ([`signed_deviation_heatmap`](#signed_deviation_heatmap), [`overlay_render`](#overlay_render) and the mesh-zone, mesh-feature, mesh-curvature and fit-primitives previews) do the same.
@@ -170,7 +170,7 @@ Render `fromBodyId`'s surface coloured by **signed** distance to `referenceBodyI
 | `referenceBodyId` | string | yes | Body measured against. |
 | `outputPath` | string | yes | PNG output path. |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the from-body bbox diagonal. |
-| `bands` | integer | no | Colormap band count. Default 11. |
+| `bands` | integer (1 to 10000) | no | Colormap band count. Default 11. 1 is raised to 2. |
 | `clamp` | number | no | `|signed| ≥ clamp` saturates to full red/blue. Default: p95 of `|signed|`. |
 | `signMode` | string | no | `robust` (default) or `nearest` — see [Which way is out?](introspection.md#which-way-is-out-signmode). |
 | `options` | object | no | Render options — same shape as [`render_preview`](#render_preview)'s `options` (camera, width, height, background). |

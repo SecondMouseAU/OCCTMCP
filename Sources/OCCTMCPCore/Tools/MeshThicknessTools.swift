@@ -108,7 +108,7 @@ public enum MeshThicknessTools {
 
         var warnings: [String] = []
         let n = tri.vertices.count
-        let stride = max(1, (n + maxSamples - 1) / maxSamples)
+        let stride = max(1, (n - 1) / maxSamples + 1)
 
         var thicknesses: [Double] = []
         var below: [(point: SIMD3<Double>, thicknessMm: Double)] = []

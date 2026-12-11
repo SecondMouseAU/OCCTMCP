@@ -131,7 +131,7 @@ Write XCAF document- or component-level metadata onto an OCAF document and save 
 | `outputPath` | string | yes | Output `.xbf` path. |
 | `metadata` | object | yes | Metadata fields to write (see sub-fields below). |
 | `scope` | `"document"` \| `"component"` | no | Whether to target the whole document or a specific component. |
-| `componentId` | integer | no | Component index to target when `scope` is `"component"`. |
+| `componentId` | integer (≥ 0) | no | Component index to target when `scope` is `"component"`. |
 
 `metadata` sub-fields (all optional within the object):
 

@@ -311,7 +311,7 @@ public enum DeviationTools {
         let n = source.vertices.count
         guard n > 0 else { return nil }
         // Stride-subsample the source vertices to honour the sample cap.
-        let stride = maxSamples > 0 ? Swift.max(1, (n + maxSamples - 1) / maxSamples) : 1
+        let stride = maxSamples > 0 ? Swift.max(1, (n - 1) / maxSamples + 1) : 1
         let k = 6  // candidate target triangles per query
 
         var samples: [SignedSample] = []

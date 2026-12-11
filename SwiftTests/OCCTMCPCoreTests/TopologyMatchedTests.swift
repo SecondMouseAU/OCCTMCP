@@ -137,7 +137,7 @@ struct TopologyMatchedTests {
         Call("edge", filter: #"{"minLength": 15}"#, limit: 3),
         Call("edge", filter: #"{"maxLength": 15}"#, limit: 4),
         Call("edge", filter: #"{"curveType": "circle"}"#, limit: 2),
-        Call("vertex", limit: 3), Call("vertex", filter: #"{"minArea": 1}"#, limit: 8),
+        Call("vertex", limit: 3), Call("vertex", limit: 8),
     ]
 
     @Test("matched never exceeds total, truncated says matched is more than the rows, and a limit does not change it", arguments: Tool.both)
