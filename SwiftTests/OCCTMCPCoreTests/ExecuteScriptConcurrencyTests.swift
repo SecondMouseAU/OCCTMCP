@@ -200,6 +200,55 @@ struct ExecuteScriptConcurrencyTests {
             "the copy was left behind")
     }
 
+    @Test("the program is copied while the workspace is still locked")
+    func copiedUnderTheLock() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let lock = workspace.package.appendingPathComponent(ExecuteScriptTool.workspaceLockName)
+        let held = Flag()
+
+        let build = try await ExecuteScriptTool.buildScript(
+            code: workspace.program("A"), into: workspace.file("own"),
+            swift: workspace.swift.path, workspace: workspace.package
+        ) { products, directory in
+            // A second open of the lock file cannot take it while the build holds it.
+            let descriptor = open(lock.path, O_RDWR)
+            defer { close(descriptor) }
+            if flock(descriptor, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK { held.set() }
+            try ExecuteScriptTool.copyProgram(from: products, into: directory)
+        }
+
+        #expect(build.exitCode == 0)
+        #expect(held.isSet, "the lock was free while the program was copied")
+    }
+
+    @Test("a call removes the copy a server that has ended left behind, and no live server's")
+    func abandonedCopiesAreRemoved() async throws {
+        let workspace = try Workspace()
+        defer { workspace.remove() }
+        let ended = Process()
+        ended.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        let exited = ProcessExit(ended)
+        try ended.run()
+        _ = await exited.status()
+
+        let runs = ExecuteScriptTool.runsDirectory
+        let left = runs.appendingPathComponent("\(ended.processIdentifier)-\(UUID().uuidString)")
+        let kept = runs.appendingPathComponent("\(getpid())-\(UUID().uuidString)")
+        for directory in [left, kept] {
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: kept) }
+
+        let result = await finishing(within: 30, workspace.run(workspace.program("A")))
+
+        #expect(try output(result) == "MARK=A")
+        #expect(
+            !FileManager.default.fileExists(atPath: left.path), "the ended server's copy stayed")
+        #expect(FileManager.default.fileExists(atPath: kept.path), "a live server's copy was taken")
+    }
+
     @Test("the copy takes the resource bundles and libraries beside the program, and no more")
     func copyTakesWhatTheProgramLoads() throws {
         let workspace = try Workspace()

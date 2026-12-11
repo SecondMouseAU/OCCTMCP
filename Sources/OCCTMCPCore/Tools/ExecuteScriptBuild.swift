@@ -16,13 +16,43 @@ extension ExecuteScriptTool {
     /// The name of the product the workspace's package builds.
     static let productName = "Script"
 
+    /// Where each run's own copy of its program is made.
+    static var runsDirectory: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("occtmcp-run", isDirectory: true)
+    }
+
+    /// A directory for one run's copy, named for this process so a later one can tell if it is
+    /// still wanted.
+    static func newRunDirectory() -> URL {
+        runsDirectory.appendingPathComponent(
+            "\(getpid())-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    /// Removes the copies of servers that ended while their scripts ran.
+    ///
+    /// A call removes its own copy when its script ends, so only a process that is gone leaves one.
+    static func removeAbandonedRuns() {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: runsDirectory.path)) ?? [] {
+            guard let owner = pid_t(name.prefix { $0 != "-" }), owner > 0,
+                kill(owner, 0) != 0, errno == ESRCH
+            else { continue }
+            try? fm.removeItem(at: runsDirectory.appendingPathComponent(name))
+        }
+    }
+
     /// Builds `code` in the shared `workspace` and copies the program into `directory`.
     ///
     /// Waits for as long as another call, in this process or another, is building there, and gives
     /// up with a `CancellationError` when the task is cancelled. A result with a non-zero exit code
-    /// is the build's own failure, and nothing was copied.
+    /// is the build's own failure, and nothing was copied. `copy` is `copyProgram`; a test gives its
+    /// own to see that the copy is made while the lock is held.
     static func buildScript(
-        code: String, into directory: URL, swift: String, workspace: URL
+        code: String, into directory: URL, swift: String, workspace: URL,
+        copy: @Sendable (_ products: URL, _ directory: URL) throws -> Void = {
+            try copyProgram(from: $0, into: $1)
+        }
     ) async throws -> RunResult {
         try await withWorkspaceLock(at: workspace) {
             do {
@@ -41,7 +71,7 @@ extension ExecuteScriptTool {
             if located.exitCode != 0 { return located }
             let products = located.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             do {
-                try copyProgram(from: URL(fileURLWithPath: products), into: directory)
+                try copy(URL(fileURLWithPath: products), directory)
             } catch {
                 throw WorkspaceSetupError(underlying: error)
             }

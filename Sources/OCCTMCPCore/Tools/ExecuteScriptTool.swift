@@ -253,9 +253,8 @@ public enum ExecuteScriptTool {
     static func runWorkspace(
         code: String, stage: URL, swift: String = "/usr/bin/swift", workspace: URL = cacheDir
     ) async throws -> RunResult {
-        let own = FileManager.default.temporaryDirectory
-            .appendingPathComponent("occtmcp-run", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        removeAbandonedRuns()
+        let own = newRunDirectory()
         defer { try? FileManager.default.removeItem(at: own) }
         // First build (catch compile errors cleanly), so script stdout isn't drowned in build
         // noise. Only the program is told to write into the stage: the build executes none of it.
