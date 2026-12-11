@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 import { promisify } from "util";
 import { unlink, writeFile } from "fs/promises";
 import { SCRIPTS_PROJECT, scriptEnvironment, tempScriptPath } from "./paths.js";
-import { withScriptLock } from "./script-lock.js";
+import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -131,6 +131,7 @@ async function buildScriptWorkspace(timeoutMs: number, lockWaitMs?: number): Pro
       lockWaitMs
     );
   } catch (err: unknown) {
+    if (err instanceof ScriptLockTimeout) throw err; // nothing was built, so no build failed
     const e = err as { killed?: boolean; stdout?: string; stderr?: string; message?: string };
     if (e.killed) {
       throw new Error(

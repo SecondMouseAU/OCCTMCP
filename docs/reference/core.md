@@ -92,11 +92,12 @@ intersect. The manifest write triggers the OCCTSwiftViewport live 3D reload.
 
 `occtkit run` builds every script in one workspace per user account, so the Node server starts one
 run at a time, across all Node servers of the account (SecondMouseAU/OCCTMCP#343). It holds a lock
-on `~/.occtswift-scripts/runner-cache/occtmcp-run.lock` for each run, `export_scene`'s included. A
-call waits for the runs ahead of it, and that wait is not counted in its own time limit; after 15
-minutes behind another server it fails with an error naming the lock. The operating system drops the
-lock when its holder's process ends, so there is no stale lock to delete. The lock does not cover an
-`occtkit run` started by anything other than the Node server.
+on `~/.occtswift-scripts/runner-cache/occtmcp-run.lock` for each run, `export_scene`'s included.
+Calls to one server take their turns in the order made; between servers there is no order. The wait
+is not counted in a call's own time limit, and after 15 minutes behind another server the call fails
+with an error naming the lock. The operating system drops the lock when its holder's process ends, so
+there is no stale lock to delete. The lock does not cover an `occtkit run` started by anything other
+than the Node server, nor what a killed server or a run past its limit leaves running.
 
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 

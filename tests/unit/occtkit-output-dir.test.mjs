@@ -42,6 +42,7 @@ function run(scriptPath, mode) {
     : source.includes('print("Wrote ') ? "export" : "script";
   const handed = process.env.OCCTSWIFT_OUTPUT_DIR ?? null;
   appendFileSync(join(state, "runs.log"), JSON.stringify({ mode, what, handed }) + "\\n");
+  for (const [, path] of source.matchAll(/fromPath: "(.*)"/g)) appendFileSync(join(state, "loads.log"), path + "\\n");
   if (what === "script") {
     const dir = handed || join(state, "default-output");
     mkdirSync(dir, { recursive: true });
@@ -116,6 +117,7 @@ after(() => {
 beforeEach(() => {
   process.chdir(originalCwd);
   writeFileSync(join(stateDir, "runs.log"), "");
+  writeFileSync(join(stateDir, "loads.log"), "");
   rmSync(join(sceneDir, "manifest.json"), { force: true });
   setEnv("OCCTMCP_OUTPUT_DIR", sceneDir);
   setEnv("OCCTSWIFT_OUTPUT_DIR", undefined);
@@ -175,6 +177,19 @@ describe("an occtkit run writes where OCCTMCP_OUTPUT_DIR points (#344)", () => {
     const r = await executeScript("// relative");
     assertWroteToScene(r, "relative");
     assert.deepEqual(runs().map((run) => run.handed), [sceneDir]);
+  });
+
+  it("with export_scene's body paths absolute too, since its script runs there as well", async () => {
+    process.chdir(root);
+    setEnv("OCCTMCP_OUTPUT_DIR", "scene");
+    writeFileSync(join(sceneDir, "cyl.brep"), "FAKE-BREP");
+    writeFileSync(
+      join(sceneDir, "manifest.json"),
+      JSON.stringify({ version: 1, bodies: [{ id: "cyl", file: "cyl.brep" }] }),
+    );
+    const r = await exportScene("step", join(root, "relative.step"));
+    assert.match(text(r), /^Exported 1 bodies/);
+    assert.equal(readFileSync(join(stateDir, "loads.log"), "utf-8"), join(sceneDir, "cyl.brep") + "\n");
   });
 
   it("and leaves the child's environment as it was when there is no override", async () => {

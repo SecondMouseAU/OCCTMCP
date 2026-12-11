@@ -165,8 +165,11 @@ function assertGotOwn(output, name) {
   assert.match(output, new RegExp(`scene of ${name}`));
 }
 
-function startServer(name) {
-  const child = spawn(process.execPath, [SERVER, name], { stdio: ["ignore", "pipe", "inherit"] });
+function startServer(name, env = {}) {
+  const child = spawn(process.execPath, [SERVER, name], {
+    env: { ...process.env, ...env },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   const done = new Promise((resolve) => child.on("close", () => resolve(output)));
@@ -216,6 +219,21 @@ describe("overlapping occtkit runs each run their own script (#343)", () => {
     assertEachRanItsOwn(["A", "export"]);
   });
 
+  it("export_scene exports the scene as it is when its turn comes, not as it was when it was called", async () => {
+    for (const file of ["a.brep", "b.brep", "c.brep"]) writeFileSync(join(sceneDir, file), "FAKE-BREP");
+    const bodies = ["a", "b", "c"].map((id) => ({ id, file: `${id}.brep` }));
+    writeFileSync(join(sceneDir, "manifest.json"), JSON.stringify({ version: 1, bodies }));
+
+    // The script replaces three bodies with one, while export_scene waits for it.
+    const script = executeScript("// script: A");
+    await until(() => log("writes.log").includes("A"), "the script run");
+    const exported = await exportScene("step", join(root, "late.step"));
+
+    assertGotOwn(text(await script), "A");
+    assert.match(text(exported), /^Exported 1 bodies/);
+    assertEachRanItsOwn(["A", "export"]);
+  });
+
   it("two one-shot execute_script calls in one server", async () => {
     setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
     writeFileSync(
@@ -253,21 +271,27 @@ describe("overlapping occtkit runs each run their own script (#343)", () => {
 
   it("gives up on a run that holds the workspace too long, and gets it once that server is killed", async () => {
     const holder = startServer("HANG");
-    await until(() => existsSync(join(stateDir, "hung.pid")), "the hung run");
+    try {
+      await until(() => existsSync(join(stateDir, "hung.pid")), "the hung run");
 
-    const refused = await executeScript("// script: B", undefined, { lockWaitMs: 1000 }).then(
-      text,
-      (error) => error.message,
-    );
-    assert.match(refused, /held the script workspace for over 1 s/);
-    assert.ok(!log("writes.log").includes("B"), "ran while another run held the workspace");
+      const gaveUp = /^Script failed\.\n\nAnother occtkit run held the script workspace for over 1 s/;
+      // In a server that has built its workspace, the wait is for the run.
+      const refused = await executeScript("// script: B", undefined, { lockWaitMs: 1000 });
+      assert.match(text(refused), gaveUp);
+      // In a fresh one it is for the build, and the build is not what failed.
+      assert.match(await startServer("D", { LOCK_WAIT_MS: "1000" }).done, gaveUp);
+      // Only the holder's own build and script: neither B nor D ran while it held the workspace.
+      assert.deepEqual(log("writes.log"), ["workspace", "HANG"]);
 
-    // SIGKILL: nothing in the server gets to run, and its occtkit child lives on.
-    holder.child.kill("SIGKILL");
-    await holder.done;
-    const r = await executeScript("// script: C", undefined, { lockWaitMs: 15_000 });
-    assertGotOwn(text(r), "C");
-    killHung();
+      // SIGKILL: nothing in the server gets to run, and its occtkit child lives on.
+      holder.child.kill("SIGKILL");
+      await holder.done;
+      const r = await executeScript("// script: C", undefined, { lockWaitMs: 15_000 });
+      assertGotOwn(text(r), "C");
+    } finally {
+      holder.child.kill("SIGKILL");
+      killHung();
+    }
   });
 });
 
@@ -287,7 +311,8 @@ describe("the lock itself (#343)", () => {
 
   it("is released when the work under it throws", async () => {
     await assert.rejects(lock.withScriptLock(async () => Promise.reject(new Error("boom")), WAIT_MS), /boom/);
-    assert.equal(await lock.withScriptLock(async () => "next", WAIT_MS), "next");
+    // One try, no waiting: a handle left open could be garbage collected, and so let go, during a wait.
+    assert.equal(await lock.withScriptLock(async () => "next", 0), "next");
   });
 
   it("serves one server's calls in the order they were made", async () => {

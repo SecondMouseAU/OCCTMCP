@@ -5,9 +5,11 @@
  * it, and locks none of that, so two runs that overlap can run each other's script (#343). This
  * server starts a run only while it holds this lock: an advisory lock on a file beside that
  * workspace, so it holds between servers as well as within one. The kernel drops it when the
- * holder's file is closed, however its process ends, so a killed server leaves nothing to clean up.
+ * holder's file is closed, however its process ends, so a killed server leaves no lock behind.
  *
- * It cannot cover a run of `occtkit` that something else starts. That needs a lock in `occtkit`.
+ * It covers runs, not stray processes: what a killed server or a run past its limit leaves running
+ * goes on without it. Nor can it cover an `occtkit run` that something else starts, which needs a
+ * lock in `occtkit`.
  */
 
 import { spawn } from "child_process";
@@ -21,6 +23,9 @@ import { setTimeout as sleep } from "timers/promises";
 export const SCRIPT_LOCK_WAIT_MS = 900_000;
 
 const POLL_MS = 100;
+
+/** Another server held the lock for as long as this call would wait. */
+export class ScriptLockTimeout extends Error {}
 
 /** `O_EXLOCK` from macOS's `<sys/fcntl.h>`, which `fs.constants` does not carry. */
 const O_EXLOCK = 0x20;
@@ -70,7 +75,7 @@ async function acquire(waitMs: number): Promise<FileHandle> {
     const handle = await tryLock(path);
     if (handle) return handle;
     if (Date.now() >= deadline) {
-      throw new Error(
+      throw new ScriptLockTimeout(
         `Another occtkit run held the script workspace for over ${waitMs / 1000} s (lock: ${path}). ` +
           "Run the tool again to retry."
       );

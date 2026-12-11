@@ -115,8 +115,6 @@ function trailingJSON(toolResult) {
 }
 
 describe("canonical chain", () => {
-  // The execute_script tests stay first: theirs is the first script run of this process, so on a
-  // clean runner it is the one that waits for the script workspace to build (#339).
   // The script writes where OCCTMCP_OUTPUT_DIR points (#344), through the serve child and through a
   // one-shot run. OCCTSWIFT_OUTPUT_DIR names a second tempdir: the override has to win over it, and a
   // script that did not get the override would land there, not in this machine's own scene.

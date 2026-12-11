@@ -5,7 +5,7 @@ import { join } from "path";
 import { promisify } from "util";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
-import { withScriptLock } from "./script-lock.js";
+import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
 import {
   ensureScriptWorkspace,
   filterBuildOutput,
@@ -31,6 +31,12 @@ let lastScriptCode: string | undefined;
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
+/** The result for a script that never got to run. */
+function notRun(err: unknown): ToolResult {
+  const msg = err instanceof Error ? err.message : String(err);
+  return { content: [{ type: "text" as const, text: `Script failed.\n\n${msg}` }] };
+}
+
 export async function executeScript(
   code: string,
   description?: string,
@@ -49,8 +55,7 @@ export async function executeScript(
     try {
       await ensureScriptWorkspace(limits.buildTimeoutMs, limits.lockWaitMs);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return { content: [{ type: "text" as const, text: `Script failed.\n\n${msg}` }] };
+      return notRun(err);
     }
     // The workspace is this call's alone from here until its run has been reported, the one-shot
     // fallback included (#343). Reading the manifest is inside too, so it is this run's.
@@ -74,6 +79,9 @@ export async function executeScript(
       }
       return await executeOneShot(scriptPath, runTimeoutMs, description);
     }, limits.lockWaitMs);
+  } catch (err) {
+    if (err instanceof ScriptLockTimeout) return notRun(err);
+    throw err;
   } finally {
     await unlink(scriptPath).catch(() => {});
   }

@@ -39,7 +39,8 @@ export function outputDir(): string {
  * The script it runs reads `OCCTSWIFT_OUTPUT_DIR`, not `OCCTMCP_OUTPUT_DIR`, so an override is handed
  * down under that name (#344), as an absolute path: the script runs in the workspace's directory, not
  * this process's. Without an override the environment is passed on as it is, and the child resolves
- * the same default `outputDir` does.
+ * its own default. That is the one `outputDir` resolves unless `OCCTSWIFT_OUTPUT_DIR` is set, or
+ * `$HOME` is not the account's home directory.
  */
 export function scriptEnvironment(): NodeJS.ProcessEnv {
   const override = process.env.OCCTMCP_OUTPUT_DIR;
