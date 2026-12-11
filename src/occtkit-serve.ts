@@ -40,6 +40,12 @@ export class ServeProcess {
     return this.supported;
   }
 
+  /**
+   * Has the serve child run one script.
+   *
+   * The child writes the same workspace as every other `occtkit run`, so the caller holds the script
+   * lock (`withScriptLock`) from before this call until it has the answer (#343).
+   */
   async send(scriptPath: string, timeoutMs = 120_000): Promise<ServeEnvelope> {
     if (!this.supported) {
       throw new Error("occtkit --serve marked unsupported earlier this session");

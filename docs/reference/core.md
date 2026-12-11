@@ -90,6 +90,14 @@ are ~1–2 s incremental. On a clean machine the first build takes minutes. The 
 never force-unwrap. Boolean operators on `Shape`: `a - b` subtract, `a + b` union, `a & b`
 intersect. The manifest write triggers the OCCTSwiftViewport live 3D reload.
 
+`occtkit run` builds every script in one workspace per user account, so the Node server starts one
+run at a time, across all Node servers of the account (SecondMouseAU/OCCTMCP#343). It holds a lock
+on `~/.occtswift-scripts/runner-cache/occtmcp-run.lock` for each run, `export_scene`'s included. A
+call waits for the runs ahead of it, and that wait is not counted in its own time limit; after 15
+minutes behind another server it fails with an error naming the lock. The operating system drops the
+lock when its holder's process ends, so there is no stale lock to delete. The lock does not cover an
+`occtkit run` started by anything other than the Node server.
+
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 
 ---

@@ -33,6 +33,11 @@ jobs:
       - run: npm ci
       - run: npx tsc
 
+      # The lock around `occtkit run` is a different system call on macOS (O_EXLOCK) from Linux
+      # (flock), and the unit tests in tests.yml run on Linux only. This needs no occtkit.
+      - name: run lock tests on macOS
+        run: node --test tests/unit/occtkit-run-lock.test.mjs
+
       - name: Build occtkit
         run: |
           # Pinned to the revision Package.resolved already holds for OCCTSwiftScripts, so the pin

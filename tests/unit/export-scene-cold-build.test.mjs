@@ -26,6 +26,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
+import { useAccountHome } from "./helpers/account-home.mjs";
 
 const FAKE_OCCTKIT_SOURCE = `#!/usr/bin/env node
 const { readFileSync, writeFileSync, appendFileSync, existsSync } = require("node:fs");
@@ -53,6 +54,7 @@ setTimeout(() => {
 let root;
 let stateDir;
 let originalPath;
+let restoreAccountHome;
 let exportScene;
 
 const saved = {};
@@ -69,6 +71,7 @@ before(async () => {
   const sceneDir = join(root, "scene");
   const bin = join(root, "bin");
   for (const dir of [stateDir, sceneDir, bin]) mkdirSync(dir);
+  restoreAccountHome = useAccountHome(root); // where the lock around `occtkit run` goes
 
   writeFileSync(join(bin, "occtkit"), FAKE_OCCTKIT_SOURCE);
   chmodSync(join(bin, "occtkit"), 0o755);
@@ -85,6 +88,7 @@ before(async () => {
 });
 
 after(() => {
+  restoreAccountHome();
   process.env.PATH = originalPath;
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];

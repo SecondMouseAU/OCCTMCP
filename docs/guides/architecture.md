@@ -65,6 +65,8 @@ Because both servers write to the same directory, OCCTSwiftViewport's `ScriptWat
 
 The Node server does not stage: `occtkit` writes into the scene directory itself. With `OCCTMCP_OUTPUT_DIR` set, every `occtkit run` the Node server starts is given that directory, made absolute, as `OCCTSWIFT_OUTPUT_DIR`, the variable the script reads (SecondMouseAU/OCCTMCP#344). Without it the environment is passed on unchanged.
 
+`occtkit run` writes the caller's script into one workspace per user account, builds it and runs it, and locks none of that. The Node server therefore starts a run only while it holds a file lock beside the workspace (`src/script-lock.ts`), which orders runs within one server and between servers, and which the operating system drops when its holder's process ends (SecondMouseAU/OCCTMCP#343). An `occtkit run` started by anything else is outside it.
+
 The cold-start cost of the underlying SwiftPM workspace is significant on the first call, minutes on a clean machine; subsequent calls only compile the script. The Swift server puts no time limit on a call. The Node server gives the workspace build 10 minutes and each script run after it 2.
 
 Scripts must follow this shape exactly:

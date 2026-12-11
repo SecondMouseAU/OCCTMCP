@@ -2,6 +2,7 @@
 
 ## 2026-12-11 (fix/343-344-node-runs)
 
+* **Update**: SecondMouseAU/OCCTMCP#343. The Node server starts one `occtkit run` at a time, within one server and between servers on the same account. `occtkit run` writes the script into a shared workspace, builds and runs it with no lock, so an overlapping run could replace the script in between: `export_scene` beside `execute_script`, the one-shot fallback, a second server, or another server's first workspace build. The lock is a kernel file lock (`src/script-lock.ts`), so a killed server leaves nothing to clean up; a waiter gives up after 15 minutes. `execute_script` also reads the manifest and takes its `compare_versions` snapshot inside its turn. An `occtkit run` that something else starts is still unlocked: that needs a change in OCCTSwiftScripts.
 * **Update**: SecondMouseAU/OCCTMCP#344. The Node server now hands `OCCTMCP_OUTPUT_DIR` to every `occtkit run` it starts, as `OCCTSWIFT_OUTPUT_DIR`. Before this, a user who set only `OCCTMCP_OUTPUT_DIR` had `execute_script` write the scene to the default directory and read the manifest from the override, and a failed run left `run-failed.json` in the default directory. **Behaviour change**: with both variables set, `OCCTMCP_OUTPUT_DIR` now wins for the script. Without `OCCTMCP_OUTPUT_DIR` nothing changes.
 
 ## 2026-12-11 (fix/322-argument-types)

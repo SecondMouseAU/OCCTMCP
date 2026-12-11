@@ -15,7 +15,7 @@ generated: { by: claude-code/sonnet-5, at: 2026-10-07 }
 | `build-asset.yml` | on a clean xcode-27 runner: release build from the committed lockfile, package, check for build paths, smoke-test the unpacked copy | called by `tests.yml` and `release-asset.yml` |
 | `release-asset.yml` | `build-asset.yml` on the tag, then attaches the files to the release; only that last job may write | a published release, manual |
 | `code-style.yml` | swift-format, SwiftLint, style manifest | PR and push to `main` |
-| `integration.yml` | the Node end-to-end suite against a built `occtkit` | nightly and manual only |
+| `integration.yml` | the lock tests on macOS (`tests.yml` runs the unit tests on Linux, where the lock is another system call), then the Node end-to-end suite against a built `occtkit` | nightly and manual only |
 
 ## Rules
 

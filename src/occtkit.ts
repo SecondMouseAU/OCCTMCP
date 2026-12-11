@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import { promisify } from "util";
 import { unlink, writeFile } from "fs/promises";
 import { SCRIPTS_PROJECT, scriptEnvironment, tempScriptPath } from "./paths.js";
+import { withScriptLock } from "./script-lock.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -77,12 +78,14 @@ export function filterBuildOutput(raw: string): string {
  */
 export const WORKSPACE_BUILD_TIMEOUT_MS = 600_000;
 
-/** The two limits a script run through `occtkit run` works under; both are overridden only by tests. */
+/** The limits a script run through `occtkit run` works under; they are overridden only by tests. */
 export interface ScriptLimits {
   /** Building the script workspace, which the first script run on a machine has to wait for. */
   buildTimeoutMs?: number;
   /** The script run itself. */
   runTimeoutMs?: number;
+  /** Waiting for another server's run to let go of the workspace, which counts against neither. */
+  lockWaitMs?: number;
 }
 
 const WORKSPACE_SCRIPT = 'import OCCTSwift\nprint("occtmcp: script workspace ready")\n';
@@ -96,30 +99,37 @@ let workspaceBuild: Promise<void> | undefined;
  * covers only its own work.
  *
  * The build is remembered for the life of the process. Callers that arrive while it is running wait
- * for it, and a failed build is forgotten so that the next call tries again. The limit of the call that
- * starts a build is the one that applies to it: a caller that waits does not get its own.
+ * for it, and a failed build is forgotten so that the next call tries again. The limits of the call that
+ * starts a build are the ones that apply to it: a caller that waits does not get its own.
  */
-export function ensureScriptWorkspace(timeoutMs = WORKSPACE_BUILD_TIMEOUT_MS): Promise<void> {
+export function ensureScriptWorkspace(
+  timeoutMs = WORKSPACE_BUILD_TIMEOUT_MS,
+  lockWaitMs?: number
+): Promise<void> {
   // The WASI occtkit has no `run`, so it has no workspace; the script's own run reports that.
   if (process.env.OCCTMCP_OCCTKIT_WASM) return Promise.resolve();
-  workspaceBuild ??= buildScriptWorkspace(timeoutMs).catch((err: unknown) => {
+  workspaceBuild ??= buildScriptWorkspace(timeoutMs, lockWaitMs).catch((err: unknown) => {
     workspaceBuild = undefined;
     throw err;
   });
   return workspaceBuild;
 }
 
-async function buildScriptWorkspace(timeoutMs: number): Promise<void> {
+async function buildScriptWorkspace(timeoutMs: number, lockWaitMs?: number): Promise<void> {
   const scriptPath = tempScriptPath();
   await writeFile(scriptPath, WORKSPACE_SCRIPT, "utf-8");
   try {
     const oc = await resolveOcctkit();
-    await execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
-      cwd: oc.cwd,
-      env: scriptEnvironment(),
-      timeout: timeoutMs,
-      maxBuffer: 10 * 1024 * 1024,
-    });
+    await withScriptLock(
+      () =>
+        execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
+          cwd: oc.cwd,
+          env: scriptEnvironment(),
+          timeout: timeoutMs,
+          maxBuffer: 10 * 1024 * 1024,
+        }),
+      lockWaitMs
+    );
   } catch (err: unknown) {
     const e = err as { killed?: boolean; stdout?: string; stderr?: string; message?: string };
     if (e.killed) {

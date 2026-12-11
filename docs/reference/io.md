@@ -113,7 +113,7 @@ Export the current scene (or a named subset of bodies) to STEP / IGES / BREP / S
 { "outputPath": "/Users/me/output/assembly.step", "exported": ["base", "bracket", "lid"] }
 ```
 
-**Notes**: `glb` produces a single binary glTF bundle suitable for web viewers. Use `bodyIds` to isolate a subassembly without removing bodies from the scene. Internally this runs a one-shot templated script via `occtkit` on both the Swift and Node servers.
+**Notes**: `glb` produces a single binary glTF bundle suitable for web viewers. Use `bodyIds` to isolate a subassembly without removing bodies from the scene. Internally this runs a one-shot templated script via `occtkit` on both the Swift and Node servers. On the Node server that run takes its turn with every other `occtkit run` (see [`execute_script`](core.md#execute_script)).
 
 ---
 

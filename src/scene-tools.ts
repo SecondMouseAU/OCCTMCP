@@ -5,6 +5,7 @@ import { join } from "path";
 import { promisify } from "util";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
+import { withScriptLock } from "./script-lock.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -366,17 +367,17 @@ export async function exportScene(
   await writeFile(scriptPath, code, "utf-8");
 
   try {
-    await ensureScriptWorkspace(limits.buildTimeoutMs);
+    await ensureScriptWorkspace(limits.buildTimeoutMs, limits.lockWaitMs);
     const oc = await resolveOcctkit();
-    const { stdout, stderr } = await execFileAsync(
-      oc.command,
-      [...oc.baseArgs, "run", scriptPath],
-      {
-        cwd: oc.cwd,
-        env: scriptEnvironment(),
-        timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS,
-        maxBuffer: 10 * 1024 * 1024,
-      }
+    const { stdout, stderr } = await withScriptLock(
+      () =>
+        execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
+          cwd: oc.cwd,
+          env: scriptEnvironment(),
+          timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS,
+          maxBuffer: 10 * 1024 * 1024,
+        }),
+      limits.lockWaitMs
     );
     let fileSize = 0;
     if (existsSync(outputPath)) {
