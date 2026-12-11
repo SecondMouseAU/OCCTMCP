@@ -10,6 +10,13 @@ import Testing
 @Suite("execute_script concurrency", .serialized)
 struct ExecuteScriptConcurrencyTests {
 
+    /// How long a test waits for something that should happen.
+    ///
+    /// It only bounds a hang. The whole suite starts at once, and on a CI runner a task has waited
+    /// more than 20 s for a thread, so it is far above what the work takes. The shell scripts here
+    /// give up after 180 s, so nothing releases itself before the test has given up on it.
+    static let patience = 60.0
+
     /// A scratch workspace and the stand-in toolchain that "builds" in it.
     ///
     /// `build` copies main.swift to `bin/Script`, by a rename so a program already running keeps
@@ -41,7 +48,7 @@ struct ExecuteScriptConcurrencyTests {
                 done
                 wait_for() {
                     waited=0
-                    while [ ! -e "$1" ] && [ "$waited" -lt 600 ]; do
+                    while [ ! -e "$1" ] && [ "$waited" -lt 3600 ]; do
                         sleep 0.05
                         waited=$((waited + 1))
                     done
@@ -122,11 +129,12 @@ struct ExecuteScriptConcurrencyTests {
         defer { workspace.remove() }
 
         let first = Task {
-            await finishing(within: 30, workspace.run(workspace.program("A", note: "HOLD-BUILD")))
+            await finishing(
+                within: Self.patience, workspace.run(workspace.program("A", note: "HOLD-BUILD")))
         }
-        try #require(try await until(10) { workspace.exists("build-began") })
+        try #require(try await until(Self.patience) { workspace.exists("build-began") })
         let second = Task {
-            await finishing(within: 30, workspace.run(workspace.program("B")))
+            await finishing(within: Self.patience, workspace.run(workspace.program("B")))
         }
         // Time for the second call to write its script over the first's, if nothing stops it.
         try await until(1) { workspace.mainSwift.contains("MARK=B") }
@@ -145,13 +153,13 @@ struct ExecuteScriptConcurrencyTests {
         let done = Flag()
         let first = Task {
             let result = await finishing(
-                within: 30, workspace.run(workspace.program("A", note: "HOLD-RUN")))
+                within: Self.patience, workspace.run(workspace.program("A", note: "HOLD-RUN")))
             done.set()
             return result
         }
         // Either `swift run` is waiting to start the program, or the call needed no `swift run`.
-        try #require(try await until(10) { workspace.exists("run-began") || done.isSet })
-        let second = await finishing(within: 30, workspace.run(workspace.program("B")))
+        try #require(try await until(Self.patience) { workspace.exists("run-began") || done.isSet })
+        let second = await finishing(within: Self.patience, workspace.run(workspace.program("B")))
         workspace.create("run-gate")
 
         #expect(try output(await first.value) == "MARK=A")
@@ -166,17 +174,18 @@ struct ExecuteScriptConcurrencyTests {
         let waits = """
             touch "\(workspace.file("running").path)"
             waited=0
-            while [ ! -e "\(workspace.file("release").path)" ] && [ $waited -lt 600 ]; do
+            while [ ! -e "\(workspace.file("release").path)" ] && [ $waited -lt 3600 ]; do
                 sleep 0.05
                 waited=$((waited + 1))
             done
             """
         let long = Task {
-            await finishing(within: 60, workspace.run(workspace.program("LONG", before: waits)))
+            await finishing(
+                within: 3 * Self.patience, workspace.run(workspace.program("LONG", before: waits)))
         }
-        try #require(try await until(10) { workspace.exists("running") })
+        try #require(try await until(Self.patience) { workspace.exists("running") })
 
-        let next = await finishing(within: 15, workspace.run(workspace.program("NEXT")))
+        let next = await finishing(within: Self.patience, workspace.run(workspace.program("NEXT")))
         #expect(try output(next) == "MARK=NEXT")
         #expect(!workspace.exists("release"), "the long script was still waiting")
         workspace.create("release")
@@ -189,7 +198,7 @@ struct ExecuteScriptConcurrencyTests {
         defer { workspace.remove() }
 
         let result = await finishing(
-            within: 30, workspace.run("#!/bin/sh\necho \"$0\"\n"))
+            within: Self.patience, workspace.run("#!/bin/sh\necho \"$0\"\n"))
         let program = try output(result)
 
         #expect(program.hasSuffix("/Script"), "\(program)")
@@ -241,7 +250,7 @@ struct ExecuteScriptConcurrencyTests {
         }
         defer { try? FileManager.default.removeItem(at: kept) }
 
-        let result = await finishing(within: 30, workspace.run(workspace.program("A")))
+        let result = await finishing(within: Self.patience, workspace.run(workspace.program("A")))
 
         #expect(try output(result) == "MARK=A")
         #expect(
@@ -282,12 +291,12 @@ struct ExecuteScriptConcurrencyTests {
         defer { workspace.remove() }
 
         let failed = await finishing(
-            within: 30, workspace.run(workspace.program("A", note: "FAIL-BUILD")))
+            within: Self.patience, workspace.run(workspace.program("A", note: "FAIL-BUILD")))
         let result = try #require(failed, "the call did not return").get()
         #expect(result.exitCode == 1)
         #expect(result.stderr.contains("this does not compile"), "\(result.stderr)")
 
-        let next = await finishing(within: 15, workspace.run(workspace.program("B")))
+        let next = await finishing(within: Self.patience, workspace.run(workspace.program("B")))
         #expect(try output(next) == "MARK=B")
     }
 
@@ -304,24 +313,24 @@ struct ExecuteScriptConcurrencyTests {
         holder.arguments = [
             "-k", workspace.package.appendingPathComponent(".occtmcp-build.lock").path,
             "/bin/sh", "-c",
-            "touch \"$0/held\"; n=0; while [ ! -e \"$0/release\" ] && [ $n -lt 600 ]; "
+            "touch \"$0/held\"; n=0; while [ ! -e \"$0/release\" ] && [ $n -lt 3600 ]; "
                 + "do sleep 0.05; n=$((n + 1)); done",
             workspace.root.path,
         ]
         let exited = ProcessExit(holder)
         try holder.run()
         defer { workspace.create("release") }
-        try #require(try await until(10) { workspace.exists("held") })
+        try #require(try await until(Self.patience) { workspace.exists("held") })
 
         let cancelled = Task { try await workspace.run(workspace.program("C"))() }
         let waiting = Task {
-            await finishing(within: 30, workspace.run(workspace.program("D")))
+            await finishing(within: Self.patience, workspace.run(workspace.program("D")))
         }
         let wrote = try await until(1) { !workspace.mainSwift.isEmpty }
         #expect(!wrote, "a script was written while another process held the workspace")
 
         cancelled.cancel()
-        let outcome = await finishing(within: 5) { await cancelled.result }
+        let outcome = await finishing(within: Self.patience) { await cancelled.result }
         #expect(throws: CancellationError.self) {
             _ = try #require(outcome, "a cancelled call went on waiting").get().get()
         }
