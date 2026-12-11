@@ -1,5 +1,15 @@
 # Knowledge Log
 
+## 2026-12-11 (fix/322-argument-types)
+
+* **Update**: SecondMouseAU/OCCTMCP#326. **Behaviour change** in the Swift server: a `filter` key that does not apply to the entity is now an error in `query_topology` and `select_topology`, naming the key and the entity (`` `filter.minLength` does not apply to a face. A face takes ... ``). Any key is one on a `vertex`, and on `select_topology`'s `body`. Before, it was accepted and ignored, so the answer looked filtered and was the whole body. A caller that sends one combined filter for several kinds of entity gets an error now. A key whose value is `null` is still a key not sent, and an absent or empty `filter` is fine. The Node server passes `filter` to `occtkit` as before.
+
+## 2026-12-10 (fix/322-argument-types)
+
+* **Update**: SecondMouseAU/OCCTMCP#322. **Behaviour change** in the Swift server: a call that succeeded with a wrong argument is now an error. Every whole-number and object argument of every tool, `query_topology`'s `includeNeighbors`, `oppositeFaces` and `oppositeMethod`, and the render `options` object with its camera vectors and `displayMode` were read as absent when they had the wrong type; each is now an error that names the argument and says what was sent (`` `since` must be an integer, got a string. ``). The shared readers add the `got ...` part to every tool that already used them. A whole number written `5.0` or `1e3` is still accepted, and absent or JSON `null` still keeps the default.
+* **Update**: whole numbers have ranges. One outside its range is an error, where some were clamped or ignored before (`maxSamples: 0` on `measure_deviation` and `deviation_histogram` meant no cap, and `sections: 1` meant no sweep). Values that ended the server's process or hung it are refused or handled: `since` at `Int.min`, `maxSamples` near `Int.max` (an overflow in four tools), `params.count` past `Int32`, an image side of 0, below 0 or above 16384, a huge `bins`, `sections`, `stations` or `bands`, and `symmetric_difference_volume`'s `maxSamples` above 1000000.
+* **Update**: [swift-server.md](components/swift-server.md) names the readers a new argument must use.
+
 ## 2026-12-10 (fix/338-export-scene-cold-build)
 
 * **Update**: SecondMouseAU/OCCTMCP#338. The Node `export_scene` no longer fails on a machine whose script workspace has not been built. The first `occtkit run` compiles OCCTSwift, which took longer than the export's 180 s limit on a clean runner, and the nightly integration job had failed on it since 1 December. `ensureScriptWorkspace` now builds the workspace once per process under a 10 minute limit of its own, and the export keeps 180 s for its own work. `execute_script` in the Node server has the same shape, with a 120 s limit on its first build, and is unchanged (SecondMouseAU/OCCTMCP#339).

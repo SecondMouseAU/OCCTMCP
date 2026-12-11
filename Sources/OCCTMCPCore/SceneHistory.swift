@@ -47,8 +47,8 @@ public actor SceneHistory {
     /// Return the snapshot from `since` runs back, or nil when the
     /// history is shallower than that.
     public func snapshot(since: Int) -> ScriptManifest? {
-        let idx = snapshots.count - since
-        guard idx >= 0, idx < snapshots.count else { return nil }
-        return snapshots[idx]
+        // Bounded before subtracting: `count - Int.min` overflows.
+        guard since >= 1, since <= snapshots.count else { return nil }
+        return snapshots[snapshots.count - since]
     }
 }

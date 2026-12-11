@@ -161,19 +161,130 @@ struct TopologyFilterTests {
         }
     }
 
-    // MARK: - a key that does not apply to the entity
+    // MARK: - a key that does not apply to the entity (SecondMouseAU/OCCTMCP#326)
 
-    @Test("a key for the other kind of entity is not applied, and no key applies to a vertex")
-    func inapplicableKeysAreNotApplied() async throws {
+    /// A value each key takes, so that only the entity it is sent for can be at fault.
+    static let sample: [String: String] = [
+        "surfaceType": #""plane""#, "curveType": #""line""#, "minArea": "1", "maxArea": "1e9",
+        "minLength": "1", "maxLength": "1e9", "normalDirection": "[0, 0, 1]",
+        "normalTolerance": "0.1",
+    ]
+
+    /// The keys that apply to each entity, written out here and not read from the filter.
+    static let applicable: [String: [String]] = [
+        "face": ["surfaceType", "minArea", "maxArea", "normalDirection", "normalTolerance"],
+        "edge": ["curveType", "minLength", "maxLength"],
+        "vertex": [],
+        "body": [],
+    ]
+
+    struct Refusal: Sendable, CustomTestStringConvertible {
+        let tool: String
+        let entity: String
+        let key: String
+        var testDescription: String { "\(tool) \(entity) \(key)" }
+    }
+
+    static let refusals: [Refusal] = ["query_topology", "select_topology"].flatMap { tool in
+        // `body` is a kind only select_topology takes.
+        let entities = ["face", "edge", "vertex"] + (tool == "select_topology" ? ["body"] : [])
+        return entities.flatMap { entity in
+            sample.keys.sorted().filter { !applicable[entity, default: []].contains($0) }
+                .map { Refusal(tool: tool, entity: entity, key: $0) }
+        }
+    }
+
+    func ask(
+        _ tool: String, _ entity: String, _ members: String, in dir: URL
+    ) async throws -> Harness.Reply {
+        tool == "query_topology"
+            ? try await Harness.query("cyl", entity, members, in: dir)
+            : try await Harness.select("cyl", entity, members, in: dir)
+    }
+
+    @Test("a key that does not apply to the entity is an error naming both", arguments: refusals)
+    func inapplicableKeyIsRefused(_ c: Refusal) async throws {
         let dir = try scene()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let faces = try await rows("face", #"{"minLength": 1000, "curveType": "line"}"#, in: dir)
-        #expect(faces.count == 3, "edge keys on faces: \(faces)")
-        let edges = try await rows("edge", #"{"minArea": 1e9, "surfaceType": "plane"}"#, in: dir)
-        #expect(edges.count == 3, "face keys on edges: \(edges)")
-        let vertices = try await rows(
-            "vertex", #"{"minArea": 1e9, "minLength": 1e9, "surfaceType": "plane"}"#, in: dir)
-        #expect(vertices.count == 2, "any key on vertices: \(vertices)")
+        let value = try #require(Self.sample[c.key])
+        let reply = try await ask(c.tool, c.entity, #""filter": {"\#(c.key)": \#(value)}"#, in: dir)
+        let article = c.entity == "edge" ? "an" : "a"
+        #expect(reply.isError, "accepted: \(reply.text)")
+        #expect(
+            reply.text.hasPrefix(
+                "\(c.tool): `filter.\(c.key)` does not apply to \(article) \(c.entity). "),
+            "\(reply.text)")
+    }
+
+    @Test(
+        "the error says what the entity takes, and names every key at fault",
+        arguments: ["query_topology", "select_topology"])
+    func refusalText(_ tool: String) async throws {
+        let dir = try scene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cases: [(entity: String, filter: String, says: String)] = [
+            (
+                "face", #"{"minLength": 30}"#,
+                "`filter.minLength` does not apply to a face. A face takes surfaceType, minArea,"
+                    + " maxArea, normalDirection and normalTolerance."
+            ),
+            (
+                "edge", #"{"normalTolerance": 0.2, "minArea": 1, "minLength": 1}"#,
+                "`filter.minArea` and `filter.normalTolerance` do not apply to an edge. An edge"
+                    + " takes curveType, minLength and maxLength."
+            ),
+            (
+                "vertex", #"{"surfaceType": "plane", "curveType": "line", "minArea": 1}"#,
+                "`filter.surfaceType`, `filter.curveType` and `filter.minArea` do not apply to a"
+                    + " vertex. A vertex takes no filter key."
+            ),
+            // Which entity takes the key comes before what is wrong with its value.
+            (
+                "face", #"{"minLength": "30"}"#,
+                "`filter.minLength` does not apply to a face. A face takes surfaceType, minArea,"
+                    + " maxArea, normalDirection and normalTolerance."
+            ),
+        ]
+        for c in cases {
+            let reply = try await ask(tool, c.entity, #""filter": \#(c.filter)"#, in: dir)
+            #expect(reply.isError)
+            #expect(reply.text == "\(tool): \(c.says)", "\(reply.text)")
+        }
+    }
+
+    @Test(
+        "a key that is null is not sent, whatever the entity, and nor is an empty filter",
+        arguments: ["query_topology", "select_topology"])
+    func nullKeyIsAbsent(_ tool: String) async throws {
+        let dir = try scene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rows = tool == "query_topology" ? "results" : "selections"
+        let members = Self.sample.keys.sorted().map { "\"\($0)\": null" }
+        let nulls = "{\(members.joined(separator: ", "))}"
+        for (entity, count) in [("face", 3), ("edge", 3), ("vertex", 2)] {
+            for filter in [nulls, "{}", "null"] {
+                let reply = try await ask(tool, entity, #""filter": \#(filter)"#, in: dir)
+                #expect(try reply.rows(rows).count == count, "\(entity) \(filter): \(reply.text)")
+            }
+        }
+        // A null key beside one that applies leaves that one applied.
+        let reply = try await ask(
+            tool, "edge", #""filter": {"minLength": 30, "minArea": null}"#, in: dir)
+        #expect(try reply.rows(rows).count == 2, "\(reply.text)")
+    }
+
+    @Test("an unknown entity is still reported as one when a filter comes with it")
+    func unknownEntityWithAFilter() async throws {
+        let dir = try scene()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let filter = #""filter": {"minArea": 1}"#
+        for entity in ["body", "solid"] {
+            let reply = try await Harness.query("cyl", entity, filter, in: dir)
+            #expect(reply.isError, "\(reply.text)")
+            #expect(reply.text.contains("Unknown entity '\(entity)'"), "\(reply.text)")
+        }
+        let reply = try await Harness.select("cyl", "solid", filter, in: dir)
+        #expect(reply.isError && reply.text.contains("Unknown kind 'solid'"), "\(reply.text)")
     }
 
     // MARK: - the two tools answer the same entities
@@ -201,14 +312,13 @@ struct TopologyFilterTests {
         #"{"normalDirection": [0, 1, 1], "normalTolerance": 0.3}"#,
         #"{"normalDirection": [0, 0, 1], "normalTolerance": 2}"#,
         #"{"surfaceType": "plane", "normalDirection": [0, 0, 1]}"#,
-        #"{"minLength": 1000}"#,
     ]
 
     static let edgeFilters = [
         "{}", #"{"curveType": "line"}"#, #"{"curveType": "circle"}"#,
         #"{"minLength": 30}"#, #"{"maxLength": 30}"#, #"{"minLength": 15, "maxLength": 25}"#,
         #"{"minLength": 100}"#, #"{"minLength": 10, "maxLength": 20}"#,
-        #"{"curveType": "line", "minLength": 25}"#, #"{"minArea": 1e9}"#,
+        #"{"curveType": "line", "minLength": 25}"#,
     ]
 
     @Test("both tools answer the same faces for the same filter", arguments: ["cyl", "box"], faceFilters)
@@ -260,11 +370,11 @@ struct TopologyFilterTests {
         #expect(edgeSizes.contains(12) && edgeSizes.count >= 4, "edge answers: \(edgeSizes.sorted())")
     }
 
-    @Test("on a vertex no filter key applies, in either tool")
+    @Test("both tools list every vertex for a filter of null keys")
     func sameVertices() async throws {
         let dir = try scene()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let filter = #""filter": {"minArea": 1e9, "minLength": 1e9, "surfaceType": "plane"}"#
+        let filter = #""filter": {"minArea": null, "minLength": null, "surfaceType": null}"#
         let queried = try await Harness.query("box", "vertex", filter, in: dir).rows("results")
         let selected = try await Harness.select("box", "vertex", filter, in: dir)
             .rows("selections")
@@ -285,7 +395,7 @@ struct TopologyFilterTests {
             "minLength": 3, "maxLength": 4.5, "normalDirection": [0, 0, 40],
             "normalTolerance": 0.2,
         ]
-        let filter = try SelectionTools.Filter.read(.object(members))
+        let filter = try SelectionTools.Filter.read(.object(members), entity: nil)
         #expect(
             filter
                 == SelectionTools.Filter(
@@ -297,9 +407,9 @@ struct TopologyFilterTests {
     @Test("an absent, null or empty filter is no filter")
     func readerDefaults() throws {
         let none = SelectionTools.Filter()
-        #expect(try SelectionTools.Filter.read(nil) == none)
-        #expect(try SelectionTools.Filter.read(.null) == none)
-        #expect(try SelectionTools.Filter.read(.object([:])) == none)
+        #expect(try SelectionTools.Filter.read(nil, entity: "face") == none)
+        #expect(try SelectionTools.Filter.read(.null, entity: "edge") == none)
+        #expect(try SelectionTools.Filter.read(.object([:]), entity: "vertex") == none)
     }
 
     @Test("a key that is none of the eight is an error naming it and listing the eight", arguments: ["query_topology", "select_topology"], ["face", "edge", "vertex"])
@@ -320,10 +430,10 @@ struct TopologyFilterTests {
                 #expect(reply.text.contains(key), "the error should list \(key): \(reply.text)")
             }
         }
-        // Control: the same keys spelt right are accepted.
-        let fine = tool == "query_topology"
-            ? try await Harness.query("cyl", entity, #""filter": {"minLength": 30}"#, in: dir)
-            : try await Harness.select("cyl", entity, #""filter": {"minLength": 30}"#, in: dir)
+        // Control: a key of the entity, spelt right, is accepted.
+        let right = ["face": #"{"minArea": 30}"#, "edge": #"{"minLength": 30}"#, "vertex": "{}"]
+        let kept = right[entity, default: "{}"]
+        let fine = try await ask(tool, entity, #""filter": \#(kept)"#, in: dir)
         #expect(!fine.isError, "\(fine.text)")
     }
 
@@ -510,7 +620,8 @@ struct TopologyFilterTests {
         #expect(sentence.contains("vertex takes none."))
         #expect(
             sentence.contains(
-                "A key for another entity is not applied, and a key that is none of these is an error."
+                "A key for another entity is an error unless it is null, and so is a key that is"
+                    + " none of these."
             ))
         #expect(sentence.contains("tolerance on |cos - 1|"))
         #expect(sentence.contains("0.01 when omitted, not an angle."))

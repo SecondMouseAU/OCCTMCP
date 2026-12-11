@@ -656,7 +656,7 @@ private func listedBuiltinTools() -> [Tool] {
                         "type": .string("string"),
                         "enum": .array([.string("document"), .string("component")]),
                     ]),
-                    "componentId": .object(["type": .string("integer")]),
+                    "componentId": .object(["type": .string("integer"), "minimum": .int(0)]),
                     "metadata": .object([
                         "type": .string("object"),
                         "properties": .object([
@@ -735,8 +735,14 @@ private func listedBuiltinTools() -> [Tool] {
                                 "items": .object(["type": .string("number")]),
                                 "minItems": .int(3), "maxItems": .int(3),
                             ]),
-                            "width": .object(["type": .string("integer"), "minimum": .int(1)]),
-                            "height": .object(["type": .string("integer"), "minimum": .int(1)]),
+                            "width": .object([
+                                "type": .string("integer"), "minimum": .int(1),
+                                "maximum": .int(RenderPreviewTool.maxImageSide),
+                            ]),
+                            "height": .object([
+                                "type": .string("integer"), "minimum": .int(1),
+                                "maximum": .int(RenderPreviewTool.maxImageSide),
+                            ]),
                             "displayMode": .object([
                                 "type": .string("string"),
                                 "enum": .array([
@@ -1053,7 +1059,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "select_topology",
             description:
-                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). \(SelectionTools.Filter.keysByEntity) A `body` selection takes none either. The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number, a normalDirection that is not three numbers (or is all zero), a surfaceType or curveType that is not a string, and a negative normalTolerance or one with no normalDirection to apply to are errors naming the field, never an ignored key. A `filter` that is not an object, and a `limit` that is not a whole number of at least 1, are errors naming the argument, never ignored. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them. \(SelectionTools.Filter.matchedSentence) \(ModelUnits.lengthsAreasVolumes)",
+                "Pick faces / edges / vertices on a scene body matching criteria. Returns server-tracked selectionIds (sel:<bodyId>#<kind>[<idx>]) plus an anchor snapshot, which the LLM can refer back to via remap_selection / add_dimension. Edge anchors (#119) carry endpoints ([start,end], every edge kind) plus a unit direction for LINE edges, and circleCenter/radius/axis/startAngle/endAngle for CIRCULAR edges (startAngle/endAngle are radians measured from the circle's own xAxis). \(SelectionTools.Filter.keysByEntity) A `body` selection takes none either, so any filter key is an error there too. The filter bounds (minArea, maxArea, minLength, maxLength, normalTolerance) take a whole number or a decimal; a value that is not a number, a normalDirection that is not three numbers (or is all zero), a surfaceType or curveType that is not a string, and a negative normalTolerance or one with no normalDirection to apply to are errors naming the field, never an ignored key. A `filter` that is not an object, and a `limit` that is not a whole number of at least 1, are errors naming the argument, never ignored. `total` is the number of entities examined on the body (every face, edge or vertex of that kind, or 1 for body), counted before the filter and `limit` apply, so it does not shrink when the filter matches fewer; the matches returned are the length of `selections`, and `truncated` is true when `limit` cut them. \(SelectionTools.Filter.matchedSentence) \(ModelUnits.lengthsAreasVolumes)",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1067,7 +1073,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none."
+                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none. A key for another kind is an error."
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
@@ -1100,7 +1106,7 @@ private func listedBuiltinTools() -> [Tool] {
                             .string("body"), .string("face"), .string("edge"), .string("vertex"),
                         ]),
                     ]),
-                    "index": .object(["type": .string("integer")]),
+                    "index": .object(["type": .string("integer"), "minimum": .int(0)]),
                     "scheme": .object([
                         "type": .string("string"),
                         "enum": .array([
@@ -1255,7 +1261,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "filter": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none."
+                            "face: surfaceType, minArea, maxArea, normalDirection, normalTolerance. edge: curveType, minLength, maxLength. vertex: none. A key for another kind is an error."
                         ),
                     ]),
                     "limit": .object(["type": .string("integer"), "minimum": .int(1)]),
@@ -1324,7 +1330,7 @@ private func listedBuiltinTools() -> [Tool] {
                         ),
                     ]),
                     "maxSamples": .object([
-                        "type": .string("integer"),
+                        "type": .string("integer"), "minimum": .int(1),
                         "description": .string(
                             "Max source surface samples per direction (stride-subsampled). Default 20000."
                         ),
@@ -1338,7 +1344,8 @@ private func listedBuiltinTools() -> [Tool] {
                         ),
                     ]),
                     "sections": .object([
-                        "type": .string("integer"),
+                        "type": .string("integer"), "minimum": .int(2),
+                        "maximum": .int(DrawingReadTools.maxCount),
                         "description": .string(
                             "Number of along-axis bins for the per-section signedMean sweep (≥2). Requires sectionAxis."
                         ),
@@ -1368,11 +1375,12 @@ private func listedBuiltinTools() -> [Tool] {
                             "Mesh linear deflection. Default 0.5% of the from-body bbox diagonal."),
                     ]),
                     "bins": .object([
-                        "type": .string("integer"),
+                        "type": .string("integer"), "minimum": .int(1),
+                        "maximum": .int(DrawingReadTools.maxCount),
                         "description": .string("Histogram bucket count. Default 40."),
                     ]),
                     "maxSamples": .object([
-                        "type": .string("integer"),
+                        "type": .string("integer"), "minimum": .int(1),
                         "description": .string(
                             "Max from-surface vertices sampled (stride-subsampled). Default 50000."),
                     ]),
@@ -1419,7 +1427,8 @@ private func listedBuiltinTools() -> [Tool] {
                             "[x,y,z] section sweep axis (e.g. the carbody longitudinal axis)."),
                     ]),
                     "stations": .object([
-                        "type": .string("integer"),
+                        "type": .string("integer"), "minimum": .int(1),
+                        "maximum": .int(DrawingReadTools.maxCount),
                         "description": .string(
                             "Number of evenly-spaced cut planes across the bodies' shared overlap. Default 12."
                         ),
@@ -1481,6 +1490,7 @@ private func listedBuiltinTools() -> [Tool] {
                     ]),
                     "maxSamples": .object([
                         "type": .string("integer"), "minimum": .int(1),
+                        "maximum": .int(SymmetricDifferenceTools.maxRequestedSamples),
                         "description": .string(
                             "Monte Carlo sample points (Halton low-discrepancy sequence) tested against both meshes. Default 300; cost is O(maxSamples x triangleCount) per body, much steeper per-sample than surface-deviation tools."
                         ),
@@ -1506,7 +1516,8 @@ private func listedBuiltinTools() -> [Tool] {
                             "Mesh linear deflection. Default 0.5% of the from-body bbox diagonal."),
                     ]),
                     "bands": .object([
-                        "type": .string("integer"),
+                        "type": .string("integer"), "minimum": .int(1),
+                        "maximum": .int(DrawingReadTools.maxCount),
                         "description": .string("Colormap band count. Default 11."),
                     ]),
                     "clamp": .object([
@@ -1640,7 +1651,7 @@ private func listedBuiltinTools() -> [Tool] {
                     "params": .object([
                         "type": .string("object"),
                         "description": .string(
-                            "Mirror: planeNormal (required), planeOrigin (optional). Linear: direction, spacing, count. Circular: axisOrigin, axisDirection, totalCount, totalAngle (optional)."
+                            "Mirror: planeNormal (required), planeOrigin (optional). Linear: direction, spacing, count. Circular: axisOrigin, axisDirection, totalCount, totalAngle (optional). count and totalCount are 1 to 10000."
                         ),
                     ]),
                     "outputBodyId": .object(["type": .string("string")]),
@@ -2007,6 +2018,7 @@ private func listedBuiltinTools() -> [Tool] {
                     ]),
                     "stations": .object([
                         "type": .string("integer"), "minimum": .int(2),
+                        "maximum": .int(DrawingReadTools.maxCount),
                         "description": .string(
                             "Number of evenly-spaced cut planes across the zone/body's axis extent (2% end margin). Default 32."
                         ),
@@ -2527,12 +2539,9 @@ struct ToolCatalog: Encodable {
     let count: Int
 }
 
-/// Recursively convert an MCP `Value` (the dynamic JSON wrapper) into an
-/// `[String: AnyCodable]` so it can land in `PrimitiveAnnotation.params`.
-func paramsToAnyCodable(_ value: Value?) -> [String: AnyCodable] {
-    guard case .object(let obj)? = value else { return [:] }
-    return obj.mapValues(toAnyCodable)
-}
+/// Recursively converts an MCP `Value`, the dynamic JSON wrapper, into an `AnyCodable`.
+///
+/// The members of `add_scene_primitive`'s `params` land in `PrimitiveAnnotation.params` this way.
 func toAnyCodable(_ value: Value) -> AnyCodable {
     switch value {
     case .bool(let v): return .bool(v)
@@ -2556,24 +2565,30 @@ func parseSignMode(_ value: Value?) -> DeviationTools.SignMode {
     return mode
 }
 
-func parseRenderOptions(_ value: Value?) -> RenderPreviewTool.Options {
+func parseRenderOptions(_ value: Value?) throws -> RenderPreviewTool.Options {
     var opts = RenderPreviewTool.Options()
-    guard case .object(let o)? = value else { return opts }
+    guard let o = try DrawingReadTools.optionalObject(value, name: "options") else { return opts }
     if let s = o["camera"]?.stringValue, let p = RenderPreviewTool.CameraPreset(rawValue: s) {
         opts.camera = p
     }
-    func vec3(_ key: String) -> SIMD3<Float>? {
-        guard let arr = o[key]?.arrayValue, arr.count == 3,
-            let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-        else { return nil }
-        return SIMD3(Float(x), Float(y), Float(z))
+    func vec3(_ key: String) throws -> SIMD3<Float>? {
+        try DrawingReadTools.optionalVector3(o[key], name: "options.\(key)").map {
+            SIMD3<Float>($0)
+        }
     }
-    opts.cameraPosition = vec3("cameraPosition")
-    opts.cameraTarget = vec3("cameraTarget")
-    opts.cameraUp = vec3("cameraUp")
-    if let n = o["width"]?.intValue { opts.width = n }
-    if let n = o["height"]?.intValue { opts.height = n }
-    if let s = o["displayMode"]?.stringValue, let m = DisplayMode(rawValue: s) {
+    opts.cameraPosition = try vec3("cameraPosition")
+    opts.cameraTarget = try vec3("cameraTarget")
+    opts.cameraUp = try vec3("cameraUp")
+    let side = 1...RenderPreviewTool.maxImageSide
+    if let n = try DrawingReadTools.optionalInt(o["width"], name: "options.width", in: side) {
+        opts.width = n
+    }
+    if let n = try DrawingReadTools.optionalInt(o["height"], name: "options.height", in: side) {
+        opts.height = n
+    }
+    if let s = try DrawingReadTools.optionalString(o["displayMode"], name: "options.displayMode"),
+        let m = DisplayMode(rawValue: s)
+    {
         opts.displayMode = m
     }
     if let s = o["background"]?.stringValue {
@@ -2600,6 +2615,21 @@ func dispatch(
             return ToolText("\(callName) failed: \(error)", isError: true).asCallToolResult()
         }
     }
+    do {
+        return try await dispatchBuiltIn(
+            callName: callName, arguments: arguments, extraTools: extraTools)
+    } catch {
+        // An argument that could not be read, found before the tool ran; the error names it.
+        return ToolText("\(callName): \(error)", isError: true).asCallToolResult()
+    }
+}
+
+/// The built-in tool `callName`.
+///
+/// Throws a `DrawingReadTools.ArgumentError` for an argument of the wrong type or out of range.
+private func dispatchBuiltIn(
+    callName: String, arguments: [String: Value], extraTools: [ExtraTool]
+) async throws -> CallTool.Result {
     switch callName {
     case "ping":
         return ToolText("pong").asCallToolResult()
@@ -2615,7 +2645,9 @@ func dispatch(
         ).asCallToolResult()
 
     case "diff_overlay":
-        let since = arguments["since"]?.intValue ?? 1
+        let since =
+            try DrawingReadTools.optionalInt(
+                arguments["since"], name: "since", in: 1...Int.max) ?? 1
         return await GapFillerTools.diffOverlay(since: since).asCallToolResult()
 
     case "select_by_feature":
@@ -2633,7 +2665,7 @@ func dispatch(
             return ToolText("add_dimension requires `kind`.", isError: true).asCallToolResult()
         }
         var anchors: [String: String] = [:]
-        if case .object(let a)? = arguments["anchors"] {
+        if let a = try DrawingReadTools.optionalObject(arguments["anchors"], name: "anchors") {
             for (k, v) in a {
                 if let s = v.stringValue { anchors[k] = s }
             }
@@ -2653,7 +2685,8 @@ func dispatch(
             return ToolText("add_scene_primitive requires `kind`.", isError: true)
                 .asCallToolResult()
         }
-        let params = paramsToAnyCodable(arguments["params"])
+        let fields = try DrawingReadTools.optionalObject(arguments["params"], name: "params")
+        let params = (fields ?? [:]).mapValues(toAnyCodable)
         return await AnnotationsTools.addScenePrimitive(
             kind: kind, params: params,
             id: arguments["id"]?.stringValue
@@ -2694,9 +2727,11 @@ func dispatch(
         // to provenance metadata (mirror_or_pattern emits this) and
         // then bbox-translation inference when omitted.
         var transform: CorrespondenceTools.TransformHint?
-        if let transformValue = arguments["transform"] {
+        if let fields = try DrawingReadTools.optionalObject(
+            arguments["transform"], name: "transform")
+        {
             do {
-                let data = try JSONEncoder().encode(transformValue)
+                let data = try JSONEncoder().encode(Value.object(fields))
                 transform = try JSONDecoder().decode(
                     CorrespondenceTools.TransformHint.self, from: data)
             } catch {
@@ -2742,7 +2777,7 @@ func dispatch(
         let filter: SelectionTools.Filter
         let limit: Int?
         do {
-            filter = try SelectionTools.Filter.read(arguments["filter"])
+            filter = try SelectionTools.Filter.read(arguments["filter"], entity: kind)
             limit = try TopologyArguments.limit(arguments["limit"])
         } catch {
             return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
@@ -2755,9 +2790,13 @@ func dispatch(
         return await SelectionBridgeTools.getSelection().asCallToolResult()
 
     case "highlight_selection":
+        // Read first, so a wrong `index` is named and not answered as a missing one.
+        let requestedIndex =
+            try DrawingReadTools.optionalInt(
+                arguments["index"], name: "index", in: 0...Int.max)
         guard let bodyId = arguments["bodyId"]?.stringValue,
             let kind = arguments["kind"]?.stringValue,
-            let index = arguments["index"]?.intValue,
+            let index = requestedIndex,
             let scheme = arguments["scheme"]?.stringValue
         else {
             return ToolText(
@@ -2786,22 +2825,22 @@ func dispatch(
         let scope: AssemblyTools.MetadataScope =
             (arguments["scope"]?.stringValue)
             .flatMap(AssemblyTools.MetadataScope.init(rawValue:)) ?? .document
-        let componentId: Int64? = arguments["componentId"]?.intValue.map(Int64.init)
+        let componentId =
+            try DrawingReadTools.optionalInt(
+                arguments["componentId"], name: "componentId", in: 0...Int.max
+            )
+            .map(Int64.init)
         var meta = AssemblyTools.AssemblyMetadata()
-        if case .object(let m)? = arguments["metadata"] {
+        if let m = try DrawingReadTools.optionalObject(arguments["metadata"], name: "metadata") {
             meta.title = m["title"]?.stringValue
             meta.drawnBy = m["drawnBy"]?.stringValue
             meta.material = m["material"]?.stringValue
-            do {
-                meta.weight = try DrawingReadTools.optionalNumber(
-                    m["weight"], name: "metadata.weight")
-            } catch {
-                return ToolText("set_assembly_metadata: \(error)", isError: true)
-                    .asCallToolResult()
-            }
+            meta.weight = try DrawingReadTools.optionalNumber(m["weight"], name: "metadata.weight")
             meta.revision = m["revision"]?.stringValue
             meta.partNumber = m["partNumber"]?.stringValue
-            if case .object(let attrs)? = m["customAttrs"] {
+            if let attrs = try DrawingReadTools.optionalObject(
+                m["customAttrs"], name: "metadata.customAttrs")
+            {
                 for (k, v) in attrs {
                     if let s = v.stringValue { meta.customAttrs[k] = s }
                 }
@@ -2841,7 +2880,7 @@ func dispatch(
                 .asCallToolResult()
         }
         let ids = arguments["bodyIds"]?.arrayValue?.compactMap { $0.stringValue }
-        let opts = parseRenderOptions(arguments["options"])
+        let opts = try parseRenderOptions(arguments["options"])
         return await RenderPreviewTool.render(
             outputPath: outputPath, bodyIds: ids, options: opts
         ).asCallToolResult()
@@ -2858,7 +2897,7 @@ func dispatch(
         return await RayPickTool.pickSurfacePoint(
             screenX: sx,
             screenY: sy,
-            options: parseRenderOptions(arguments["options"]),
+            options: try parseRenderOptions(arguments["options"]),
             id: arguments["id"]?.stringValue
         ).asCallToolResult()
 
@@ -2872,8 +2911,9 @@ func dispatch(
         ).asCallToolResult()
 
     case "apply_feature":
+        let fields = try DrawingReadTools.optionalObject(arguments["feature"], name: "feature")
         guard let bodyId = arguments["bodyId"]?.stringValue,
-            let feature = arguments["feature"]
+            let feature = fields.map(Value.object)
         else {
             return ToolText("apply_feature requires `bodyId` and `feature`.", isError: true)
                 .asCallToolResult()
@@ -2888,12 +2928,14 @@ func dispatch(
         return await AssemblyTools.inspectAssembly(
             bodyId: arguments["bodyId"]?.stringValue,
             inputPath: arguments["inputPath"]?.stringValue,
-            depth: arguments["depth"]?.intValue
+            depth: try DrawingReadTools.optionalInt(
+                arguments["depth"], name: "depth", in: 0...Int.max)
         ).asCallToolResult()
 
     case "generate_drawing":
+        let specFields = try DrawingReadTools.optionalObject(arguments["spec"], name: "spec")
         guard let outputPath = arguments["outputPath"]?.stringValue,
-            let spec = arguments["spec"]
+            let spec = specFields.map(Value.object)
         else {
             return ToolText("generate_drawing requires `outputPath` and `spec`.", isError: true)
                 .asCallToolResult()
@@ -3117,9 +3159,12 @@ func dispatch(
         return await AnalysisTools.graphSelect(
             brepPath: path,
             query: query,
-            face: arguments["face"]?.intValue,
-            edge: arguments["edge"]?.intValue,
-            vertex: arguments["vertex"]?.intValue,
+            face: try DrawingReadTools.optionalInt(
+                arguments["face"], name: "face", in: 0...Int.max),
+            edge: try DrawingReadTools.optionalInt(
+                arguments["edge"], name: "edge", in: 0...Int.max),
+            vertex: try DrawingReadTools.optionalInt(
+                arguments["vertex"], name: "vertex", in: 0...Int.max),
             edgeClass: arguments["class"]?.stringValue
         ).asCallToolResult()
 
@@ -3194,13 +3239,23 @@ func dispatch(
                 .asCallToolResult()
         }
         var relations = IntrospectionTools.FaceRelations()
-        relations.includeNeighbors = arguments["includeNeighbors"]?.boolValue ?? false
-        relations.neighborLimit = arguments["neighborLimit"]?.intValue ?? relations.neighborLimit
-        relations.oppositeFaces = arguments["oppositeFaces"]?.boolValue ?? false
+        relations.includeNeighbors =
+            try DrawingReadTools.optionalBool(
+                arguments["includeNeighbors"], name: "includeNeighbors") ?? false
+        relations.neighborLimit =
+            try DrawingReadTools.optionalInt(
+                arguments["neighborLimit"], name: "neighborLimit", in: 1...Int.max)
+            ?? relations.neighborLimit
+        relations.oppositeFaces =
+            try DrawingReadTools.optionalBool(
+                arguments["oppositeFaces"], name: "oppositeFaces") ?? false
         relations.oppositeMethod =
-            arguments["oppositeMethod"]?.stringValue ?? relations.oppositeMethod
+            try DrawingReadTools.optionalString(
+                arguments["oppositeMethod"], name: "oppositeMethod") ?? relations.oppositeMethod
         relations.maxUnlimitedFaces =
-            arguments["maxUnlimitedFaces"]?.intValue ?? relations.maxUnlimitedFaces
+            try DrawingReadTools.optionalInt(
+                arguments["maxUnlimitedFaces"], name: "maxUnlimitedFaces", in: 0...Int.max)
+            ?? relations.maxUnlimitedFaces
         let indices: [Int]?
         switch TopologyIndexSelection.read(
             index: arguments["index"], indices: arguments["indices"], filter: arguments["filter"],
@@ -3215,7 +3270,9 @@ func dispatch(
         let filter: IntrospectionTools.TopologyFilter
         let limit: Int?
         do {
-            filter = try IntrospectionTools.TopologyFilter.read(arguments["filter"])
+            // `body` is a kind only select_topology takes: leave it to the unknown-entity error.
+            filter = try IntrospectionTools.TopologyFilter.read(
+                arguments["filter"], entity: entity == "body" ? nil : entity)
             limit = try TopologyArguments.limit(arguments["limit"])
         } catch {
             return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
@@ -3251,14 +3308,18 @@ func dispatch(
             ).asCallToolResult()
         }
         let deflection = arguments["deflection"]?.numberValue
-        let maxSamples = arguments["maxSamples"]?.intValue ?? 20_000
+        let maxSamples =
+            try DrawingReadTools.optionalInt(
+                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 20_000
         var sectionAxis: SIMD3<Double>? = nil
         if let arr = arguments["sectionAxis"]?.arrayValue, arr.count == 3,
             let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
         {
             sectionAxis = SIMD3(x, y, z)
         }
-        let sectionCount = arguments["sections"]?.intValue ?? 0
+        let sectionCount =
+            try DrawingReadTools.optionalInt(
+                arguments["sections"], name: "sections", in: 2...DrawingReadTools.maxCount) ?? 0
         return await DeviationTools.measureDeviation(
             fromBodyId: fromId, toBodyId: toId, deflection: deflection, maxSamples: maxSamples,
             sectionAxis: sectionAxis, sectionCount: sectionCount,
@@ -3277,8 +3338,10 @@ func dispatch(
             fromBodyId: fromId,
             referenceBodyId: refId,
             deflection: arguments["deflection"]?.numberValue,
-            bins: arguments["bins"]?.intValue ?? 40,
-            maxSamples: arguments["maxSamples"]?.intValue ?? 50_000,
+            bins: try DrawingReadTools.optionalInt(
+                arguments["bins"], name: "bins", in: 1...DrawingReadTools.maxCount) ?? 40,
+            maxSamples: try DrawingReadTools.optionalInt(
+                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 50_000,
             tolerance: arguments["tolerance"]?.numberValue,
             signMode: parseSignMode(arguments["signMode"]),
             outputPath: arguments["outputPath"]?.stringValue
@@ -3306,7 +3369,8 @@ func dispatch(
             fromBodyId: fromId,
             referenceBodyId: refId,
             axis: SIMD3(ax, ay, az),
-            stations: arguments["stations"]?.intValue ?? 12,
+            stations: try DrawingReadTools.optionalInt(
+                arguments["stations"], name: "stations", in: 1...DrawingReadTools.maxCount) ?? 12,
             through: through,
             deflection: arguments["deflection"]?.numberValue,
             outerEnvelope: arguments["outerEnvelope"]?.boolValue ?? true,
@@ -3327,7 +3391,9 @@ func dispatch(
             fromBodyId: fromId,
             referenceBodyId: refId,
             deflection: arguments["deflection"]?.numberValue,
-            maxSamples: arguments["maxSamples"]?.intValue
+            maxSamples: try DrawingReadTools.optionalInt(
+                arguments["maxSamples"], name: "maxSamples",
+                in: 1...SymmetricDifferenceTools.maxRequestedSamples)
                 ?? SymmetricDifferenceTools.defaultMaxSamples
         ).asCallToolResult()
 
@@ -3346,10 +3412,11 @@ func dispatch(
             referenceBodyId: refId,
             outputPath: outputPath,
             deflection: arguments["deflection"]?.numberValue,
-            bands: arguments["bands"]?.intValue ?? 11,
+            bands: try DrawingReadTools.optionalInt(
+                arguments["bands"], name: "bands", in: 1...DrawingReadTools.maxCount) ?? 11,
             clamp: arguments["clamp"]?.numberValue,
             signMode: parseSignMode(arguments["signMode"]),
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "overlay_render":
@@ -3367,7 +3434,7 @@ func dispatch(
             meshBodyId: meshId,
             outputPath: outputPath,
             transparency: arguments["transparency"]?.numberValue ?? 0.5,
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "transform_body":
@@ -3426,7 +3493,7 @@ func dispatch(
                 .asCallToolResult()
         }
         var p = ConstructionTools.PatternParams()
-        if case .object(let f)? = arguments["params"] {
+        if let f = try DrawingReadTools.optionalObject(arguments["params"], name: "params") {
             if let arr = f["planeOrigin"]?.arrayValue, arr.count == 3,
                 let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
             {
@@ -3443,7 +3510,9 @@ func dispatch(
                 p.direction = SIMD3(x, y, z)
             }
             p.spacing = f["spacing"]?.numberValue
-            p.count = f["count"]?.intValue
+            p.count =
+                try DrawingReadTools.optionalInt(
+                    f["count"], name: "params.count", in: 1...DrawingReadTools.maxCount)
             if let arr = f["axisOrigin"]?.arrayValue, arr.count == 3,
                 let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
             {
@@ -3454,13 +3523,11 @@ func dispatch(
             {
                 p.axisDirection = SIMD3(x, y, z)
             }
-            p.totalCount = f["totalCount"]?.intValue
-            do {
-                p.totalAngle = try DrawingReadTools.optionalNumber(
-                    f["totalAngle"], name: "params.totalAngle")
-            } catch {
-                return ToolText("mirror_or_pattern: \(error)", isError: true).asCallToolResult()
-            }
+            p.totalCount =
+                try DrawingReadTools.optionalInt(
+                    f["totalCount"], name: "params.totalCount", in: 1...DrawingReadTools.maxCount)
+            p.totalAngle = try DrawingReadTools.optionalNumber(
+                f["totalAngle"], name: "params.totalAngle")
         }
         return await ConstructionTools.mirrorOrPattern(
             bodyId: bodyId, kind: kind, params: p,
@@ -3495,7 +3562,8 @@ func dispatch(
         do {
             return await MeshTools.simplifyMesh(
                 bodyId: bodyId, outputPath: outputPath,
-                targetTriangleCount: arguments["targetTriangleCount"]?.intValue,
+                targetTriangleCount: try DrawingReadTools.optionalInt(
+                    arguments["targetTriangleCount"], name: "targetTriangleCount", in: 1...Int.max),
                 targetReduction: try DrawingReadTools.optionalNumber(
                     arguments["targetReduction"], name: "targetReduction"),
                 preserveBoundary: arguments["preserveBoundary"]?.boolValue ?? true,
@@ -3561,7 +3629,9 @@ func dispatch(
             .asCallToolResult()
 
     case "compare_versions":
-        let since = arguments["since"]?.intValue ?? 1
+        let since =
+            try DrawingReadTools.optionalInt(
+                arguments["since"], name: "since", in: 1...Int.max) ?? 1
         return await SceneTools.compareVersions(since: since).asCallToolResult()
 
     case "reconstruct_get_graph":
@@ -3644,14 +3714,17 @@ func dispatch(
             bodyId: bodyId,
             maxDihedralDegrees: arguments["maxDihedralDegrees"]?.numberValue ?? 20,
             mergeToleranceMm: arguments["mergeToleranceMm"]?.numberValue,
-            minRegionTriangles: arguments["minRegionTriangles"]?.intValue ?? 8,
-            maxZones: arguments["maxZones"]?.intValue ?? 64,
+            minRegionTriangles: try DrawingReadTools.optionalInt(
+                arguments["minRegionTriangles"], name: "minRegionTriangles", in: 1...Int.max) ?? 8,
+            maxZones: try DrawingReadTools.optionalInt(
+                arguments["maxZones"], name: "maxZones", in: 1...Int.max) ?? 64,
             deflection: arguments["deflection"]?.numberValue,
             registerZones: arguments["registerZones"]?.boolValue ?? false,
-            registerCap: arguments["registerCap"]?.intValue ?? 32,
+            registerCap: try DrawingReadTools.optionalInt(
+                arguments["registerCap"], name: "registerCap", in: 0...Int.max) ?? 32,
             render: arguments["render"]?.boolValue ?? true,
             renderPath: arguments["renderPath"]?.stringValue,
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "zone_continuity_sweep":
@@ -3669,7 +3742,8 @@ func dispatch(
             bodyId: bodyId,
             zoneId: arguments["zoneId"]?.stringValue,
             axis: axis,
-            stations: arguments["stations"]?.intValue ?? 32,
+            stations: try DrawingReadTools.optionalInt(
+                arguments["stations"], name: "stations", in: 2...DrawingReadTools.maxCount) ?? 32,
             toleranceMm: arguments["toleranceMm"]?.numberValue ?? 0.5,
             lateralToleranceMm: arguments["lateralToleranceMm"]?.numberValue,
             deflection: arguments["deflection"]?.numberValue,
@@ -3677,7 +3751,7 @@ func dispatch(
             renderPath: arguments["renderPath"]?.stringValue,
             chart: arguments["chart"]?.boolValue ?? false,
             chartPath: arguments["chartPath"]?.stringValue,
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "list_zones":
@@ -3704,7 +3778,8 @@ func dispatch(
         }
         return await MeshThicknessTools.meshThickness(
             bodyId: bodyId,
-            maxSamples: arguments["maxSamples"]?.intValue ?? 2000,
+            maxSamples: try DrawingReadTools.optionalInt(
+                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 2000,
             deflection: arguments["deflection"]?.numberValue,
             thresholdMm: arguments["thresholdMm"]?.numberValue,
             coneAngleDegrees: arguments["coneAngleDegrees"]?.numberValue ?? 0,
@@ -3718,7 +3793,8 @@ func dispatch(
         }
         return await SymmetryTools.detectSymmetry(
             bodyId: bodyId,
-            maxSamples: arguments["maxSamples"]?.intValue ?? 2000,
+            maxSamples: try DrawingReadTools.optionalInt(
+                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 2000,
             toleranceMm: arguments["toleranceMm"]?.numberValue ?? 0.5,
             deflection: arguments["deflection"]?.numberValue
         ).asCallToolResult()
@@ -3751,10 +3827,12 @@ func dispatch(
             bodyId: bodyId,
             referenceBodyId: referenceBodyId,
             mode: mode,
-            maxSamples: arguments["maxSamples"]?.intValue ?? 2000,
+            maxSamples: try DrawingReadTools.optionalInt(
+                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 2000,
             trimFraction: arguments["trimFraction"]?.numberValue ?? 0.1,
             correspondenceDistanceCapMm: arguments["correspondenceDistanceCapMm"]?.numberValue,
-            maxIterations: arguments["maxIterations"]?.intValue ?? 50,
+            maxIterations: try DrawingReadTools.optionalInt(
+                arguments["maxIterations"], name: "maxIterations", in: 0...Int.max) ?? 50,
             deflection: arguments["deflection"]?.numberValue,
             apply: arguments["apply"]?.boolValue ?? false
         ).asCallToolResult()
@@ -3788,7 +3866,7 @@ func dispatch(
             renderPath: arguments["renderPath"]?.stringValue,
             chart: arguments["chart"]?.boolValue ?? false,
             chartPath: arguments["chartPath"]?.stringValue,
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "detect_mesh_features":
@@ -3808,12 +3886,13 @@ func dispatch(
         return await MeshFeatureTools.detectMeshFeatures(
             bodyId: bodyId,
             minAngleDegrees: minAngle,
-            maxRings: arguments["maxRings"]?.intValue ?? 64,
+            maxRings: try DrawingReadTools.optionalInt(
+                arguments["maxRings"], name: "maxRings", in: 1...Int.max) ?? 64,
             deflection: arguments["deflection"]?.numberValue,
             includePoints: arguments["includePoints"]?.boolValue ?? false,
             render: arguments["render"]?.boolValue ?? true,
             renderPath: arguments["renderPath"]?.stringValue,
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "fit_primitives":
@@ -3841,12 +3920,14 @@ func dispatch(
             zoneId: arguments["zoneId"]?.stringValue,
             strategy: strategy,
             inlierEpsilonMm: arguments["inlierEpsilonMm"]?.numberValue,
-            minSupportTriangles: arguments["minSupportTriangles"]?.intValue,
-            maxPrimitives: arguments["maxPrimitives"]?.intValue,
+            minSupportTriangles: try DrawingReadTools.optionalInt(
+                arguments["minSupportTriangles"], name: "minSupportTriangles", in: 1...Int.max),
+            maxPrimitives: try DrawingReadTools.optionalInt(
+                arguments["maxPrimitives"], name: "maxPrimitives", in: 0...Int.max),
             deflection: arguments["deflection"]?.numberValue,
             render: arguments["render"]?.boolValue ?? true,
             renderPath: arguments["renderPath"]?.stringValue,
-            options: parseRenderOptions(arguments["options"])
+            options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "measure_vertex_fit":
@@ -3859,8 +3940,10 @@ func dispatch(
         }
         return await VertexFitTools.measureVertexFit(
             fromBodyId: fromId, toBodyId: toId,
-            maxVertices: arguments["maxVertices"]?.intValue ?? 2000,
-            worstN: arguments["worstN"]?.intValue ?? 20,
+            maxVertices: try DrawingReadTools.optionalInt(
+                arguments["maxVertices"], name: "maxVertices", in: 1...Int.max) ?? 2000,
+            worstN: try DrawingReadTools.optionalInt(
+                arguments["worstN"], name: "worstN", in: 0...Int.max) ?? 20,
             includeAllVertices: arguments["includeAllVertices"]?.boolValue ?? false
         ).asCallToolResult()
 

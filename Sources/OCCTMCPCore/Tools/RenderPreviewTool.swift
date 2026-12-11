@@ -15,6 +15,11 @@ import simd
 
 public enum RenderPreviewTool {
 
+    /// The widest or tallest image a render takes, which is Metal's largest 2D texture side.
+    ///
+    /// Past it, and at 0 or below, texture creation ended the server's process.
+    static let maxImageSide = 16_384
+
     public struct Options {
         public var camera: CameraPreset
         public var cameraPosition: SIMD3<Float>?

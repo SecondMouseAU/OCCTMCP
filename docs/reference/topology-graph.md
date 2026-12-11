@@ -158,9 +158,9 @@ Local B-rep graph adjacency/selection query — returns a focused neighbourhood 
 |------|------|:--------:|-------------|
 | `brep_path` | string | yes | Absolute path to the BREP file. |
 | `query` | string (`"face-neighbors"` \| `"edge-faces"` \| `"vertex-edges"` \| `"face-adjacency"` \| `"edges-class"`) | yes | Which adjacency/selection query to run. |
-| `face` | integer | no | Face index (required for `face-neighbors`). Follows `shape.faces()` order and is checked against `shape.faces().count`. |
-| `edge` | integer | no | Edge index (required for `edge-faces`). TopologyGraph index. |
-| `vertex` | integer | no | Vertex index (required for `vertex-edges`). TopologyGraph index. |
+| `face` | integer (≥ 0) | no | Face index (required for `face-neighbors`). Follows `shape.faces()` order and is checked against `shape.faces().count`. |
+| `edge` | integer (≥ 0) | no | Edge index (required for `edge-faces`). TopologyGraph index. |
+| `vertex` | integer (≥ 0) | no | Vertex index (required for `vertex-edges`). TopologyGraph index. |
 | `class` | string (`"boundary"` \| `"non-manifold"` \| `"seam"` \| `"degenerate"`) | no | Edge class filter (required for `edges-class`). |
 
 **Returns** — Depends on `query`:

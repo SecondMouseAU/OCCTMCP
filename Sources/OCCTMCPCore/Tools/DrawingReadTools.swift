@@ -342,7 +342,7 @@ public enum DrawingReadTools {
     static func optionalBool(_ value: Value?, name: String) throws -> Bool? {
         guard let value = present(value) else { return nil }
         guard let bool = value.boolValue else {
-            throw ArgumentError(description: "`\(name)` must be true or false.")
+            throw mismatch(name, "true or false", got: typeName(value))
         }
         return bool
     }
@@ -361,7 +361,12 @@ public enum DrawingReadTools {
     ) throws -> Int? {
         guard let value = present(value) else { return nil }
         guard let int = value.intValue else {
-            throw ArgumentError(description: "`\(name)` must be an integer.")
+            // A decimal here is a fraction, or a whole number too large for an `Int`.
+            if case .double(let number) = value, number.isFinite {
+                let got = number == number.rounded() ? "a number out of range" : "a fraction"
+                throw mismatch(name, "an integer", got: got)
+            }
+            throw mismatch(name, "an integer", got: typeName(value))
         }
         guard range.contains(int) else {
             let bounds =
@@ -389,7 +394,7 @@ public enum DrawingReadTools {
     static func optionalNumber(_ value: Value?, name: String) throws -> Double? {
         guard let value = present(value) else { return nil }
         guard let number = value.numberValue, number.isFinite else {
-            throw ArgumentError(description: "`\(name)` must be a number.")
+            throw mismatch(name, "a number", got: typeName(value))
         }
         return number
     }
@@ -398,7 +403,7 @@ public enum DrawingReadTools {
     static func optionalString(_ value: Value?, name: String) throws -> String? {
         guard let value = present(value) else { return nil }
         guard let string = value.stringValue else {
-            throw ArgumentError(description: "`\(name)` must be a string.")
+            throw mismatch(name, "a string", got: typeName(value))
         }
         return string
     }
@@ -406,31 +411,31 @@ public enum DrawingReadTools {
     /// An optional array of strings; absent and JSON `null` are nil, anything else is an error.
     static func stringList(_ value: Value?, name: String) throws -> [String]? {
         guard let value, value != .null else { return nil }
+        let expected = "an array of strings"
         guard let array = value.arrayValue else {
-            throw ArgumentError(description: "`\(name)` must be an array of strings.")
+            throw mismatch(name, expected, got: typeName(value))
         }
-        let strings = array.compactMap { $0.stringValue }
-        guard strings.count == array.count else {
-            throw ArgumentError(description: "`\(name)` must be an array of strings.")
+        return try array.map { item in
+            guard let string = item.stringValue else {
+                throw mismatch(name, expected, got: "an array holding \(typeName(item))")
+            }
+            return string
         }
-        return strings
     }
 
     /// An optional array of numbers; absent and JSON `null` are nil, anything else is an error.
     static func numberList(_ value: Value?, name: String) throws -> [Double]? {
         guard let value, value != .null else { return nil }
+        let expected = "[xmin, ymin, xmax, ymax], an array of four numbers"
         guard let array = value.arrayValue else {
-            throw ArgumentError(
-                description: "`\(name)` must be [xmin, ymin, xmax, ymax], an array of four numbers."
-            )
+            throw mismatch(name, expected, got: typeName(value))
         }
-        let numbers = array.compactMap { $0.numberValue }
-        guard numbers.count == array.count else {
-            throw ArgumentError(
-                description: "`\(name)` must be [xmin, ymin, xmax, ymax], an array of four numbers."
-            )
+        return try array.map { item in
+            guard let number = item.numberValue else {
+                throw mismatch(name, expected, got: "an array holding \(typeName(item))")
+            }
+            return number
         }
-        return numbers
     }
 
     /// The dimension kinds `list_drawing_dimensions` filters on.

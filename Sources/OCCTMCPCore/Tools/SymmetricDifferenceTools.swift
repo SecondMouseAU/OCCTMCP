@@ -97,6 +97,10 @@ public enum SymmetricDifferenceTools {
     }
 
     public static let defaultMaxSamples = 300
+    /// The most sample points the tool call takes.
+    ///
+    /// Each one is a winding-number test of every triangle, so far more than this never returns.
+    static let maxRequestedSamples = 1_000_000
     /// Winding-number values within this of the nearest integer classify confidently; the rest
     /// are ambiguous.
     ///

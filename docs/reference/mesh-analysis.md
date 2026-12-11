@@ -96,7 +96,7 @@ Per-zone (or whole-body) loftable-extent map: slices along an axis at N stations
 | `bodyId` | string | yes | Body to sweep. |
 | `zoneId` | string | no | A `zone:<bodyId>#<n>` id from `segment_mesh_zones`. Slicing only the zone's own triangles keeps a neighbouring feature from polluting its verdict. Omit to sweep the whole body. |
 | `axis` | number[3] | no | `[x, y, z]` sweep axis. Default: see `axisSource` selection rules below. |
-| `stations` | integer (≥ 2) | no | Number of evenly-spaced cut planes across the zone/body's axis extent (2% end margin). Default 32. |
+| `stations` | integer (2 to 10000) | no | Number of evenly-spaced cut planes across the zone/body's axis extent (2% end margin). Default 32. |
 | `toleranceMm` | number | no | Within-tolerance verdict threshold on profile RMS (mm). Default 0.5. |
 | `lateralToleranceMm` | number | no | Within-tolerance verdict threshold on profile centroid offset (mm). Default: same as `toleranceMm`. |
 | `deflection` | number | no | Mesh linear deflection for a whole-body sweep. Default 0.5% of the body's bbox diagonal. Ignored (and warned) for a `zoneId`-scoped sweep, which always re-meshes at the zone's own segmentation deflection so `triangleIndices` stay valid. |
