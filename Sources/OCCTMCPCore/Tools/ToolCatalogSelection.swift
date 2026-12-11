@@ -44,9 +44,13 @@ enum ToolCatalogSelection {
         } else if let items = value.arrayValue, items.allSatisfy({ $0.stringValue != nil }) {
             wanted = items.compactMap(\.stringValue)
         } else {
+            let other = value.arrayValue?.first { $0.stringValue == nil }
+            let got =
+                other.map { "an array holding \(DrawingReadTools.typeName($0))" }
+                ?? DrawingReadTools.typeName(value)
             return .failure(
-                ArgumentError(
-                    description: "`tool` must be a tool name or an array of tool names."))
+                DrawingReadTools.mismatch(
+                    "tool", "a tool name or an array of tool names", got: got))
         }
         guard !wanted.isEmpty else {
             return .failure(
@@ -76,7 +80,9 @@ enum ToolCatalogSelection {
         of value: Value, in catalog: [Tool]
     ) -> Result<[Tool], ArgumentError> {
         guard let name = value.stringValue else {
-            return .failure(ArgumentError(description: "`family` must be a family name."))
+            return .failure(
+                DrawingReadTools.mismatch(
+                    "family", "a family name", got: DrawingReadTools.typeName(value)))
         }
         guard let tools = ToolFamilies.tools[name] else {
             return .failure(

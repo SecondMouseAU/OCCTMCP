@@ -1,5 +1,10 @@
 # Knowledge Log
 
+## 2026-12-11 (fix/346-argument-types)
+
+* **Update**: SecondMouseAU/OCCTMCP#346. **Behaviour change** in the Swift server: a call that succeeded with an argument of the wrong type is now an error. Every boolean, string, decimal and array argument, the members of `options`, `params`, `metadata`, `anchors` and `transform`, and the items of arrays were read as absent, or dropped from the list, when they had the wrong type; each is now an error that names the argument and says what was sent (`` `render` must be true or false, got a string. ``). A vector of the wrong length (`translate: [1, 2]`) was ignored and is an error. An `options.camera` or `options.displayMode` that is no name was ignored and is an error. A client that sends `"false"` for a boolean or `"5"` for a number gets an error where it got the default. Absent and JSON `null` still keep the default. A test walks the tool catalog and sends a wrong type for every argument of every tool, so a new argument is covered without a new test.
+* **Update**: [swift-server.md](components/swift-server.md): arguments are read through `ToolArguments`.
+
 ## 2026-12-11 (fix/322-argument-types)
 
 * **Update**: SecondMouseAU/OCCTMCP#326. **Behaviour change** in the Swift server: a `filter` key that does not apply to the entity is now an error in `query_topology` and `select_topology`, naming the key and the entity (`` `filter.minLength` does not apply to a face. A face takes ... ``). Any key is one on a `vertex`, and on `select_topology`'s `body`. Before, it was accepted and ignored, so the answer looked filtered and was the whole body. A caller that sends one combined filter for several kinds of entity gets an error now. A key whose value is `null` is still a key not sent, and an absent or empty `filter` is fine. The Node server passes `filter` to `occtkit` as before.

@@ -16,30 +16,31 @@ canonical 83-tool surface documented here; the **Node** server exposes a 37-tool
 notes its Node availability.
 
 **Numbers.** Wherever a tool takes a number, a whole number (`50000`) and a decimal (`50000.5`) read
-the same way: a JSON integer is not a different type to the server (SecondMouseAU/OCCTMCP#296). On
-the Swift server, a value of another type (a string, a boolean, an array, an object) is an error that
-names the field, never an ignored argument, for these: `select_topology`'s and `query_topology`'s
-`filter` bounds, `check_thickness`'s `minAcceptable`, `set_appearance`'s `opacity`, `roughness` and
-`metallic`, `transform_body`'s `scale`, `mirror_or_pattern`'s `params.totalAngle`,
-`generate_mesh`'s and `simplify_mesh`'s `linearDeflection` and `angularDeflection`,
-`simplify_mesh`'s `targetReduction` and `maxHausdorffDistance`, `set_assembly_metadata`'s
-`metadata.weight`, and the drawing tools' numeric arguments. A number inside an array (`color`,
-`translate`, `rotateAxisAngle`) is read the same way. `select_topology` and `query_topology` also
-refuse a `filter` that is not an object and a `limit` that is not a whole number of at least 1,
-naming the argument (SecondMouseAU/OCCTMCP#313), and a `filter` key that does not apply to the entity
-being asked about, naming both (SecondMouseAU/OCCTMCP#326).
+the same way: a JSON integer is not a different type to the server (SecondMouseAU/OCCTMCP#296).
+`select_topology` and `query_topology` refuse a `filter` that is not an object and a `limit` that is
+not a whole number of at least 1, naming the argument (SecondMouseAU/OCCTMCP#313), and a `filter`
+key that does not apply to the entity being asked about, naming both (SecondMouseAU/OCCTMCP#326).
 
-**Wrong types.** The same rule holds on the Swift server for **every whole-number argument and every
-object argument** of every tool (SecondMouseAU/OCCTMCP#322): the error names the argument and says
-what was sent, for example `` `since` must be an integer, got a string. `` A whole number may be
-written `5.0` or `1e3`; one below the argument's minimum, or above its maximum where it has one, is
-an error too (`` `since` must be at least 1. ``). The maximums are 10000 for `bins`, `sections`,
-`stations`, `bands`, `params.count` and `params.totalCount`, 16384 for `options.width` and
-`options.height`, and 1000000 for `symmetric_difference_volume`'s `maxSamples`. Absent and JSON
-`null` keep the default. The rule also covers `query_topology`'s `includeNeighbors`, `oppositeFaces`
-and `oppositeMethod`, and in the render `options` object its camera vectors and `displayMode`. A
-boolean, string, decimal or array argument that is not named in these two paragraphs may still be
-read as absent when its type is wrong.
+**Wrong types.** On the Swift server every argument of every tool is read as one type, and a value of
+another type is an error that names the argument and says what was sent, for example
+`` `since` must be an integer, got a string. `` (SecondMouseAU/OCCTMCP#322,
+SecondMouseAU/OCCTMCP#346). Nothing is converted or read as absent: `"false"` is not a boolean and
+`"5"` is not a number. The same holds for the members of an object argument that a tool reads
+(`options`, `params`, `metadata`, `anchors`, `transform`) and for the items of an array (`bodyIds`,
+`color`, `points`), which an error names as `params.origin` or `points[1]`. A vector must have the
+length its tool takes, and an `options.camera` or `options.displayMode` that is not one of the names
+is an error that lists them. Absent and JSON `null` keep the default.
+
+A whole number may be written `5.0` or `1e3`; one below the argument's minimum, or above its maximum
+where it has one, is an error too (`` `since` must be at least 1. ``). The maximums are 10000 for
+`bins`, `sections`, `stations`, `bands`, `params.count` and `params.totalCount`, 16384 for
+`options.width` and `options.height`, and 1000000 for `symmetric_difference_volume`'s `maxSamples`.
+
+Two things are outside this. The members of `apply_feature`'s `feature` and `generate_drawing`'s
+`spec` are decoded by OCCTSwift and DrawingComposer, so a wrong type there fails the call with their
+message, which may not name the member. And some strings of the right type that match no name still
+take the default: `signMode`, `samplingDensity`, `set_assembly_metadata`'s `scope`, `import_file`'s
+`format` and `options.background`.
 
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.
