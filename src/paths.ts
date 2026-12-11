@@ -1,5 +1,5 @@
 import { homedir, tmpdir } from "os";
-import { join } from "path";
+import { join, resolve } from "path";
 import { existsSync } from "fs";
 import { randomUUID } from "crypto";
 
@@ -31,6 +31,20 @@ export function outputDir(): string {
     return icloud;
   }
   return local;
+}
+
+/**
+ * The environment for an `occtkit run` child.
+ *
+ * The script it runs reads `OCCTSWIFT_OUTPUT_DIR`, not `OCCTMCP_OUTPUT_DIR`, so an override is handed
+ * down under that name (#344), as an absolute path: the script runs in the workspace's directory, not
+ * this process's. Without an override the environment is passed on as it is, and the child resolves
+ * the same default `outputDir` does.
+ */
+export function scriptEnvironment(): NodeJS.ProcessEnv {
+  const override = process.env.OCCTMCP_OUTPUT_DIR;
+  if (!override) return process.env;
+  return { ...process.env, OCCTSWIFT_OUTPUT_DIR: resolve(override) };
 }
 
 /** Path to the manifest.json trigger file. */

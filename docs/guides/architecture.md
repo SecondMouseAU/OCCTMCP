@@ -63,7 +63,7 @@ Because both servers write to the same directory, OCCTSwiftViewport's `ScriptWat
 5. Reads `manifest.json` back from the scene directory and returns it with any build output.
 6. Removes the temp file.
 
-The Node server does not stage: `occtkit` writes into the scene directory itself.
+The Node server does not stage: `occtkit` writes into the scene directory itself. With `OCCTMCP_OUTPUT_DIR` set, every `occtkit run` the Node server starts is given that directory, made absolute, as `OCCTSWIFT_OUTPUT_DIR`, the variable the script reads (SecondMouseAU/OCCTMCP#344). Without it the environment is passed on unchanged.
 
 The cold-start cost of the underlying SwiftPM workspace is significant on the first call, minutes on a clean machine; subsequent calls only compile the script. The Swift server puts no time limit on a call. The Node server gives the workspace build 10 minutes and each script run after it 2.
 

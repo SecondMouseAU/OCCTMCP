@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-11 (fix/343-344-node-runs)
+
+* **Update**: SecondMouseAU/OCCTMCP#344. The Node server now hands `OCCTMCP_OUTPUT_DIR` to every `occtkit run` it starts, as `OCCTSWIFT_OUTPUT_DIR`. Before this, a user who set only `OCCTMCP_OUTPUT_DIR` had `execute_script` write the scene to the default directory and read the manifest from the override, and a failed run left `run-failed.json` in the default directory. **Behaviour change**: with both variables set, `OCCTMCP_OUTPUT_DIR` now wins for the script. Without `OCCTMCP_OUTPUT_DIR` nothing changes.
+
 ## 2026-12-11 (fix/322-argument-types)
 
 * **Update**: SecondMouseAU/OCCTMCP#326. **Behaviour change** in the Swift server: a `filter` key that does not apply to the entity is now an error in `query_topology` and `select_topology`, naming the key and the entity (`` `filter.minLength` does not apply to a face. A face takes ... ``). Any key is one on a `vertex`, and on `select_topology`'s `body`. Before, it was accepted and ignored, so the answer looked filtered and was the whole body. A caller that sends one combined filter for several kinds of entity gets an error now. A key whose value is `null` is still a key not sent, and an absent or empty `filter` is fine. The Node server passes `filter` to `occtkit` as before.

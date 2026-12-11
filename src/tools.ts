@@ -3,7 +3,7 @@ import { readFile, readdir, writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { promisify } from "util";
-import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
+import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
 import {
   ensureScriptWorkspace,
@@ -119,6 +119,7 @@ async function executeOneShot(
       [...oc.baseArgs, "run", scriptPath],
       {
         cwd: oc.cwd,
+        env: scriptEnvironment(),
         timeout: timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
       }

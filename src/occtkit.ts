@@ -4,7 +4,7 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { promisify } from "util";
 import { unlink, writeFile } from "fs/promises";
-import { SCRIPTS_PROJECT, tempScriptPath } from "./paths.js";
+import { SCRIPTS_PROJECT, scriptEnvironment, tempScriptPath } from "./paths.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -116,6 +116,7 @@ async function buildScriptWorkspace(timeoutMs: number): Promise<void> {
     const oc = await resolveOcctkit();
     await execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
       cwd: oc.cwd,
+      env: scriptEnvironment(),
       timeout: timeoutMs,
       maxBuffer: 10 * 1024 * 1024,
     });

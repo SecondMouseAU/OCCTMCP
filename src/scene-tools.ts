@@ -3,7 +3,7 @@ import { existsSync } from "fs";
 import { execFile } from "child_process";
 import { join } from "path";
 import { promisify } from "util";
-import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
+import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
 
 const execFileAsync = promisify(execFile);
@@ -371,7 +371,12 @@ export async function exportScene(
     const { stdout, stderr } = await execFileAsync(
       oc.command,
       [...oc.baseArgs, "run", scriptPath],
-      { cwd: oc.cwd, timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+      {
+        cwd: oc.cwd,
+        env: scriptEnvironment(),
+        timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS,
+        maxBuffer: 10 * 1024 * 1024,
+      }
     );
     let fileSize = 0;
     if (existsSync(outputPath)) {

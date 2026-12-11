@@ -24,7 +24,10 @@ private stage directory, never the scene; when it succeeds, its manifest and BRE
 scene.
 
 **Server:** Swift + Node. The stage directory, the failure checks and the promotion described here
-are the Swift server's; the Node server runs `occtkit` against the scene directory as before.
+are the Swift server's; the Node server runs `occtkit` against the scene directory as before. With
+`OCCTMCP_OUTPUT_DIR` set, the Node server hands it to the script as `OCCTSWIFT_OUTPUT_DIR`, the
+variable `ScriptContext` reads, so the script writes the directory the server reads
+(SecondMouseAU/OCCTMCP#344).
 
 **Parameters**
 

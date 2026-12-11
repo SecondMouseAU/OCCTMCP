@@ -1,5 +1,6 @@
 import { spawn, ChildProcess } from "child_process";
 import { resolveOcctkit } from "./occtkit.js";
+import { scriptEnvironment } from "./paths.js";
 
 export interface ServeEnvelope {
   ok: boolean;
@@ -77,8 +78,11 @@ export class ServeProcess {
   private async spawnChild(): Promise<void> {
     const oc = await resolveOcctkit();
     const args = [...oc.baseArgs, "run", "--serve"];
+    // The environment is fixed here for the child's whole life; OCCTMCP_OUTPUT_DIR, which it carries,
+    // is likewise set once for the life of the server.
     const child = spawn(oc.command, args, {
       cwd: oc.cwd,
+      env: scriptEnvironment(),
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
