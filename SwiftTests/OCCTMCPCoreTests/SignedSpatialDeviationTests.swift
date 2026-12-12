@@ -582,12 +582,13 @@ struct SignedSpatialDeviationTests {
             let options = try #require(signMode["enum"]?.arrayValue).compactMap(\.stringValue)
             #expect(options.sorted() == ["nearest", "robust"])
         }
-        // Absent or unparseable ⇒ the mode that can't silently invert a sign.
-        #expect(parseSignMode(nil) == .robust)
-        #expect(parseSignMode(.string("robust")) == .robust)
-        #expect(parseSignMode(.string("nearest")) == .nearest)
-        #expect(parseSignMode(.string("Nearest")) == .robust)
-        #expect(parseSignMode(.int(3)) == .robust)
+        // Absent or unrecognised: the mode that can't silently invert a sign.
+        #expect(try parseSignMode(nil) == .robust)
+        #expect(try parseSignMode(.string("robust")) == .robust)
+        #expect(try parseSignMode(.string("nearest")) == .nearest)
+        #expect(try parseSignMode(.string("Nearest")) == .robust)
+        // A value that is not a string is refused (SecondMouseAU/OCCTMCP#346).
+        #expect(throws: DrawingReadTools.ArgumentError.self) { try parseSignMode(.int(3)) }
     }
 
     @Test("robust sign flags ambiguous rather than guess when no counterpart exists")

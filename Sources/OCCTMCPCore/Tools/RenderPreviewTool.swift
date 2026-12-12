@@ -60,7 +60,7 @@ public enum RenderPreviewTool {
         }
     }
 
-    public enum CameraPreset: String {
+    public enum CameraPreset: String, CaseIterable {
         case iso, front, back, top, bottom, left, right
         var standardView: StandardView {
             switch self {

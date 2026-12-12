@@ -73,7 +73,7 @@ Add a visual annotation primitive (trihedron, work plane, axis, or point cloud) 
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `kind` | string (`"trihedron"` \| `"workPlane"` \| `"axis"` \| `"pointCloud"`) | yes | Primitive type. Determines the required shape of `params`. |
-| `params` | object | yes | Kind-specific parameters. `trihedron`: `{origin, axisLength}`; `workPlane`: `{origin, normal, size, color}`; `axis`: `{from, to, color, radius}`; `pointCloud`: `{points, colors?, pointRadius}`. |
+| `params` | object | yes | Kind-specific parameters. `trihedron`: `{origin, axisLength}`; `workPlane`: `{origin, normal, size, color}`; `axis`: `{from, to, color, radius}`; `pointCloud`: `{points, colors?, pointRadius, defaultColor?}`. Points and directions are `[x, y, z]`. `color` is `[r, g, b, a]` on a `workPlane` and `[r, g, b]` on an `axis`, `defaultColor` is `[r, g, b, a]`, and each entry of `colors` is `[r, g, b]` or `[r, g, b, a]`. A member of another type or length is an error. |
 | `id` | string | no | Stable identifier for this primitive; auto-generated if omitted. |
 
 **Returns** — Confirmation with the assigned `id` and the persisted primitive record.
@@ -89,7 +89,7 @@ Add a visual annotation primitive (trihedron, work plane, axis, or point cloud) 
     "origin": [0, 0, 50],
     "normal": [0, 0, 1],
     "size": 40,
-    "color": "cyan"
+    "color": [0, 1, 1, 0.25]
   }
 }
 ```

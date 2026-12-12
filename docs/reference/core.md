@@ -39,6 +39,12 @@ A script that exits non-zero, calls `ctx.fail(_:)` (its message follows `Reason:
 that cannot be read, or lists a file it did not write, fails the call and leaves the scene as it was.
 A script that never calls `ctx.emit()` succeeds, says it wrote no manifest and changes nothing.
 
+Overlapping calls, from one server or several, each build and run their own script: on the Swift
+server a build waits for any other build in the shared workspace, and each call runs a copy of its
+own program (SecondMouseAU/OCCTMCP#347). Running scripts do not wait for each other, and one that
+never ends holds up no other call. Each clean run still replaces the whole scene, so of two that
+overlap, the scene is what the one that finished last built.
+
 **Example**
 
 ```json

@@ -44,21 +44,36 @@ extension DrawingReadTools {
 
     /// An optional array of three finite numbers, with the same absent and `null` rule.
     static func optionalVector3(_ value: Value?, name: String) throws -> SIMD3<Double>? {
+        try optionalNumbers(
+            value, name: name, counts: 3...3, expected: "an array of three numbers"
+        ).map { SIMD3($0[0], $0[1], $0[2]) }
+    }
+
+    /// An optional array of finite numbers whose length is in `counts`.
+    static func optionalNumbers(
+        _ value: Value?, name: String, counts: ClosedRange<Int>, expected: String
+    ) throws -> [Double]? {
         guard let value = present(value) else { return nil }
-        let expected = "an array of three numbers"
         guard let items = value.arrayValue else {
             throw mismatch(name, expected, got: typeName(value))
         }
-        guard items.count == 3 else {
+        guard counts.contains(items.count) else {
             let values = items.count == 1 ? "1 value" : "\(items.count) values"
             throw mismatch(name, expected, got: "an array of \(values)")
         }
-        let numbers = try items.map { item in
+        return try items.map { item in
             guard let number = item.numberValue, number.isFinite else {
                 throw mismatch(name, expected, got: "an array holding \(typeName(item))")
             }
             return number
         }
-        return SIMD3(numbers[0], numbers[1], numbers[2])
+    }
+
+    /// Check the type of one end of a `measure_drawing` measurement: an entity id or a point.
+    static func checkEnd(_ value: Value?, name: String) throws {
+        guard let value = present(value), value.stringValue == nil else { return }
+        _ = try optionalNumbers(
+            value, name: name, counts: 2...3,
+            expected: "an entity id or a point [x, y] or [x, y, z]")
     }
 }
