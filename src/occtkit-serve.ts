@@ -1,5 +1,6 @@
 import { spawn, ChildProcess } from "child_process";
 import { resolveOcctkit } from "./occtkit.js";
+import { scriptEnvironment } from "./paths.js";
 
 export interface ServeEnvelope {
   ok: boolean;
@@ -39,6 +40,12 @@ export class ServeProcess {
     return this.supported;
   }
 
+  /**
+   * Has the serve child run one script.
+   *
+   * The child writes the same workspace as every other `occtkit run`, so the caller holds the script
+   * lock (`withScriptLock`) from before this call until it has the answer (#343).
+   */
   async send(scriptPath: string, timeoutMs = 120_000): Promise<ServeEnvelope> {
     if (!this.supported) {
       throw new Error("occtkit --serve marked unsupported earlier this session");
@@ -77,8 +84,11 @@ export class ServeProcess {
   private async spawnChild(): Promise<void> {
     const oc = await resolveOcctkit();
     const args = [...oc.baseArgs, "run", "--serve"];
+    // The environment is fixed here for the child's whole life; OCCTMCP_OUTPUT_DIR, which it carries,
+    // is likewise set once for the life of the server.
     const child = spawn(oc.command, args, {
       cwd: oc.cwd,
+      env: scriptEnvironment(),
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;

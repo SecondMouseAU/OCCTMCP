@@ -1,10 +1,11 @@
 import { readFile, writeFile, unlink, readdir } from "fs/promises";
 import { existsSync } from "fs";
 import { execFile } from "child_process";
-import { join } from "path";
+import { join, resolve } from "path";
 import { promisify } from "util";
-import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
+import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
+import { withScriptLock } from "./script-lock.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -309,19 +310,8 @@ function swiftStringLiteral(s: string): string {
 /** The limit on one export once the script workspace is built: compiling the script and writing the file. */
 export const EXPORT_RUN_TIMEOUT_MS = 180_000;
 
-export async function exportScene(
-  format: string,
-  outputPath: string,
-  bodyIds?: string[],
-  limits: ScriptLimits = {}
-): Promise<ToolResult> {
-  const fmt = format.toLowerCase();
-  const exporter = EXPORTERS[fmt];
-  if (!exporter) {
-    return text(
-      `Unknown format: ${format}. Supported: ${Object.keys(EXPORTERS).join(", ")}.`
-    );
-  }
+/** The scene's bodies an export takes, or the result that says why there are none to take. */
+async function bodiesToExport(bodyIds?: string[]): Promise<Body[] | ToolResult> {
   if (!existsSync(manifestPath())) return noScene();
 
   const m = await readManifest();
@@ -338,10 +328,19 @@ export async function exportScene(
   if (bodies.length === 0) {
     return text("No bodies to export.");
   }
+  return bodies;
+}
 
+/** The Swift script that loads `bodies` and writes them, as one compound, to `outputPath`. */
+function exportScript(
+  bodies: Body[],
+  outputPath: string,
+  exporter: (varName: string, urlVar: string) => string
+): string {
   const dir = outputDir();
   const loadLines = bodies.map((b, i) => {
-    const path = swiftStringLiteral(join(dir, b.file));
+    // Absolute: the script runs in the workspace's directory, not this process's.
+    const path = swiftStringLiteral(resolve(dir, b.file));
     return `let s${i} = try Shape.loadBREP(fromPath: ${path})`;
   });
   const arr = bodies.map((_, i) => `s${i}`).join(", ");
@@ -351,7 +350,7 @@ export async function exportScene(
   const outUrl = swiftStringLiteral(outputPath);
   const exportCall = exporter("exportShape", `URL(fileURLWithPath: ${outUrl})`);
 
-  const code = [
+  return [
     "import OCCTSwift",
     "import Foundation",
     "",
@@ -361,29 +360,57 @@ export async function exportScene(
     `print("Wrote ${outputPath}")`,
     "",
   ].join("\n");
+}
+
+export async function exportScene(
+  format: string,
+  outputPath: string,
+  bodyIds?: string[],
+  limits: ScriptLimits = {}
+): Promise<ToolResult> {
+  const fmt = format.toLowerCase();
+  const exporter = EXPORTERS[fmt];
+  if (!exporter) {
+    return text(
+      `Unknown format: ${format}. Supported: ${Object.keys(EXPORTERS).join(", ")}.`
+    );
+  }
+  // Checked before anything is built or waited for, so a call that cannot work is answered at once.
+  const asCalled = await bodiesToExport(bodyIds);
+  if (!Array.isArray(asCalled)) return asCalled;
 
   const scriptPath = tempScriptPath();
-  await writeFile(scriptPath, code, "utf-8");
-
   try {
-    await ensureScriptWorkspace(limits.buildTimeoutMs);
+    await ensureScriptWorkspace(limits.buildTimeoutMs, limits.lockWaitMs);
     const oc = await resolveOcctkit();
-    const { stdout, stderr } = await execFileAsync(
-      oc.command,
-      [...oc.baseArgs, "run", scriptPath],
-      { cwd: oc.cwd, timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
-    );
-    let fileSize = 0;
-    if (existsSync(outputPath)) {
-      const { statSync } = await import("fs");
-      fileSize = statSync(outputPath).size;
-    }
-    const tail = (stderr || "").trim();
-    return text(
-      `Exported ${bodies.length} bodies → ${outputPath} (${format}, ${fileSize} bytes).\n` +
-        (stdout?.trim() ? `\n${stdout.trim()}` : "") +
-        (tail ? `\n\nstderr:\n${tail}` : "")
-    );
+    return await withScriptLock(async () => {
+      // Read again in this call's turn: a script run it waited for may have replaced the scene.
+      const bodies = await bodiesToExport(bodyIds);
+      if (!Array.isArray(bodies)) return bodies;
+      await writeFile(scriptPath, exportScript(bodies, outputPath, exporter), "utf-8");
+
+      const { stdout, stderr } = await execFileAsync(
+        oc.command,
+        [...oc.baseArgs, "run", scriptPath],
+        {
+          cwd: oc.cwd,
+          env: scriptEnvironment(),
+          timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS,
+          maxBuffer: 10 * 1024 * 1024,
+        }
+      );
+      let fileSize = 0;
+      if (existsSync(outputPath)) {
+        const { statSync } = await import("fs");
+        fileSize = statSync(outputPath).size;
+      }
+      const tail = (stderr || "").trim();
+      return text(
+        `Exported ${bodies.length} bodies → ${outputPath} (${format}, ${fileSize} bytes).\n` +
+          (stdout?.trim() ? `\n${stdout.trim()}` : "") +
+          (tail ? `\n\nstderr:\n${tail}` : "")
+      );
+    }, limits.lockWaitMs);
   } catch (err: unknown) {
     const e = err as { stdout?: string; stderr?: string; message?: string };
     const out = [e.stdout?.trim(), e.stderr?.trim()].filter(Boolean).join("\n");

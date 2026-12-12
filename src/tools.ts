@@ -3,8 +3,9 @@ import { readFile, readdir, writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { promisify } from "util";
-import { outputDir, manifestPath, tempScriptPath } from "./paths.js";
+import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
+import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
 import {
   ensureScriptWorkspace,
   filterBuildOutput,
@@ -30,6 +31,12 @@ let lastScriptCode: string | undefined;
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
+/** The result for a script that never got to run. */
+function notRun(err: unknown): ToolResult {
+  const msg = err instanceof Error ? err.message : String(err);
+  return { content: [{ type: "text" as const, text: `Script failed.\n\n${msg}` }] };
+}
+
 export async function executeScript(
   code: string,
   description?: string,
@@ -46,29 +53,35 @@ export async function executeScript(
     // Built first, under its own limit, so the build is not inside the run limit (#339). A failure
     // here is reported as the workspace's: the caller's script has not been compiled yet.
     try {
-      await ensureScriptWorkspace(limits.buildTimeoutMs);
+      await ensureScriptWorkspace(limits.buildTimeoutMs, limits.lockWaitMs);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return { content: [{ type: "text" as const, text: `Script failed.\n\n${msg}` }] };
+      return notRun(err);
     }
-    // Taken after the build, which can take minutes: other tools can change the scene meanwhile.
-    await snapshotScene();
+    // The workspace is this call's alone from here until its run has been reported, the one-shot
+    // fallback included (#343). Reading the manifest is inside too, so it is this run's.
+    return await withScriptLock(async () => {
+      // Taken after the waits, which can take minutes: other tools can change the scene meanwhile.
+      await snapshotScene();
 
-    if (!serveDisabled()) {
-      const serve = getServeProcess();
-      if (serve.isSupported()) {
-        try {
-          const env = await serve.send(scriptPath, runTimeoutMs);
-          return await formatServeResult(env, description);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          process.stderr.write(
-            `[occtmcp] serve mode failed (${msg}); falling back to one-shot occtkit run\n`
-          );
+      if (!serveDisabled()) {
+        const serve = getServeProcess();
+        if (serve.isSupported()) {
+          try {
+            const env = await serve.send(scriptPath, runTimeoutMs);
+            return await formatServeResult(env, description);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            process.stderr.write(
+              `[occtmcp] serve mode failed (${msg}); falling back to one-shot occtkit run\n`
+            );
+          }
         }
       }
-    }
-    return await executeOneShot(scriptPath, runTimeoutMs, description);
+      return await executeOneShot(scriptPath, runTimeoutMs, description);
+    }, limits.lockWaitMs);
+  } catch (err) {
+    if (err instanceof ScriptLockTimeout) return notRun(err);
+    throw err;
   } finally {
     await unlink(scriptPath).catch(() => {});
   }
@@ -119,6 +132,7 @@ async function executeOneShot(
       [...oc.baseArgs, "run", scriptPath],
       {
         cwd: oc.cwd,
+        env: scriptEnvironment(),
         timeout: timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
       }

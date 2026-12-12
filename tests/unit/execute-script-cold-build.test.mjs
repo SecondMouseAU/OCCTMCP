@@ -32,6 +32,7 @@ import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
+import { useAccountHome } from "./helpers/account-home.mjs";
 
 const FAKE_OCCTKIT_SOURCE = `#!/usr/bin/env node
 const { readFileSync, writeFileSync, appendFileSync, existsSync } = require("node:fs");
@@ -95,6 +96,7 @@ let stateDir;
 let sceneDir;
 let originalPath;
 let fakePath;
+let restoreAccountHome;
 let executeScript;
 let sceneTools;
 let serveModule;
@@ -114,6 +116,7 @@ before(async () => {
   const bin = join(root, "bin");
   const home = join(root, "home"); // no sibling OCCTSwiftScripts for resolveOcctkit to fall back to
   for (const dir of [stateDir, sceneDir, bin, home]) mkdirSync(dir);
+  restoreAccountHome = useAccountHome(home); // where the lock around `occtkit run` goes
 
   writeFileSync(join(bin, "occtkit"), FAKE_OCCTKIT_SOURCE);
   chmodSync(join(bin, "occtkit"), 0o755);
@@ -133,6 +136,7 @@ before(async () => {
 
 after(() => {
   serveModule.getServeProcess().shutdown();
+  restoreAccountHome();
   childProcess.execFile = realExecFile;
   syncBuiltinESMExports();
   process.env.PATH = originalPath;

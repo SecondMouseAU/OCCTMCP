@@ -115,12 +115,15 @@ function trailingJSON(toolResult) {
 }
 
 describe("canonical chain", () => {
-  // The execute_script tests stay first: theirs is the first script run of this process, so on a
-  // clean runner it is the one that waits for the script workspace to build (#339).
-  it("execute_script runs a first script, building the workspace before it", async () => {
-    // Where the script's ScriptContext writes, so the seeded scene is left alone.
-    SCRIPT_OUTPUT_DIR = mkdtempSync(join(tmpdir(), "occtmcp-itest-script-"));
-    process.env.OCCTSWIFT_OUTPUT_DIR = SCRIPT_OUTPUT_DIR;
+  // The script writes where OCCTMCP_OUTPUT_DIR points (#344), through the serve child and through a
+  // one-shot run. OCCTSWIFT_OUTPUT_DIR names a second tempdir: the override has to win over it, and a
+  // script that did not get the override would land there, not in this machine's own scene.
+  async function scriptWritesToTheOverride(description) {
+    // A directory of its own, so the seeded scene is left alone.
+    SCRIPT_OUTPUT_DIR ??= mkdtempSync(join(tmpdir(), "occtmcp-itest-script-"));
+    const elsewhere = join(SCRIPT_OUTPUT_DIR, "not-the-override");
+    process.env.OCCTMCP_OUTPUT_DIR = SCRIPT_OUTPUT_DIR;
+    process.env.OCCTSWIFT_OUTPUT_DIR = elsewhere;
     try {
       const r = await tools.executeScript(
         [
@@ -132,7 +135,7 @@ describe("canonical chain", () => {
           '    throw ScriptError.message("box failed")',
           "}",
           'try ctx.add(box, id: "cube", color: ScriptContext.Colors.steel, name: "Cube")',
-          'try ctx.emit(description: "10 mm steel cube")',
+          `try ctx.emit(description: "${description}")`,
           'print("occtmcp itest: emitted")',
           "",
         ].join("\n")
@@ -140,9 +143,27 @@ describe("canonical chain", () => {
       assert.match(r.content[0].text, /^Script executed successfully\./);
       assert.match(r.content[0].text, /occtmcp itest: emitted/);
       const emitted = JSON.parse(readFileSync(join(SCRIPT_OUTPUT_DIR, "manifest.json"), "utf-8"));
+      assert.equal(emitted.description, description);
       assert.deepEqual(emitted.bodies.map((b) => b.id), ["cube"]);
+      assert.equal(existsSync(elsewhere), false);
     } finally {
+      process.env.OCCTMCP_OUTPUT_DIR = SCENE_DIR;
       delete process.env.OCCTSWIFT_OUTPUT_DIR;
+    }
+  }
+
+  // The execute_script tests stay first: theirs is the first script run of this process, so on a
+  // clean runner it is the one that waits for the script workspace to build (#339).
+  it("execute_script runs a first script, building the workspace before it", async () => {
+    await scriptWritesToTheOverride("10 mm steel cube, served");
+  });
+
+  it("execute_script writes to the override in a one-shot run too", async () => {
+    process.env.OCCTMCP_OCCTKIT_NO_SERVE = "1";
+    try {
+      await scriptWritesToTheOverride("10 mm steel cube, one shot");
+    } finally {
+      delete process.env.OCCTMCP_OCCTKIT_NO_SERVE;
     }
   });
 

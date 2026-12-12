@@ -24,7 +24,10 @@ private stage directory, never the scene; when it succeeds, its manifest and BRE
 scene.
 
 **Server:** Swift + Node. The stage directory, the failure checks and the promotion described here
-are the Swift server's; the Node server runs `occtkit` against the scene directory as before.
+are the Swift server's; the Node server runs `occtkit` against the scene directory as before. With
+`OCCTMCP_OUTPUT_DIR` set, the Node server hands it to the script as `OCCTSWIFT_OUTPUT_DIR`, the
+variable `ScriptContext` reads, so the script writes the directory the server reads
+(SecondMouseAU/OCCTMCP#344).
 
 **Parameters**
 
@@ -92,6 +95,15 @@ start is ~60 s on the first call (full SPM build of OCCTSwift); subsequent calls
 are ~1–2 s incremental. On a clean machine the first build takes minutes. The Node server does it first, under a 10 minute limit of its own, and then gives each script run 2 minutes; a failed build is reported as the workspace's and the next call tries again. The Swift server sets no limit. Fallible OCCTSwift factories return optionals: unwrap with `guard let`,
 never force-unwrap. Boolean operators on `Shape`: `a - b` subtract, `a + b` union, `a & b`
 intersect. The manifest write triggers the OCCTSwiftViewport live 3D reload.
+
+`occtkit run` builds every script in one workspace per user account, so the Node server starts one
+run at a time, across all Node servers of the account (SecondMouseAU/OCCTMCP#343). It holds a lock
+on `~/.occtswift-scripts/runner-cache/occtmcp-run.lock` for each run, `export_scene`'s included.
+Calls to one server take their turns in the order made; between servers there is no order. The wait
+is not counted in a call's own time limit, and after 15 minutes behind another server the call fails
+with an error naming the lock. The operating system drops the lock when its holder's process ends, so
+there is no stale lock to delete. The lock does not cover an `occtkit run` started by anything other
+than the Node server, nor what a killed server or a run past its limit leaves running.
 
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 
