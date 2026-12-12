@@ -926,7 +926,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "add_scene_primitive",
             description:
-                "Add a Trihedron / WorkPlane / Axis / PointCloud annotation to <output_dir>/annotations.json. render_preview overlays it. params shape mirrors the OCCTSwiftAIS init: trihedron {origin,axisLength}; workPlane {origin,normal,size,color}; axis {from,to,color,radius}; pointCloud {points,colors?,pointRadius}.",
+                "Add a Trihedron / WorkPlane / Axis / PointCloud annotation to <output_dir>/annotations.json. render_preview overlays it. params shape mirrors the OCCTSwiftAIS init: trihedron {origin,axisLength}; workPlane {origin,normal,size,color:[r,g,b,a]}; axis {from,to,color:[r,g,b],radius}; pointCloud {points,colors?,pointRadius}.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -2556,42 +2556,35 @@ func toAnyCodable(_ value: Value) -> AnyCodable {
     }
 }
 
-/// `.robust` unless the caller explicitly asks for `"nearest"`: an unparseable
-/// or absent value gets the mode that can't invert a sign silently (#72).
-func parseSignMode(_ value: Value?) -> DeviationTools.SignMode {
-    guard let raw = value?.stringValue, let mode = DeviationTools.SignMode(rawValue: raw) else {
-        return .robust
-    }
-    return mode
+/// `.robust` unless the caller asks for `"nearest"`: an unrecognised or absent value gets the
+/// mode that can't invert a sign silently (#72).
+func parseSignMode(_ value: Value?) throws -> DeviationTools.SignMode {
+    let raw = try DrawingReadTools.optionalString(value, name: "signMode")
+    return raw.flatMap(DeviationTools.SignMode.init(rawValue:)) ?? .robust
 }
 
 func parseRenderOptions(_ value: Value?) throws -> RenderPreviewTool.Options {
     var opts = RenderPreviewTool.Options()
-    guard let o = try DrawingReadTools.optionalObject(value, name: "options") else { return opts }
-    if let s = o["camera"]?.stringValue, let p = RenderPreviewTool.CameraPreset(rawValue: s) {
-        opts.camera = p
+    guard let fields = try DrawingReadTools.optionalObject(value, name: "options") else {
+        return opts
+    }
+    let o = ToolArguments(fields, in: "options")
+    if let camera = try o.choice("camera", of: RenderPreviewTool.CameraPreset.allCases) {
+        opts.camera = camera
     }
     func vec3(_ key: String) throws -> SIMD3<Float>? {
-        try DrawingReadTools.optionalVector3(o[key], name: "options.\(key)").map {
-            SIMD3<Float>($0)
-        }
+        try o.vector3(key).map { SIMD3<Float>($0) }
     }
     opts.cameraPosition = try vec3("cameraPosition")
     opts.cameraTarget = try vec3("cameraTarget")
     opts.cameraUp = try vec3("cameraUp")
     let side = 1...RenderPreviewTool.maxImageSide
-    if let n = try DrawingReadTools.optionalInt(o["width"], name: "options.width", in: side) {
-        opts.width = n
+    if let n = try o.int("width", in: side) { opts.width = n }
+    if let n = try o.int("height", in: side) { opts.height = n }
+    if let mode = try o.choice("displayMode", of: DisplayMode.allCases) {
+        opts.displayMode = mode
     }
-    if let n = try DrawingReadTools.optionalInt(o["height"], name: "options.height", in: side) {
-        opts.height = n
-    }
-    if let s = try DrawingReadTools.optionalString(o["displayMode"], name: "options.displayMode"),
-        let m = DisplayMode(rawValue: s)
-    {
-        opts.displayMode = m
-    }
-    if let s = o["background"]?.stringValue {
+    if let s = try o.string("background") {
         switch s {
         case "light": opts.background = .light
         case "dark": opts.background = .dark
@@ -2599,7 +2592,7 @@ func parseRenderOptions(_ value: Value?) throws -> RenderPreviewTool.Options {
         default: opts.background = .hex(s)
         }
     }
-    if let b = o["renderAnnotations"]?.boolValue {
+    if let b = try o.bool("renderAnnotations") {
         opts.renderAnnotations = b
     }
     return opts
@@ -2626,100 +2619,97 @@ func dispatch(
 
 /// The built-in tool `callName`.
 ///
-/// Throws a `DrawingReadTools.ArgumentError` for an argument of the wrong type or out of range.
+/// Throws a `DrawingReadTools.ArgumentError` for an argument of the wrong type or out of range,
+/// before the tool runs, so every argument is read through `ToolArguments` and never with a
+/// `Value` accessor, which gives nil for a wrong type as it does for an absent argument.
 private func dispatchBuiltIn(
     callName: String, arguments: [String: Value], extraTools: [ExtraTool]
 ) async throws -> CallTool.Result {
+    let args = ToolArguments(arguments)
     switch callName {
     case "ping":
         return ToolText("pong").asCallToolResult()
 
     case "show_bounding_box":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("show_bounding_box requires `bodyId`.", isError: true)
                 .asCallToolResult()
         }
         return await GapFillerTools.showBoundingBox(
             bodyId: bodyId,
-            primitiveId: arguments["primitiveId"]?.stringValue
+            primitiveId: try args.string("primitiveId")
         ).asCallToolResult()
 
     case "diff_overlay":
-        let since =
-            try DrawingReadTools.optionalInt(
-                arguments["since"], name: "since", in: 1...Int.max) ?? 1
+        let since = try args.int("since", in: 1...Int.max) ?? 1
         return await GapFillerTools.diffOverlay(since: since).asCallToolResult()
 
     case "select_by_feature":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("select_by_feature requires `bodyId`.", isError: true)
                 .asCallToolResult()
         }
-        let kinds = arguments["kinds"]?.arrayValue?.compactMap { $0.stringValue }
+        let kinds = try args.strings("kinds")
         return await GapFillerTools.selectByFeature(bodyId: bodyId, kinds: kinds).asCallToolResult()
 
     case "add_dimension":
-        guard let kindStr = arguments["kind"]?.stringValue,
+        guard let kindStr = try args.string("kind"),
             let kind = AnnotationsTools.DimensionKind(rawValue: kindStr)
         else {
             return ToolText("add_dimension requires `kind`.", isError: true).asCallToolResult()
         }
-        var anchors: [String: String] = [:]
-        if let a = try DrawingReadTools.optionalObject(arguments["anchors"], name: "anchors") {
-            for (k, v) in a {
-                if let s = v.stringValue { anchors[k] = s }
-            }
-        }
         return await AnnotationsTools.addDimension(
             kind: kind,
-            anchors: anchors,
-            label: arguments["label"]?.stringValue,
-            showDiameter: arguments["showDiameter"]?.boolValue ?? false,
-            id: arguments["id"]?.stringValue
+            anchors: try args.stringMap("anchors") ?? [:],
+            label: try args.string("label"),
+            showDiameter: try args.bool("showDiameter") ?? false,
+            id: try args.string("id")
         ).asCallToolResult()
 
     case "add_scene_primitive":
-        guard let kindStr = arguments["kind"]?.stringValue,
+        guard let kindStr = try args.string("kind"),
             let kind = AnnotationsTools.PrimitiveKind(rawValue: kindStr)
         else {
             return ToolText("add_scene_primitive requires `kind`.", isError: true)
                 .asCallToolResult()
         }
-        let fields = try DrawingReadTools.optionalObject(arguments["params"], name: "params")
-        let params = (fields ?? [:]).mapValues(toAnyCodable)
+        let params = try args.object("params")
+        if let params { try AnnotationsTools.checkParams(params, kind: kind) }
         return await AnnotationsTools.addScenePrimitive(
-            kind: kind, params: params,
-            id: arguments["id"]?.stringValue
+            kind: kind, params: (params?.values ?? [:]).mapValues(toAnyCodable),
+            id: try args.string("id")
         ).asCallToolResult()
 
     case "remove_scene_annotation":
-        guard let id = arguments["id"]?.stringValue else {
+        guard let id = try args.string("id") else {
             return ToolText("remove_scene_annotation requires `id`.", isError: true)
                 .asCallToolResult()
         }
         return await AnnotationsTools.removeSceneAnnotation(id: id).asCallToolResult()
 
     case "remap_selection":
-        guard let ids = arguments["selectionIds"]?.arrayValue?.compactMap({ $0.stringValue }),
-            !ids.isEmpty
-        else {
+        let ids = try args.strings("selectionIds")
+        let tol = try args.number("toleranceMmFraction") ?? 0.01
+        guard let ids, !ids.isEmpty else {
             return ToolText("remap_selection requires `selectionIds` array.", isError: true)
                 .asCallToolResult()
         }
-        let tol = arguments["toleranceMmFraction"]?.numberValue ?? 0.01
         return await RemapTools.remapSelection(
             selectionIds: ids, toleranceMmFraction: tol
         ).asCallToolResult()
 
     case "find_correspondences":
-        guard let ids = arguments["sourceSelectionIds"]?.arrayValue?.compactMap({ $0.stringValue }),
-            !ids.isEmpty
-        else {
+        let ids = try args.strings("sourceSelectionIds")
+        let target = try args.string("targetBodyId")
+        let tol = try args.number("toleranceMmFraction") ?? 0.01
+        let transformMembers = try args.object("transform")
+        if let transformMembers { try CorrespondenceTools.checkTransform(transformMembers) }
+        guard let ids, !ids.isEmpty else {
             return ToolText(
                 "find_correspondences requires `sourceSelectionIds` array.", isError: true
             ).asCallToolResult()
         }
-        guard let targetId = arguments["targetBodyId"]?.stringValue else {
+        guard let targetId = target else {
             return ToolText("find_correspondences requires `targetBodyId`.", isError: true)
                 .asCallToolResult()
         }
@@ -2727,9 +2717,7 @@ private func dispatchBuiltIn(
         // to provenance metadata (mirror_or_pattern emits this) and
         // then bbox-translation inference when omitted.
         var transform: CorrespondenceTools.TransformHint?
-        if let fields = try DrawingReadTools.optionalObject(
-            arguments["transform"], name: "transform")
-        {
+        if let fields = transformMembers?.values {
             do {
                 let data = try JSONEncoder().encode(Value.object(fields))
                 transform = try JSONDecoder().decode(
@@ -2741,7 +2729,6 @@ private func dispatchBuiltIn(
                 ).asCallToolResult()
             }
         }
-        let tol = arguments["toleranceMmFraction"]?.numberValue ?? 0.01
         return await CorrespondenceTools.findCorrespondences(
             sourceSelectionIds: ids,
             targetBodyId: targetId,
@@ -2759,29 +2746,23 @@ private func dispatchBuiltIn(
         return await RegistryIntrospectionTools.listAnnotations().asCallToolResult()
 
     case "auto_dimension":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("auto_dimension requires `bodyId`.", isError: true).asCallToolResult()
         }
         return await AutoDimensionTool.autoDimension(
             bodyId: bodyId,
-            showDiameter: arguments["showDiameter"]?.boolValue ?? false
+            showDiameter: try args.bool("showDiameter") ?? false
         ).asCallToolResult()
 
     case "select_topology":
-        guard let bodyId = arguments["bodyId"]?.stringValue,
-            let kind = arguments["kind"]?.stringValue
+        guard let bodyId = try args.string("bodyId"),
+            let kind = try args.string("kind")
         else {
             return ToolText("select_topology requires `bodyId` and `kind`.", isError: true)
                 .asCallToolResult()
         }
-        let filter: SelectionTools.Filter
-        let limit: Int?
-        do {
-            filter = try SelectionTools.Filter.read(arguments["filter"], entity: kind)
-            limit = try TopologyArguments.limit(arguments["limit"])
-        } catch {
-            return ToolText("select_topology: \(error)", isError: true).asCallToolResult()
-        }
+        let filter = try SelectionTools.Filter.read(arguments["filter"], entity: kind)
+        let limit = try TopologyArguments.limit(arguments["limit"])
         return await SelectionTools.selectTopology(
             bodyId: bodyId, kind: kind, filter: filter, limit: limit
         ).asCallToolResult()
@@ -2790,61 +2771,47 @@ private func dispatchBuiltIn(
         return await SelectionBridgeTools.getSelection().asCallToolResult()
 
     case "highlight_selection":
-        // Read first, so a wrong `index` is named and not answered as a missing one.
-        let requestedIndex =
-            try DrawingReadTools.optionalInt(
-                arguments["index"], name: "index", in: 0...Int.max)
-        guard let bodyId = arguments["bodyId"]?.stringValue,
-            let kind = arguments["kind"]?.stringValue,
-            let index = requestedIndex,
-            let scheme = arguments["scheme"]?.stringValue
-        else {
+        // Read first, so a wrong argument is named and not answered as a missing one.
+        let bodyId = try args.string("bodyId")
+        let kind = try args.string("kind")
+        let index = try args.int("index", in: 0...Int.max)
+        let scheme = try args.string("scheme")
+        guard let bodyId, let kind, let index, let scheme else {
             return ToolText(
                 "highlight_selection requires `bodyId`, `kind`, `index`, and `scheme`.",
                 isError: true
             ).asCallToolResult()
         }
-        let timeout =
-            arguments["timeoutSeconds"]?.numberValue ?? SelectionBridgeTools.defaultTimeoutSeconds
         return await SelectionBridgeTools.highlightSelection(
             bodyId: bodyId, kind: kind, index: index, scheme: scheme,
-            target: arguments["target"]?.stringValue ?? SelectionBridgeTools.defaultTarget,
-            question: arguments["question"]?.stringValue,
-            label: arguments["label"]?.stringValue,
-            timeoutSeconds: timeout
+            target: try args.string("target") ?? SelectionBridgeTools.defaultTarget,
+            question: try args.string("question"),
+            label: try args.string("label"),
+            timeoutSeconds: try args.number("timeoutSeconds")
+                ?? SelectionBridgeTools.defaultTimeoutSeconds
         ).asCallToolResult()
 
     case "set_assembly_metadata":
-        guard let inputPath = arguments["inputPath"]?.stringValue,
-            let outputPath = arguments["outputPath"]?.stringValue
+        guard let inputPath = try args.string("inputPath"),
+            let outputPath = try args.string("outputPath")
         else {
             return ToolText(
                 "set_assembly_metadata requires `inputPath` and `outputPath`.", isError: true
             ).asCallToolResult()
         }
-        let scope: AssemblyTools.MetadataScope =
-            (arguments["scope"]?.stringValue)
+        let scope =
+            try args.string("scope")
             .flatMap(AssemblyTools.MetadataScope.init(rawValue:)) ?? .document
-        let componentId =
-            try DrawingReadTools.optionalInt(
-                arguments["componentId"], name: "componentId", in: 0...Int.max
-            )
-            .map(Int64.init)
+        let componentId = try args.int("componentId", in: 0...Int.max).map(Int64.init)
         var meta = AssemblyTools.AssemblyMetadata()
-        if let m = try DrawingReadTools.optionalObject(arguments["metadata"], name: "metadata") {
-            meta.title = m["title"]?.stringValue
-            meta.drawnBy = m["drawnBy"]?.stringValue
-            meta.material = m["material"]?.stringValue
-            meta.weight = try DrawingReadTools.optionalNumber(m["weight"], name: "metadata.weight")
-            meta.revision = m["revision"]?.stringValue
-            meta.partNumber = m["partNumber"]?.stringValue
-            if let attrs = try DrawingReadTools.optionalObject(
-                m["customAttrs"], name: "metadata.customAttrs")
-            {
-                for (k, v) in attrs {
-                    if let s = v.stringValue { meta.customAttrs[k] = s }
-                }
-            }
+        if let m = try args.object("metadata") {
+            meta.title = try m.string("title")
+            meta.drawnBy = try m.string("drawnBy")
+            meta.material = try m.string("material")
+            meta.weight = try m.number("weight")
+            meta.revision = try m.string("revision")
+            meta.partNumber = try m.string("partNumber")
+            if let attrs = try m.stringMap("customAttrs") { meta.customAttrs = attrs }
         }
         return await AssemblyTools.setAssemblyMetadata(
             inputPath: inputPath,
@@ -2855,42 +2822,33 @@ private func dispatchBuiltIn(
         ).asCallToolResult()
 
     case "check_thickness":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("check_thickness requires `bodyId`.", isError: true).asCallToolResult()
         }
-        let density: EngineeringTools.SamplingDensity =
-            (arguments["samplingDensity"]?.stringValue)
+        let density =
+            try args.string("samplingDensity")
             .flatMap(EngineeringTools.SamplingDensity.init(rawValue:)) ?? .medium
-        let minAcceptable: Double?
-        do {
-            minAcceptable = try DrawingReadTools.optionalNumber(
-                arguments["minAcceptable"], name: "minAcceptable")
-        } catch {
-            return ToolText("check_thickness: \(error)", isError: true).asCallToolResult()
-        }
         return await EngineeringTools.checkThickness(
             bodyId: bodyId,
-            minAcceptable: minAcceptable,
+            minAcceptable: try args.number("minAcceptable"),
             samplingDensity: density
         ).asCallToolResult()
 
     case "render_preview":
-        guard let outputPath = arguments["outputPath"]?.stringValue else {
+        guard let outputPath = try args.string("outputPath") else {
             return ToolText("render_preview requires `outputPath`.", isError: true)
                 .asCallToolResult()
         }
-        let ids = arguments["bodyIds"]?.arrayValue?.compactMap { $0.stringValue }
+        let ids = try args.strings("bodyIds")
         let opts = try parseRenderOptions(arguments["options"])
         return await RenderPreviewTool.render(
             outputPath: outputPath, bodyIds: ids, options: opts
         ).asCallToolResult()
 
     case "pick_surface_point":
-        // numberValue (not doubleValue): an integer pixel like 200 round-trips
-        // through JSON to Value.int, and doubleValue returns nil for .int.
-        guard let sx = arguments["screenX"]?.numberValue,
-            let sy = arguments["screenY"]?.numberValue
-        else {
+        let sx = try args.number("screenX")
+        let sy = try args.number("screenY")
+        guard let sx, let sy else {
             return ToolText("pick_surface_point requires `screenX` and `screenY`.", isError: true)
                 .asCallToolResult()
         }
@@ -2898,21 +2856,24 @@ private func dispatchBuiltIn(
             screenX: sx,
             screenY: sy,
             options: try parseRenderOptions(arguments["options"]),
-            id: arguments["id"]?.stringValue
+            id: try args.string("id")
         ).asCallToolResult()
 
     case "execute_script":
-        guard let code = arguments["code"]?.stringValue else {
+        // Both are read before anything is run.
+        let code = try args.string("code")
+        let description = try args.string("description")
+        guard let code else {
             return ToolText("execute_script requires `code`.", isError: true).asCallToolResult()
         }
         return await ExecuteScriptTool.execute(
             code: code,
-            description: arguments["description"]?.stringValue
+            description: description
         ).asCallToolResult()
 
     case "apply_feature":
-        let fields = try DrawingReadTools.optionalObject(arguments["feature"], name: "feature")
-        guard let bodyId = arguments["bodyId"]?.stringValue,
+        let fields = try args.object("feature")?.values
+        guard let bodyId = try args.string("bodyId"),
             let feature = fields.map(Value.object)
         else {
             return ToolText("apply_feature requires `bodyId` and `feature`.", isError: true)
@@ -2921,29 +2882,27 @@ private func dispatchBuiltIn(
         return await FeatureTools.applyFeature(
             bodyId: bodyId,
             feature: feature,
-            outputBodyId: arguments["outputBodyId"]?.stringValue
+            outputBodyId: try args.string("outputBodyId")
         ).asCallToolResult()
 
     case "inspect_assembly":
         return await AssemblyTools.inspectAssembly(
-            bodyId: arguments["bodyId"]?.stringValue,
-            inputPath: arguments["inputPath"]?.stringValue,
-            depth: try DrawingReadTools.optionalInt(
-                arguments["depth"], name: "depth", in: 0...Int.max)
+            bodyId: try args.string("bodyId"),
+            inputPath: try args.string("inputPath"),
+            depth: try args.int("depth", in: 0...Int.max)
         ).asCallToolResult()
 
     case "generate_drawing":
-        let specFields = try DrawingReadTools.optionalObject(arguments["spec"], name: "spec")
-        guard let outputPath = arguments["outputPath"]?.stringValue,
+        let specFields = try args.object("spec")?.values
+        guard let outputPath = try args.string("outputPath"),
             let spec = specFields.map(Value.object)
         else {
             return ToolText("generate_drawing requires `outputPath` and `spec`.", isError: true)
                 .asCallToolResult()
         }
         // Accept either a single `bodyId` or a `bodyIds` array (general-arrangement).
-        let ids =
-            arguments["bodyIds"]?.arrayValue?.compactMap { $0.stringValue }
-            ?? arguments["bodyId"]?.stringValue.map { [$0] }
+        let one = try args.string("bodyId")
+        let ids = try args.strings("bodyIds") ?? one.map { [$0] }
         guard let bodyIds = ids, !bodyIds.isEmpty else {
             return ToolText(
                 "generate_drawing requires `bodyId` or a non-empty `bodyIds`.", isError: true
@@ -2954,7 +2913,7 @@ private func dispatchBuiltIn(
         ).asCallToolResult()
 
     case "read_drawing":
-        guard let inputPath = arguments["inputPath"]?.stringValue else {
+        guard let inputPath = try args.string("inputPath") else {
             return ToolText("read_drawing requires `inputPath`.", isError: true).asCallToolResult()
         }
         do {
@@ -2969,7 +2928,7 @@ private func dispatchBuiltIn(
         }
 
     case "list_drawing_entities":
-        guard let inputPath = arguments["inputPath"]?.stringValue else {
+        guard let inputPath = try args.string("inputPath") else {
             return ToolText("list_drawing_entities requires `inputPath`.", isError: true)
                 .asCallToolResult()
         }
@@ -2981,15 +2940,12 @@ private func dispatchBuiltIn(
                 tool: "list_drawing_entities")
             return await DrawingReadTools.listDrawingEntities(
                 inputPath: inputPath,
-                types: try DrawingReadTools.stringList(arguments["types"], name: "types"),
-                layers: try DrawingReadTools.stringList(arguments["layers"], name: "layers"),
+                types: try args.strings("types"),
+                layers: try args.strings("layers"),
                 rect: try DrawingReadTools.numberList(arguments["rect"], name: "rect"),
-                rectMode: try DrawingReadTools.optionalString(
-                    arguments["rectMode"], name: "rectMode"),
-                limit: try DrawingReadTools.optionalInt(
-                    arguments["limit"], name: "limit", in: 1...5000),
-                offset: try DrawingReadTools.optionalInt(
-                    arguments["offset"], name: "offset", in: 0...Int.max),
+                rectMode: try args.string("rectMode"),
+                limit: try args.int("limit", in: 1...5000),
+                offset: try args.int("offset", in: 0...Int.max),
                 settings: try DrawingReadTools.readSettings(arguments)
             ).asCallToolResult()
         } catch {
@@ -2997,7 +2953,7 @@ private func dispatchBuiltIn(
         }
 
     case "list_drawing_dimensions":
-        guard let inputPath = arguments["inputPath"]?.stringValue else {
+        guard let inputPath = try args.string("inputPath") else {
             return ToolText("list_drawing_dimensions requires `inputPath`.", isError: true)
                 .asCallToolResult()
         }
@@ -3009,12 +2965,10 @@ private func dispatchBuiltIn(
                 tool: "list_drawing_dimensions")
             return await DrawingReadTools.listDrawingDimensions(
                 inputPath: inputPath,
-                layers: try DrawingReadTools.stringList(arguments["layers"], name: "layers"),
-                kinds: try DrawingReadTools.stringList(arguments["kinds"], name: "kinds"),
-                limit: try DrawingReadTools.optionalInt(
-                    arguments["limit"], name: "limit", in: 1...5000),
-                offset: try DrawingReadTools.optionalInt(
-                    arguments["offset"], name: "offset", in: 0...Int.max),
+                layers: try args.strings("layers"),
+                kinds: try args.strings("kinds"),
+                limit: try args.int("limit", in: 1...5000),
+                offset: try args.int("offset", in: 0...Int.max),
                 settings: try DrawingReadTools.readSettings(arguments)
             ).asCallToolResult()
         } catch {
@@ -3022,9 +2976,9 @@ private func dispatchBuiltIn(
         }
 
     case "measure_drawing":
-        guard let inputPath = arguments["inputPath"]?.stringValue,
-            let measure = arguments["measure"]?.stringValue
-        else {
+        let drawingPath = try args.string("inputPath")
+        let measureName = try args.string("measure")
+        guard let inputPath = drawingPath, let measure = measureName else {
             return ToolText("measure_drawing requires `inputPath` and `measure`.", isError: true)
                 .asCallToolResult()
         }
@@ -3034,11 +2988,16 @@ private func dispatchBuiltIn(
                 allowed: ["inputPath", "measure", "a", "b", "vertex", "mmPerUnit"]
                     + DrawingReadTools.readSettingNames,
                 tool: "measure_drawing")
+            // The ends not used by this `measure` are checked as well, not passed over.
+            try DrawingReadTools.checkEnd(arguments["a"], name: "a")
+            try DrawingReadTools.checkEnd(arguments["b"], name: "b")
+            _ = try DrawingReadTools.optionalNumbers(
+                arguments["vertex"], name: "vertex", counts: 2...3,
+                expected: "a point [x, y] or [x, y, z]")
             return await DrawingReadTools.measureDrawing(
                 inputPath: inputPath, measure: measure, a: arguments["a"], b: arguments["b"],
                 vertex: DrawingReadTools.present(arguments["vertex"]),
-                mmPerUnit: try DrawingReadTools.optionalNumber(
-                    arguments["mmPerUnit"], name: "mmPerUnit"),
+                mmPerUnit: try args.number("mmPerUnit"),
                 settings: try DrawingReadTools.readSettings(arguments)
             ).asCallToolResult()
         } catch {
@@ -3046,7 +3005,7 @@ private func dispatchBuiltIn(
         }
 
     case "get_api_reference":
-        let category = arguments["category"]?.stringValue ?? "mcp_tools"
+        let category = try args.string("category") ?? "mcp_tools"
         if category != "mcp_tools" && ToolCatalogSelection.isGiven(arguments) {
             return ToolText(
                 "get_api_reference: `tool` and `family` pick tools from category=mcp_tools, "
@@ -3093,40 +3052,40 @@ private func dispatchBuiltIn(
 
     case "validate_geometry":
         return await AnalysisTools.validateGeometry(
-            bodyId: arguments["bodyId"]?.stringValue
+            bodyId: try args.string("bodyId")
         ).asCallToolResult()
 
     case "recognize_features":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("recognize_features requires `bodyId`.", isError: true)
                 .asCallToolResult()
         }
-        let kinds = arguments["kinds"]?.arrayValue?.compactMap { $0.stringValue }
+        let kinds = try args.strings("kinds")
         return await AnalysisTools.recognizeFeatures(bodyId: bodyId, kinds: kinds)
             .asCallToolResult()
 
     case "analyze_clearance":
-        guard let ids = arguments["bodyIds"]?.arrayValue?.compactMap({ $0.stringValue }),
-            !ids.isEmpty
-        else {
+        let ids = try args.strings("bodyIds")
+        let computeContacts = try args.bool("computeContacts") ?? true
+        guard let ids, !ids.isEmpty else {
             return ToolText("analyze_clearance requires `bodyIds` array.", isError: true)
                 .asCallToolResult()
         }
         return await AnalysisTools.analyzeClearance(
             bodyIds: ids,
-            computeContacts: arguments["computeContacts"]?.boolValue ?? true
+            computeContacts: computeContacts
         ).asCallToolResult()
 
     case "graph_validate":
-        guard let path = arguments["brep_path"]?.stringValue else {
+        guard let path = try args.string("brep_path") else {
             return ToolText("graph_validate requires `brep_path`.", isError: true)
                 .asCallToolResult()
         }
         return await AnalysisTools.graphValidate(brepPath: path).asCallToolResult()
 
     case "graph_compact":
-        guard let inP = arguments["brep_path"]?.stringValue,
-            let outP = arguments["output_path"]?.stringValue
+        guard let inP = try args.string("brep_path"),
+            let outP = try args.string("output_path")
         else {
             return ToolText("graph_compact requires `brep_path` and `output_path`.", isError: true)
                 .asCallToolResult()
@@ -3134,8 +3093,8 @@ private func dispatchBuiltIn(
         return await AnalysisTools.graphCompact(brepPath: inP, outputPath: outP).asCallToolResult()
 
     case "graph_dedup":
-        guard let inP = arguments["brep_path"]?.stringValue,
-            let outP = arguments["output_path"]?.stringValue
+        guard let inP = try args.string("brep_path"),
+            let outP = try args.string("output_path")
         else {
             return ToolText("graph_dedup requires `brep_path` and `output_path`.", isError: true)
                 .asCallToolResult()
@@ -3143,15 +3102,15 @@ private func dispatchBuiltIn(
         return await AnalysisTools.graphDedup(brepPath: inP, outputPath: outP).asCallToolResult()
 
     case "feature_recognize":
-        guard let path = arguments["brep_path"]?.stringValue else {
+        guard let path = try args.string("brep_path") else {
             return ToolText("feature_recognize requires `brep_path`.", isError: true)
                 .asCallToolResult()
         }
         return await AnalysisTools.featureRecognize(brepPath: path).asCallToolResult()
 
     case "graph_select":
-        guard let path = arguments["brep_path"]?.stringValue,
-            let query = arguments["query"]?.stringValue
+        guard let path = try args.string("brep_path"),
+            let query = try args.string("query")
         else {
             return ToolText("graph_select requires `brep_path` and `query`.", isError: true)
                 .asCallToolResult()
@@ -3159,37 +3118,34 @@ private func dispatchBuiltIn(
         return await AnalysisTools.graphSelect(
             brepPath: path,
             query: query,
-            face: try DrawingReadTools.optionalInt(
-                arguments["face"], name: "face", in: 0...Int.max),
-            edge: try DrawingReadTools.optionalInt(
-                arguments["edge"], name: "edge", in: 0...Int.max),
-            vertex: try DrawingReadTools.optionalInt(
-                arguments["vertex"], name: "vertex", in: 0...Int.max),
-            edgeClass: arguments["class"]?.stringValue
+            face: try args.int("face", in: 0...Int.max),
+            edge: try args.int("edge", in: 0...Int.max),
+            vertex: try args.int("vertex", in: 0...Int.max),
+            edgeClass: try args.string("class")
         ).asCallToolResult()
 
     case "graph_ml":
-        guard let path = arguments["brep_path"]?.stringValue else {
+        guard let path = try args.string("brep_path") else {
             return ToolText("graph_ml requires `brep_path`.", isError: true).asCallToolResult()
         }
         return await AnalysisTools.graphML(
             brepPath: path,
-            description: arguments["description"]?.stringValue
+            description: try args.string("description")
         ).asCallToolResult()
 
     case "remove_body":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("remove_body requires `bodyId`.", isError: true).asCallToolResult()
         }
         return await SceneTools.removeBody(bodyId: bodyId).asCallToolResult()
 
     case "clear_scene":
-        let keepHistory = arguments["keepHistory"]?.boolValue ?? false
+        let keepHistory = try args.bool("keepHistory") ?? false
         return await SceneTools.clearScene(keepHistory: keepHistory).asCallToolResult()
 
     case "rename_body":
-        guard let bodyId = arguments["bodyId"]?.stringValue,
-            let newBodyId = arguments["newBodyId"]?.stringValue
+        guard let bodyId = try args.string("bodyId"),
+            let newBodyId = try args.string("newBodyId")
         else {
             return ToolText("rename_body requires `bodyId` and `newBodyId`.", isError: true)
                 .asCallToolResult()
@@ -3197,138 +3153,98 @@ private func dispatchBuiltIn(
         return await SceneTools.renameBody(bodyId: bodyId, newBodyId: newBodyId).asCallToolResult()
 
     case "set_appearance":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("set_appearance requires `bodyId`.", isError: true).asCallToolResult()
         }
-        let update: SceneTools.AppearanceUpdate
-        do {
-            update = SceneTools.AppearanceUpdate(
-                color: arguments["color"]?.arrayValue?.compactMap {
-                    $0.numberValue.flatMap { Float($0) }
-                },
-                opacity: try DrawingReadTools.optionalNumber(
-                    arguments["opacity"], name: "opacity"
-                ).flatMap { Float($0) },
-                roughness: try DrawingReadTools.optionalNumber(
-                    arguments["roughness"], name: "roughness"
-                ).flatMap { Float($0) },
-                metallic: try DrawingReadTools.optionalNumber(
-                    arguments["metallic"], name: "metallic"
-                ).flatMap { Float($0) },
-                name: arguments["name"]?.stringValue
-            )
-        } catch {
-            return ToolText("set_appearance: \(error)", isError: true).asCallToolResult()
-        }
+        let update = SceneTools.AppearanceUpdate(
+            color: try args.numbers("color")?.map { Float($0) },
+            opacity: try args.number("opacity").map { Float($0) },
+            roughness: try args.number("roughness").map { Float($0) },
+            metallic: try args.number("metallic").map { Float($0) },
+            name: try args.string("name")
+        )
         return await SceneTools.setAppearance(bodyId: bodyId, update: update).asCallToolResult()
 
     case "compute_metrics":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("compute_metrics requires `bodyId`.", isError: true).asCallToolResult()
         }
-        let metricsArr = arguments["metrics"]?.arrayValue?.compactMap { $0.stringValue }
+        let metricsArr = try args.strings("metrics")
         let metrics: Set<String>? = metricsArr.flatMap { $0.isEmpty ? nil : Set($0) }
         return await IntrospectionTools.computeMetrics(bodyId: bodyId, metrics: metrics)
             .asCallToolResult()
 
     case "query_topology":
-        guard let bodyId = arguments["bodyId"]?.stringValue,
-            let entity = arguments["entity"]?.stringValue
+        guard let bodyId = try args.string("bodyId"),
+            let entity = try args.string("entity")
         else {
             return ToolText("query_topology requires `bodyId` and `entity`.", isError: true)
                 .asCallToolResult()
         }
         var relations = IntrospectionTools.FaceRelations()
-        relations.includeNeighbors =
-            try DrawingReadTools.optionalBool(
-                arguments["includeNeighbors"], name: "includeNeighbors") ?? false
+        relations.includeNeighbors = try args.bool("includeNeighbors") ?? false
         relations.neighborLimit =
-            try DrawingReadTools.optionalInt(
-                arguments["neighborLimit"], name: "neighborLimit", in: 1...Int.max)
-            ?? relations.neighborLimit
-        relations.oppositeFaces =
-            try DrawingReadTools.optionalBool(
-                arguments["oppositeFaces"], name: "oppositeFaces") ?? false
+            try args.int("neighborLimit", in: 1...Int.max) ?? relations.neighborLimit
+        relations.oppositeFaces = try args.bool("oppositeFaces") ?? false
         relations.oppositeMethod =
-            try DrawingReadTools.optionalString(
-                arguments["oppositeMethod"], name: "oppositeMethod") ?? relations.oppositeMethod
+            try args.string("oppositeMethod") ?? relations.oppositeMethod
         relations.maxUnlimitedFaces =
-            try DrawingReadTools.optionalInt(
-                arguments["maxUnlimitedFaces"], name: "maxUnlimitedFaces", in: 0...Int.max)
-            ?? relations.maxUnlimitedFaces
+            try args.int("maxUnlimitedFaces", in: 0...Int.max) ?? relations.maxUnlimitedFaces
         let indices: [Int]?
         switch TopologyIndexSelection.read(
             index: arguments["index"], indices: arguments["indices"], filter: arguments["filter"],
             limit: arguments["limit"])
         {
         case .success(let read): indices = read
-        case .failure(let error):
-            return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
+        case .failure(let error): throw error
         }
         // After the `index` / `indices` read, so a list given with a bad `filter` or `limit` is
-        // still reported as the conflict it is.
-        let filter: IntrospectionTools.TopologyFilter
-        let limit: Int?
-        do {
-            // `body` is a kind only select_topology takes: leave it to the unknown-entity error.
-            filter = try IntrospectionTools.TopologyFilter.read(
-                arguments["filter"], entity: entity == "body" ? nil : entity)
-            limit = try TopologyArguments.limit(arguments["limit"])
-        } catch {
-            return ToolText("query_topology: \(error)", isError: true).asCallToolResult()
-        }
+        // still reported as the conflict it is. `body` is a kind only select_topology takes:
+        // leave it to the unknown-entity error.
+        let filter = try IntrospectionTools.TopologyFilter.read(
+            arguments["filter"], entity: entity == "body" ? nil : entity)
+        let limit = try TopologyArguments.limit(arguments["limit"])
         return await IntrospectionTools.queryTopology(
             bodyId: bodyId, entity: entity, filter: filter, limit: limit, relations: relations,
             indices: indices
         ).asCallToolResult()
 
     case "measure_distance":
-        let fromRef = arguments["from"]?.stringValue
-        let toRef = arguments["to"]?.stringValue
-        let fromId = arguments["fromBodyId"]?.stringValue
-        let toId = arguments["toBodyId"]?.stringValue
+        let fromRef = try args.string("from")
+        let toRef = try args.string("to")
+        let fromId = try args.string("fromBodyId")
+        let toId = try args.string("toBodyId")
+        let computeContacts = try args.bool("computeContacts") ?? false
         guard fromRef != nil || fromId != nil, toRef != nil || toId != nil else {
             return ToolText(
                 "measure_distance requires `fromBodyId` or `from`, and `toBodyId` or `to`.",
                 isError: true
             ).asCallToolResult()
         }
-        let computeContacts = arguments["computeContacts"]?.boolValue ?? false
         return await IntrospectionTools.measureDistance(
             fromBodyId: fromId, toBodyId: toId, from: fromRef, to: toRef,
             computeContacts: computeContacts
         ).asCallToolResult()
 
     case "measure_deviation":
-        guard let fromId = arguments["fromBodyId"]?.stringValue,
-            let toId = arguments["toBodyId"]?.stringValue
+        guard let fromId = try args.string("fromBodyId"),
+            let toId = try args.string("toBodyId")
         else {
             return ToolText(
                 "measure_deviation requires `fromBodyId` and `toBodyId`.", isError: true
             ).asCallToolResult()
         }
-        let deflection = arguments["deflection"]?.numberValue
-        let maxSamples =
-            try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 20_000
-        var sectionAxis: SIMD3<Double>? = nil
-        if let arr = arguments["sectionAxis"]?.arrayValue, arr.count == 3,
-            let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-        {
-            sectionAxis = SIMD3(x, y, z)
-        }
-        let sectionCount =
-            try DrawingReadTools.optionalInt(
-                arguments["sections"], name: "sections", in: 2...DrawingReadTools.maxCount) ?? 0
         return await DeviationTools.measureDeviation(
-            fromBodyId: fromId, toBodyId: toId, deflection: deflection, maxSamples: maxSamples,
-            sectionAxis: sectionAxis, sectionCount: sectionCount,
-            signMode: parseSignMode(arguments["signMode"])
+            fromBodyId: fromId, toBodyId: toId, deflection: try args.number("deflection"),
+            maxSamples: try args.int("maxSamples", in: 1...Int.max) ?? 20_000,
+            sectionAxis: try args.vector3("sectionAxis"),
+            sectionCount: try args.int("sections", in: 2...DrawingReadTools.maxCount) ?? 0,
+            signMode: try parseSignMode(arguments["signMode"])
         ).asCallToolResult()
 
     case "deviation_histogram":
-        guard let fromId = arguments["fromBodyId"]?.stringValue,
-            let refId = arguments["referenceBodyId"]?.stringValue
+        guard let fromId = try args.string("fromBodyId"),
+            let refId = try args.string("referenceBodyId")
         else {
             return ToolText(
                 "deviation_histogram requires `fromBodyId` and `referenceBodyId`.", isError: true
@@ -3337,50 +3253,39 @@ private func dispatchBuiltIn(
         return await DeviationHistogramTool.deviationHistogram(
             fromBodyId: fromId,
             referenceBodyId: refId,
-            deflection: arguments["deflection"]?.numberValue,
-            bins: try DrawingReadTools.optionalInt(
-                arguments["bins"], name: "bins", in: 1...DrawingReadTools.maxCount) ?? 40,
-            maxSamples: try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 50_000,
-            tolerance: arguments["tolerance"]?.numberValue,
-            signMode: parseSignMode(arguments["signMode"]),
-            outputPath: arguments["outputPath"]?.stringValue
+            deflection: try args.number("deflection"),
+            bins: try args.int("bins", in: 1...DrawingReadTools.maxCount) ?? 40,
+            maxSamples: try args.int("maxSamples", in: 1...Int.max) ?? 50_000,
+            tolerance: try args.number("tolerance"),
+            signMode: try parseSignMode(arguments["signMode"]),
+            outputPath: try args.string("outputPath")
         ).asCallToolResult()
 
     case "cross_section_compare":
-        guard let fromId = arguments["fromBodyId"]?.stringValue,
-            let refId = arguments["referenceBodyId"]?.stringValue,
-            let axisArr = arguments["axis"]?.arrayValue, axisArr.count == 3,
-            let ax = axisArr[0].numberValue, let ay = axisArr[1].numberValue,
-            let az = axisArr[2].numberValue
-        else {
+        let fromBody = try args.string("fromBodyId")
+        let referenceBody = try args.string("referenceBodyId")
+        let sweep = try args.vector3("axis")
+        guard let fromId = fromBody, let refId = referenceBody, let axis = sweep else {
             return ToolText(
                 "cross_section_compare requires `fromBodyId`, `referenceBodyId`, and `axis` [x,y,z].",
                 isError: true
             ).asCallToolResult()
         }
-        var through: SIMD3<Double>? = nil
-        if let t = arguments["through"]?.arrayValue, t.count == 3,
-            let tx = t[0].numberValue, let ty = t[1].numberValue, let tz = t[2].numberValue
-        {
-            through = SIMD3(tx, ty, tz)
-        }
         return await CrossSectionCompareTool.crossSectionCompare(
             fromBodyId: fromId,
             referenceBodyId: refId,
-            axis: SIMD3(ax, ay, az),
-            stations: try DrawingReadTools.optionalInt(
-                arguments["stations"], name: "stations", in: 1...DrawingReadTools.maxCount) ?? 12,
-            through: through,
-            deflection: arguments["deflection"]?.numberValue,
-            outerEnvelope: arguments["outerEnvelope"]?.boolValue ?? true,
-            outputDir: arguments["outputDir"]?.stringValue,
-            imagePrefix: arguments["imagePrefix"]?.stringValue ?? "section"
+            axis: axis,
+            stations: try args.int("stations", in: 1...DrawingReadTools.maxCount) ?? 12,
+            through: try args.vector3("through"),
+            deflection: try args.number("deflection"),
+            outerEnvelope: try args.bool("outerEnvelope") ?? true,
+            outputDir: try args.string("outputDir"),
+            imagePrefix: try args.string("imagePrefix") ?? "section"
         ).asCallToolResult()
 
     case "symmetric_difference_volume":
-        guard let fromId = arguments["fromBodyId"]?.stringValue,
-            let refId = arguments["referenceBodyId"]?.stringValue
+        guard let fromId = try args.string("fromBodyId"),
+            let refId = try args.string("referenceBodyId")
         else {
             return ToolText(
                 "symmetric_difference_volume requires `fromBodyId` and `referenceBodyId`.",
@@ -3390,17 +3295,16 @@ private func dispatchBuiltIn(
         return await SymmetricDifferenceTools.symmetricDifferenceVolume(
             fromBodyId: fromId,
             referenceBodyId: refId,
-            deflection: arguments["deflection"]?.numberValue,
-            maxSamples: try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples",
-                in: 1...SymmetricDifferenceTools.maxRequestedSamples)
+            deflection: try args.number("deflection"),
+            maxSamples: try args.int(
+                "maxSamples", in: 1...SymmetricDifferenceTools.maxRequestedSamples)
                 ?? SymmetricDifferenceTools.defaultMaxSamples
         ).asCallToolResult()
 
     case "signed_deviation_heatmap":
-        guard let fromId = arguments["fromBodyId"]?.stringValue,
-            let refId = arguments["referenceBodyId"]?.stringValue,
-            let outputPath = arguments["outputPath"]?.stringValue
+        guard let fromId = try args.string("fromBodyId"),
+            let refId = try args.string("referenceBodyId"),
+            let outputPath = try args.string("outputPath")
         else {
             return ToolText(
                 "signed_deviation_heatmap requires `fromBodyId`, `referenceBodyId`, and `outputPath`.",
@@ -3411,18 +3315,17 @@ private func dispatchBuiltIn(
             fromBodyId: fromId,
             referenceBodyId: refId,
             outputPath: outputPath,
-            deflection: arguments["deflection"]?.numberValue,
-            bands: try DrawingReadTools.optionalInt(
-                arguments["bands"], name: "bands", in: 1...DrawingReadTools.maxCount) ?? 11,
-            clamp: arguments["clamp"]?.numberValue,
-            signMode: parseSignMode(arguments["signMode"]),
+            deflection: try args.number("deflection"),
+            bands: try args.int("bands", in: 1...DrawingReadTools.maxCount) ?? 11,
+            clamp: try args.number("clamp"),
+            signMode: try parseSignMode(arguments["signMode"]),
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "overlay_render":
-        guard let solidId = arguments["solidBodyId"]?.stringValue,
-            let meshId = arguments["meshBodyId"]?.stringValue,
-            let outputPath = arguments["outputPath"]?.stringValue
+        guard let solidId = try args.string("solidBodyId"),
+            let meshId = try args.string("meshBodyId"),
+            let outputPath = try args.string("outputPath")
         else {
             return ToolText(
                 "overlay_render requires `solidBodyId`, `meshBodyId`, and `outputPath`.",
@@ -3433,46 +3336,31 @@ private func dispatchBuiltIn(
             solidBodyId: solidId,
             meshBodyId: meshId,
             outputPath: outputPath,
-            transparency: arguments["transparency"]?.numberValue ?? 0.5,
+            transparency: try args.number("transparency") ?? 0.5,
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "transform_body":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("transform_body requires `bodyId`.", isError: true).asCallToolResult()
         }
         var opts = ConstructionTools.TransformOptions()
-        if let arr = arguments["translate"]?.arrayValue, arr.count == 3,
-            let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-        {
-            opts.translate = SIMD3(x, y, z)
+        opts.translate = try args.vector3("translate")
+        if let axisAngle = try args.vector4("rotateAxisAngle") {
+            opts.rotateAxisAngle = (SIMD3(axisAngle.x, axisAngle.y, axisAngle.z), axisAngle.w)
         }
-        if let arr = arguments["rotateAxisAngle"]?.arrayValue, arr.count == 4,
-            let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue,
-            let r = arr[3].numberValue
-        {
-            opts.rotateAxisAngle = (SIMD3(x, y, z), r)
-        }
-        if let arr = arguments["rotateEulerXyz"]?.arrayValue, arr.count == 3,
-            let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-        {
-            opts.rotateEulerXyz = SIMD3(x, y, z)
-        }
-        do {
-            opts.scale = try DrawingReadTools.optionalNumber(arguments["scale"], name: "scale")
-        } catch {
-            return ToolText("transform_body: \(error)", isError: true).asCallToolResult()
-        }
-        opts.inPlace = arguments["inPlace"]?.boolValue
-        opts.outputBodyId = arguments["outputBodyId"]?.stringValue
+        opts.rotateEulerXyz = try args.vector3("rotateEulerXyz")
+        opts.scale = try args.number("scale")
+        opts.inPlace = try args.bool("inPlace")
+        opts.outputBodyId = try args.string("outputBodyId")
         return await ConstructionTools.transformBody(bodyId: bodyId, options: opts)
             .asCallToolResult()
 
     case "boolean_op":
-        guard let opStr = arguments["op"]?.stringValue,
+        guard let opStr = try args.string("op"),
             let op = ConstructionTools.BooleanOp(rawValue: opStr),
-            let a = arguments["aBodyId"]?.stringValue,
-            let b = arguments["bBodyId"]?.stringValue
+            let a = try args.string("aBodyId"),
+            let b = try args.string("bBodyId")
         else {
             return ToolText("boolean_op requires `op`, `aBodyId`, `bBodyId`.", isError: true)
                 .asCallToolResult()
@@ -3480,169 +3368,123 @@ private func dispatchBuiltIn(
         return await ConstructionTools.booleanOp(
             op: op,
             aBodyId: a, bBodyId: b,
-            outputBodyId: arguments["outputBodyId"]?.stringValue,
-            removeInputs: arguments["removeInputs"]?.boolValue ?? false
+            outputBodyId: try args.string("outputBodyId"),
+            removeInputs: try args.bool("removeInputs") ?? false
         ).asCallToolResult()
 
     case "mirror_or_pattern":
-        guard let bodyId = arguments["bodyId"]?.stringValue,
-            let kindStr = arguments["kind"]?.stringValue,
+        guard let bodyId = try args.string("bodyId"),
+            let kindStr = try args.string("kind"),
             let kind = ConstructionTools.PatternKind(rawValue: kindStr)
         else {
             return ToolText("mirror_or_pattern requires `bodyId` and `kind`.", isError: true)
                 .asCallToolResult()
         }
         var p = ConstructionTools.PatternParams()
-        if let f = try DrawingReadTools.optionalObject(arguments["params"], name: "params") {
-            if let arr = f["planeOrigin"]?.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            {
-                p.planeOrigin = SIMD3(x, y, z)
-            }
-            if let arr = f["planeNormal"]?.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            {
-                p.planeNormal = SIMD3(x, y, z)
-            }
-            if let arr = f["direction"]?.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            {
-                p.direction = SIMD3(x, y, z)
-            }
-            p.spacing = f["spacing"]?.numberValue
-            p.count =
-                try DrawingReadTools.optionalInt(
-                    f["count"], name: "params.count", in: 1...DrawingReadTools.maxCount)
-            if let arr = f["axisOrigin"]?.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            {
-                p.axisOrigin = SIMD3(x, y, z)
-            }
-            if let arr = f["axisDirection"]?.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            {
-                p.axisDirection = SIMD3(x, y, z)
-            }
-            p.totalCount =
-                try DrawingReadTools.optionalInt(
-                    f["totalCount"], name: "params.totalCount", in: 1...DrawingReadTools.maxCount)
-            p.totalAngle = try DrawingReadTools.optionalNumber(
-                f["totalAngle"], name: "params.totalAngle")
+        if let params = try args.object("params") {
+            p.planeOrigin = try params.vector3("planeOrigin")
+            p.planeNormal = try params.vector3("planeNormal")
+            p.direction = try params.vector3("direction")
+            p.spacing = try params.number("spacing")
+            p.count = try params.int("count", in: 1...DrawingReadTools.maxCount)
+            p.axisOrigin = try params.vector3("axisOrigin")
+            p.axisDirection = try params.vector3("axisDirection")
+            p.totalCount = try params.int("totalCount", in: 1...DrawingReadTools.maxCount)
+            p.totalAngle = try params.number("totalAngle")
         }
         return await ConstructionTools.mirrorOrPattern(
             bodyId: bodyId, kind: kind, params: p,
-            outputBodyId: arguments["outputBodyId"]?.stringValue
+            outputBodyId: try args.string("outputBodyId")
         ).asCallToolResult()
 
     case "generate_mesh":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("generate_mesh requires `bodyId`.", isError: true).asCallToolResult()
         }
-        do {
-            return await MeshTools.generateMesh(
-                bodyId: bodyId,
-                linearDeflection: try DrawingReadTools.optionalNumber(
-                    arguments["linearDeflection"], name: "linearDeflection") ?? 0.1,
-                angularDeflection: try DrawingReadTools.optionalNumber(
-                    arguments["angularDeflection"], name: "angularDeflection") ?? 0.5,
-                returnGeometry: arguments["returnGeometry"]?.boolValue ?? false,
-                outputPath: arguments["outputPath"]?.stringValue
-            ).asCallToolResult()
-        } catch {
-            return ToolText("generate_mesh: \(error)", isError: true).asCallToolResult()
-        }
+        return await MeshTools.generateMesh(
+            bodyId: bodyId,
+            linearDeflection: try args.number("linearDeflection") ?? 0.1,
+            angularDeflection: try args.number("angularDeflection") ?? 0.5,
+            returnGeometry: try args.bool("returnGeometry") ?? false,
+            outputPath: try args.string("outputPath")
+        ).asCallToolResult()
 
     case "simplify_mesh":
-        guard let bodyId = arguments["bodyId"]?.stringValue,
-            let outputPath = arguments["outputPath"]?.stringValue
+        guard let bodyId = try args.string("bodyId"),
+            let outputPath = try args.string("outputPath")
         else {
             return ToolText("simplify_mesh requires `bodyId` and `outputPath`.", isError: true)
                 .asCallToolResult()
         }
-        do {
-            return await MeshTools.simplifyMesh(
-                bodyId: bodyId, outputPath: outputPath,
-                targetTriangleCount: try DrawingReadTools.optionalInt(
-                    arguments["targetTriangleCount"], name: "targetTriangleCount", in: 1...Int.max),
-                targetReduction: try DrawingReadTools.optionalNumber(
-                    arguments["targetReduction"], name: "targetReduction"),
-                preserveBoundary: arguments["preserveBoundary"]?.boolValue ?? true,
-                preserveTopology: arguments["preserveTopology"]?.boolValue ?? true,
-                maxHausdorffDistance: try DrawingReadTools.optionalNumber(
-                    arguments["maxHausdorffDistance"], name: "maxHausdorffDistance"),
-                linearDeflection: try DrawingReadTools.optionalNumber(
-                    arguments["linearDeflection"], name: "linearDeflection") ?? 0.1,
-                angularDeflection: try DrawingReadTools.optionalNumber(
-                    arguments["angularDeflection"], name: "angularDeflection") ?? 0.5
-            ).asCallToolResult()
-        } catch {
-            return ToolText("simplify_mesh: \(error)", isError: true).asCallToolResult()
-        }
+        return await MeshTools.simplifyMesh(
+            bodyId: bodyId, outputPath: outputPath,
+            targetTriangleCount: try args.int("targetTriangleCount", in: 1...Int.max),
+            targetReduction: try args.number("targetReduction"),
+            preserveBoundary: try args.bool("preserveBoundary") ?? true,
+            preserveTopology: try args.bool("preserveTopology") ?? true,
+            maxHausdorffDistance: try args.number("maxHausdorffDistance"),
+            linearDeflection: try args.number("linearDeflection") ?? 0.1,
+            angularDeflection: try args.number("angularDeflection") ?? 0.5
+        ).asCallToolResult()
 
     case "heal_shape":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("heal_shape requires `bodyId`.", isError: true).asCallToolResult()
         }
         return await HealingTools.healShape(
             bodyId: bodyId,
-            outputBodyId: arguments["outputBodyId"]?.stringValue
+            outputBodyId: try args.string("outputBodyId")
         ).asCallToolResult()
 
     case "read_brep":
-        guard let inputPath = arguments["inputPath"]?.stringValue else {
+        guard let inputPath = try args.string("inputPath") else {
             return ToolText("read_brep requires `inputPath`.", isError: true).asCallToolResult()
-        }
-        let color = arguments["color"]?.arrayValue?.compactMap {
-            $0.numberValue.flatMap { Float($0) }
         }
         return await IOTools.readBrep(
             inputPath: inputPath,
-            bodyId: arguments["bodyId"]?.stringValue,
-            color: color,
-            allowInvalid: arguments["allowInvalid"]?.boolValue ?? false
+            bodyId: try args.string("bodyId"),
+            color: try args.numbers("color")?.map { Float($0) },
+            allowInvalid: try args.bool("allowInvalid") ?? false
         ).asCallToolResult()
 
     case "import_file":
-        guard let inputPath = arguments["inputPath"]?.stringValue else {
+        guard let inputPath = try args.string("inputPath") else {
             return ToolText("import_file requires `inputPath`.", isError: true).asCallToolResult()
         }
         let format =
-            (arguments["format"]?.stringValue).flatMap(IOTools.ImportFormat.init(rawValue:))
-            ?? .auto
+            try args.string("format").flatMap(IOTools.ImportFormat.init(rawValue:)) ?? .auto
         return await IOTools.importFile(
             inputPath: inputPath,
             format: format,
-            idPrefix: arguments["idPrefix"]?.stringValue ?? "imported",
-            allowInvalid: arguments["allowInvalid"]?.boolValue ?? false
+            idPrefix: try args.string("idPrefix") ?? "imported",
+            allowInvalid: try args.bool("allowInvalid") ?? false
         ).asCallToolResult()
 
     case "export_scene":
-        guard let formatStr = arguments["format"]?.stringValue,
+        guard let formatStr = try args.string("format"),
             let format = IOTools.ExportFormat(rawValue: formatStr),
-            let outputPath = arguments["outputPath"]?.stringValue
+            let outputPath = try args.string("outputPath")
         else {
             return ToolText("export_scene requires `format` and `outputPath`.", isError: true)
                 .asCallToolResult()
         }
-        let ids = arguments["bodyIds"]?.arrayValue?.compactMap { $0.stringValue }
+        let ids = try args.strings("bodyIds")
         return await IOTools.exportScene(format: format, outputPath: outputPath, bodyIds: ids)
             .asCallToolResult()
 
     case "compare_versions":
-        let since =
-            try DrawingReadTools.optionalInt(
-                arguments["since"], name: "since", in: 1...Int.max) ?? 1
+        let since = try args.int("since", in: 1...Int.max) ?? 1
         return await SceneTools.compareVersions(since: since).asCallToolResult()
 
     case "reconstruct_get_graph":
         return await ReconstructTools.getGraph(
-            sessionId: arguments["sessionId"]?.stringValue,
-            bodyId: arguments["bodyId"]?.stringValue
+            sessionId: try args.string("sessionId"),
+            bodyId: try args.string("bodyId")
         ).asCallToolResult()
 
     case "reconstruct_set_decision":
-        guard let sessionId = arguments["sessionId"]?.stringValue,
-            let node = arguments["node"]?.stringValue
+        guard let sessionId = try args.string("sessionId"),
+            let node = try args.string("node")
         else {
             return ToolText(
                 "reconstruct_set_decision requires `sessionId` and `node`.", isError: true
@@ -3651,14 +3493,14 @@ private func dispatchBuiltIn(
         return await ReconstructTools.setDecision(
             sessionId: sessionId,
             node: node,
-            decidedBy: arguments["decidedBy"]?.stringValue,
-            accepted: arguments["accepted"]?.boolValue
+            decidedBy: try args.string("decidedBy"),
+            accepted: try args.bool("accepted")
         ).asCallToolResult()
 
     case "reconstruct_force_fit":
-        guard let sessionId = arguments["sessionId"]?.stringValue,
-            let node = arguments["node"]?.stringValue,
-            let surfaceType = arguments["surfaceType"]?.stringValue
+        guard let sessionId = try args.string("sessionId"),
+            let node = try args.string("node"),
+            let surfaceType = try args.string("surfaceType")
         else {
             return ToolText(
                 "reconstruct_force_fit requires `sessionId`, `node`, and `surfaceType`.",
@@ -3670,9 +3512,11 @@ private func dispatchBuiltIn(
         ).asCallToolResult()
 
     case "reconstruct_confirm_instances":
-        guard let sessionId = arguments["sessionId"]?.stringValue,
-            let clusterId = arguments["clusterId"]?.stringValue,
-            let nodes = arguments["nodes"]?.arrayValue?.compactMap({ $0.stringValue }),
+        let session = try args.string("sessionId")
+        let cluster = try args.string("clusterId")
+        let members = try args.strings("nodes")
+        let confirmed = try args.bool("confirmed") ?? true
+        guard let sessionId = session, let clusterId = cluster, let nodes = members,
             !nodes.isEmpty
         else {
             return ToolText(
@@ -3684,126 +3528,114 @@ private func dispatchBuiltIn(
             sessionId: sessionId,
             clusterId: clusterId,
             nodes: nodes,
-            confirmed: arguments["confirmed"]?.boolValue ?? true
+            confirmed: confirmed
         ).asCallToolResult()
 
     case "reconstruct_export_session":
-        guard let sessionId = arguments["sessionId"]?.stringValue else {
+        guard let sessionId = try args.string("sessionId") else {
             return ToolText("reconstruct_export_session requires `sessionId`.", isError: true)
                 .asCallToolResult()
         }
         return await ReconstructTools.exportSession(
-            sessionId: sessionId, path: arguments["path"]?.stringValue
+            sessionId: sessionId, path: try args.string("path")
         ).asCallToolResult()
 
     case "reconstruct_import_session":
-        guard let path = arguments["path"]?.stringValue else {
+        guard let path = try args.string("path") else {
             return ToolText("reconstruct_import_session requires `path`.", isError: true)
                 .asCallToolResult()
         }
         return await ReconstructTools.importSession(
-            path: path, sessionId: arguments["sessionId"]?.stringValue
+            path: path, sessionId: try args.string("sessionId")
         ).asCallToolResult()
 
     case "segment_mesh_zones":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("segment_mesh_zones requires `bodyId`.", isError: true)
                 .asCallToolResult()
         }
         return await MeshZoneTools.segmentMeshZones(
             bodyId: bodyId,
-            maxDihedralDegrees: arguments["maxDihedralDegrees"]?.numberValue ?? 20,
-            mergeToleranceMm: arguments["mergeToleranceMm"]?.numberValue,
-            minRegionTriangles: try DrawingReadTools.optionalInt(
-                arguments["minRegionTriangles"], name: "minRegionTriangles", in: 1...Int.max) ?? 8,
-            maxZones: try DrawingReadTools.optionalInt(
-                arguments["maxZones"], name: "maxZones", in: 1...Int.max) ?? 64,
-            deflection: arguments["deflection"]?.numberValue,
-            registerZones: arguments["registerZones"]?.boolValue ?? false,
-            registerCap: try DrawingReadTools.optionalInt(
-                arguments["registerCap"], name: "registerCap", in: 0...Int.max) ?? 32,
-            render: arguments["render"]?.boolValue ?? true,
-            renderPath: arguments["renderPath"]?.stringValue,
+            maxDihedralDegrees: try args.number("maxDihedralDegrees") ?? 20,
+            mergeToleranceMm: try args.number("mergeToleranceMm"),
+            minRegionTriangles: try args.int("minRegionTriangles", in: 1...Int.max) ?? 8,
+            maxZones: try args.int("maxZones", in: 1...Int.max) ?? 64,
+            deflection: try args.number("deflection"),
+            registerZones: try args.bool("registerZones") ?? false,
+            registerCap: try args.int("registerCap", in: 0...Int.max) ?? 32,
+            render: try args.bool("render") ?? true,
+            renderPath: try args.string("renderPath"),
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "zone_continuity_sweep":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("zone_continuity_sweep requires `bodyId`.", isError: true)
                 .asCallToolResult()
         }
-        var axis: SIMD3<Double>? = nil
-        if let arr = arguments["axis"]?.arrayValue, arr.count == 3,
-            let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-        {
-            axis = SIMD3(x, y, z)
-        }
         return await ZoneSweepTool.zoneContinuitySweep(
             bodyId: bodyId,
-            zoneId: arguments["zoneId"]?.stringValue,
-            axis: axis,
-            stations: try DrawingReadTools.optionalInt(
-                arguments["stations"], name: "stations", in: 2...DrawingReadTools.maxCount) ?? 32,
-            toleranceMm: arguments["toleranceMm"]?.numberValue ?? 0.5,
-            lateralToleranceMm: arguments["lateralToleranceMm"]?.numberValue,
-            deflection: arguments["deflection"]?.numberValue,
-            render: arguments["render"]?.boolValue ?? true,
-            renderPath: arguments["renderPath"]?.stringValue,
-            chart: arguments["chart"]?.boolValue ?? false,
-            chartPath: arguments["chartPath"]?.stringValue,
+            zoneId: try args.string("zoneId"),
+            axis: try args.vector3("axis"),
+            stations: try args.int("stations", in: 2...DrawingReadTools.maxCount) ?? 32,
+            toleranceMm: try args.number("toleranceMm") ?? 0.5,
+            lateralToleranceMm: try args.number("lateralToleranceMm"),
+            deflection: try args.number("deflection"),
+            render: try args.bool("render") ?? true,
+            renderPath: try args.string("renderPath"),
+            chart: try args.bool("chart") ?? false,
+            chartPath: try args.string("chartPath"),
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "list_zones":
-        return await RegistryIntrospectionTools.listZones(bodyId: arguments["bodyId"]?.stringValue)
+        return await RegistryIntrospectionTools.listZones(bodyId: try args.string("bodyId"))
             .asCallToolResult()
 
     case "clear_zones":
-        return await RegistryIntrospectionTools.clearZones(bodyId: arguments["bodyId"]?.stringValue)
+        return await RegistryIntrospectionTools.clearZones(bodyId: try args.string("bodyId"))
             .asCallToolResult()
 
     case "mesh_diagnose":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("mesh_diagnose requires `bodyId`.", isError: true).asCallToolResult()
         }
         return await MeshDiagnoseTools.meshDiagnose(
             bodyId: bodyId,
-            deflection: arguments["deflection"]?.numberValue,
-            weldToleranceMm: arguments["weldToleranceMm"]?.numberValue ?? 0
+            deflection: try args.number("deflection"),
+            weldToleranceMm: try args.number("weldToleranceMm") ?? 0
         ).asCallToolResult()
 
     case "mesh_thickness":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("mesh_thickness requires `bodyId`.", isError: true).asCallToolResult()
         }
         return await MeshThicknessTools.meshThickness(
             bodyId: bodyId,
-            maxSamples: try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 2000,
-            deflection: arguments["deflection"]?.numberValue,
-            thresholdMm: arguments["thresholdMm"]?.numberValue,
-            coneAngleDegrees: arguments["coneAngleDegrees"]?.numberValue ?? 0,
-            chart: arguments["chart"]?.boolValue ?? false,
-            chartPath: arguments["chartPath"]?.stringValue
+            maxSamples: try args.int("maxSamples", in: 1...Int.max) ?? 2000,
+            deflection: try args.number("deflection"),
+            thresholdMm: try args.number("thresholdMm"),
+            coneAngleDegrees: try args.number("coneAngleDegrees") ?? 0,
+            chart: try args.bool("chart") ?? false,
+            chartPath: try args.string("chartPath")
         ).asCallToolResult()
 
     case "detect_symmetry":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("detect_symmetry requires `bodyId`.", isError: true).asCallToolResult()
         }
         return await SymmetryTools.detectSymmetry(
             bodyId: bodyId,
-            maxSamples: try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 2000,
-            toleranceMm: arguments["toleranceMm"]?.numberValue ?? 0.5,
-            deflection: arguments["deflection"]?.numberValue
+            maxSamples: try args.int("maxSamples", in: 1...Int.max) ?? 2000,
+            toleranceMm: try args.number("toleranceMm") ?? 0.5,
+            deflection: try args.number("deflection")
         ).asCallToolResult()
 
     case "align_bodies":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("align_bodies requires `bodyId`.", isError: true).asCallToolResult()
         }
-        guard let referenceBodyId = arguments["referenceBodyId"]?.stringValue else {
+        guard let referenceBodyId = try args.string("referenceBodyId") else {
             return ToolText("align_bodies requires `referenceBodyId`.", isError: true)
                 .asCallToolResult()
         }
@@ -3811,7 +3643,7 @@ private func dispatchBuiltIn(
         // reliably validate the schema's enum, and the description itself names deferred modes
         // (localBestFit / 3-2-1 / RPS) a caller could plausibly try.
         let mode: AlignTools.Mode
-        if let modeString = arguments["mode"]?.stringValue {
+        if let modeString = try args.string("mode") {
             guard let parsed = AlignTools.Mode(rawValue: modeString) else {
                 return ToolText(
                     "align_bodies: unknown mode \"\(modeString)\". Valid modes: \"bestFit\" (default), \"preAlign\". "
@@ -3827,24 +3659,22 @@ private func dispatchBuiltIn(
             bodyId: bodyId,
             referenceBodyId: referenceBodyId,
             mode: mode,
-            maxSamples: try DrawingReadTools.optionalInt(
-                arguments["maxSamples"], name: "maxSamples", in: 1...Int.max) ?? 2000,
-            trimFraction: arguments["trimFraction"]?.numberValue ?? 0.1,
-            correspondenceDistanceCapMm: arguments["correspondenceDistanceCapMm"]?.numberValue,
-            maxIterations: try DrawingReadTools.optionalInt(
-                arguments["maxIterations"], name: "maxIterations", in: 0...Int.max) ?? 50,
-            deflection: arguments["deflection"]?.numberValue,
-            apply: arguments["apply"]?.boolValue ?? false
+            maxSamples: try args.int("maxSamples", in: 1...Int.max) ?? 2000,
+            trimFraction: try args.number("trimFraction") ?? 0.1,
+            correspondenceDistanceCapMm: try args.number("correspondenceDistanceCapMm"),
+            maxIterations: try args.int("maxIterations", in: 0...Int.max) ?? 50,
+            deflection: try args.number("deflection"),
+            apply: try args.bool("apply") ?? false
         ).asCallToolResult()
 
     case "mesh_curvature":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("mesh_curvature requires `bodyId`.", isError: true).asCallToolResult()
         }
         // Same #106 convention as align_bodies' `mode`: an unrecognized colorBy must error,
         // naming the valid values, not silently fall back to the default.
         let colorBy: MeshCurvatureTools.ColorBy
-        if let colorByString = arguments["colorBy"]?.stringValue {
+        if let colorByString = try args.string("colorBy") {
             guard let parsed = MeshCurvatureTools.ColorBy(rawValue: colorByString) else {
                 let valid = MeshCurvatureTools.ColorBy.allCases.map { "\"\($0.rawValue)\"" }.joined(
                     separator: ", ")
@@ -3859,25 +3689,25 @@ private func dispatchBuiltIn(
         }
         return await MeshCurvatureTools.meshCurvature(
             bodyId: bodyId,
-            deflection: arguments["deflection"]?.numberValue,
+            deflection: try args.number("deflection"),
             colorBy: colorBy,
-            clampPercentile: arguments["clampPercentile"]?.numberValue ?? 0.95,
-            render: arguments["render"]?.boolValue ?? true,
-            renderPath: arguments["renderPath"]?.stringValue,
-            chart: arguments["chart"]?.boolValue ?? false,
-            chartPath: arguments["chartPath"]?.stringValue,
+            clampPercentile: try args.number("clampPercentile") ?? 0.95,
+            render: try args.bool("render") ?? true,
+            renderPath: try args.string("renderPath"),
+            chart: try args.bool("chart") ?? false,
+            chartPath: try args.string("chartPath"),
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "detect_mesh_features":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("detect_mesh_features requires `bodyId`.", isError: true)
                 .asCallToolResult()
         }
         // Dispatch-level guard (the #106 convention): an invalid minAngleDegrees must error here
         // too, not just inside the tool function: this is the layer an MCP client's own schema
         // validation can be bypassed at.
-        let minAngle = arguments["minAngleDegrees"]?.numberValue ?? 30
+        let minAngle = try args.number("minAngleDegrees") ?? 30
         guard minAngle > 0, minAngle <= 180 else {
             return ToolText(
                 "detect_mesh_features: minAngleDegrees must be in (0, 180].", isError: true
@@ -3886,23 +3716,22 @@ private func dispatchBuiltIn(
         return await MeshFeatureTools.detectMeshFeatures(
             bodyId: bodyId,
             minAngleDegrees: minAngle,
-            maxRings: try DrawingReadTools.optionalInt(
-                arguments["maxRings"], name: "maxRings", in: 1...Int.max) ?? 64,
-            deflection: arguments["deflection"]?.numberValue,
-            includePoints: arguments["includePoints"]?.boolValue ?? false,
-            render: arguments["render"]?.boolValue ?? true,
-            renderPath: arguments["renderPath"]?.stringValue,
+            maxRings: try args.int("maxRings", in: 1...Int.max) ?? 64,
+            deflection: try args.number("deflection"),
+            includePoints: try args.bool("includePoints") ?? false,
+            render: try args.bool("render") ?? true,
+            renderPath: try args.string("renderPath"),
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "fit_primitives":
-        guard let bodyId = arguments["bodyId"]?.stringValue else {
+        guard let bodyId = try args.string("bodyId") else {
             return ToolText("fit_primitives requires `bodyId`.", isError: true).asCallToolResult()
         }
         // Same #106 convention as align_bodies' `mode` / mesh_curvature's `colorBy`: an
         // unrecognized strategy must error, naming the valid values, not silently fall back.
         let strategy: FitPrimitivesTools.Strategy
-        if let strategyString = arguments["strategy"]?.stringValue {
+        if let strategyString = try args.string("strategy") {
             guard let parsed = FitPrimitivesTools.Strategy(rawValue: strategyString) else {
                 let valid = FitPrimitivesTools.Strategy.allCases.map { "\"\($0.rawValue)\"" }
                     .joined(separator: ", ")
@@ -3917,22 +3746,20 @@ private func dispatchBuiltIn(
         }
         return await FitPrimitivesTools.fitPrimitives(
             bodyId: bodyId,
-            zoneId: arguments["zoneId"]?.stringValue,
+            zoneId: try args.string("zoneId"),
             strategy: strategy,
-            inlierEpsilonMm: arguments["inlierEpsilonMm"]?.numberValue,
-            minSupportTriangles: try DrawingReadTools.optionalInt(
-                arguments["minSupportTriangles"], name: "minSupportTriangles", in: 1...Int.max),
-            maxPrimitives: try DrawingReadTools.optionalInt(
-                arguments["maxPrimitives"], name: "maxPrimitives", in: 0...Int.max),
-            deflection: arguments["deflection"]?.numberValue,
-            render: arguments["render"]?.boolValue ?? true,
-            renderPath: arguments["renderPath"]?.stringValue,
+            inlierEpsilonMm: try args.number("inlierEpsilonMm"),
+            minSupportTriangles: try args.int("minSupportTriangles", in: 1...Int.max),
+            maxPrimitives: try args.int("maxPrimitives", in: 0...Int.max),
+            deflection: try args.number("deflection"),
+            render: try args.bool("render") ?? true,
+            renderPath: try args.string("renderPath"),
             options: try parseRenderOptions(arguments["options"])
         ).asCallToolResult()
 
     case "measure_vertex_fit":
-        guard let fromId = arguments["fromBodyId"]?.stringValue,
-            let toId = arguments["toBodyId"]?.stringValue
+        guard let fromId = try args.string("fromBodyId"),
+            let toId = try args.string("toBodyId")
         else {
             return ToolText(
                 "measure_vertex_fit requires `fromBodyId` and `toBodyId`.", isError: true
@@ -3940,37 +3767,22 @@ private func dispatchBuiltIn(
         }
         return await VertexFitTools.measureVertexFit(
             fromBodyId: fromId, toBodyId: toId,
-            maxVertices: try DrawingReadTools.optionalInt(
-                arguments["maxVertices"], name: "maxVertices", in: 1...Int.max) ?? 2000,
-            worstN: try DrawingReadTools.optionalInt(
-                arguments["worstN"], name: "worstN", in: 0...Int.max) ?? 20,
-            includeAllVertices: arguments["includeAllVertices"]?.boolValue ?? false
+            maxVertices: try args.int("maxVertices", in: 1...Int.max) ?? 2000,
+            worstN: try args.int("worstN", in: 0...Int.max) ?? 20,
+            includeAllVertices: try args.bool("includeAllVertices") ?? false
         ).asCallToolResult()
 
     case "fit_edge_chain":
-        guard let rawPoints = arguments["points"]?.arrayValue, rawPoints.count >= 2 else {
+        guard let points = try args.points("points"), points.count >= 2 else {
             return ToolText(
                 "fit_edge_chain requires `points`: an array of at least 2 [x,y,z] triples.",
                 isError: true
             ).asCallToolResult()
         }
-        var points: [SIMD3<Double>] = []
-        points.reserveCapacity(rawPoints.count)
-        for entry in rawPoints {
-            guard let arr = entry.arrayValue, arr.count == 3,
-                let x = arr[0].numberValue, let y = arr[1].numberValue, let z = arr[2].numberValue
-            else {
-                return ToolText(
-                    "fit_edge_chain: every entry in `points` must be a [x,y,z] triple of numbers.",
-                    isError: true
-                ).asCallToolResult()
-            }
-            points.append(SIMD3(x, y, z))
-        }
         return await EdgeChainFitTools.fitEdgeChain(
             points: points,
-            closed: arguments["closed"]?.boolValue ?? false,
-            toleranceMm: arguments["toleranceMm"]?.numberValue
+            closed: try args.bool("closed") ?? false,
+            toleranceMm: try args.number("toleranceMm")
         ).asCallToolResult()
 
     default:

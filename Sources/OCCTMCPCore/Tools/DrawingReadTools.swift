@@ -424,9 +424,13 @@ public enum DrawingReadTools {
     }
 
     /// An optional array of numbers; absent and JSON `null` are nil, anything else is an error.
-    static func numberList(_ value: Value?, name: String) throws -> [Double]? {
+    ///
+    /// `expected` is what the error says the argument must be; the default is `rect`'s.
+    static func numberList(
+        _ value: Value?, name: String,
+        expected: String = "[xmin, ymin, xmax, ymax], an array of four numbers"
+    ) throws -> [Double]? {
         guard let value, value != .null else { return nil }
-        let expected = "[xmin, ymin, xmax, ymax], an array of four numbers"
         guard let array = value.arrayValue else {
             throw mismatch(name, expected, got: typeName(value))
         }

@@ -128,30 +128,50 @@ struct ExecuteScriptStageTests {
         #expect(inherited["OCCTSWIFT_OUTPUT_DIR"] == stage.path)
     }
 
-    @Test("the run child is told the stage, and the build that precedes it is not")
+    @Test("the script is told the stage, and the build that precedes it is not")
     func runWorkspaceHandsTheStageToTheRunOnly() async throws {
-        // A stand-in `swift`: a build that is handed a stage fails, a run reports the stage it got.
+        // A stand-in `swift`: a build that is handed a stage fails, and the program it builds
+        // reports the stage it got.
         let scene = try makeScene()
         defer { cleanUp(scene) }
-        let fake = scene.root.appendingPathComponent("fake-swift")
-        let body = """
-            #!/bin/sh
-            if [ "$1" = build ]; then
-                [ -z "$OCCTSWIFT_OUTPUT_DIR" ] || { echo "the build was told the stage" >&2; exit 3; }
-                exit 0
-            fi
-            echo "stage=$OCCTSWIFT_OUTPUT_DIR"
-            """
-        try body.write(to: fake, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        let fake = try fakeSwift(
+            in: scene.root, program: "echo \"stage=$OCCTSWIFT_OUTPUT_DIR\"",
+            build: "[ -z \"$OCCTSWIFT_OUTPUT_DIR\" ] || { echo \"told the stage\" >&2; exit 3; }")
         let stage = scene.root.appendingPathComponent("a-stage")
 
         let result = try await ExecuteScriptTool.runWorkspace(
-            stage: stage, swift: fake.path, workspace: scene.root)
+            code: "// the script", stage: stage, swift: fake.path,
+            workspace: scene.root.appendingPathComponent("workspace"))
 
         #expect(result.exitCode == 0, "\(result.stderr)")
         #expect(
             result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "stage=\(stage.path)")
+    }
+
+    /// A stand-in `swift` whose build leaves a shell script as the workspace's program.
+    ///
+    /// `build` runs at the start of every `swift build`, and `program` is what the script does.
+    private func fakeSwift(in root: URL, program: String, build: String = "") throws -> URL {
+        let products = root.appendingPathComponent("products")
+        try FileManager.default.createDirectory(at: products, withIntermediateDirectories: true)
+        let built = products.appendingPathComponent("Script")
+        try "#!/bin/sh\n\(program)\n".write(to: built, atomically: true, encoding: .utf8)
+        let fake = root.appendingPathComponent("fake-swift")
+        let body = """
+            #!/bin/sh
+            [ "$1" = build ] || exit 9
+            \(build)
+            for argument in "$@"; do
+                [ "$argument" = --show-bin-path ] && echo "\(products.path)"
+            done
+            exit 0
+            """
+        try body.write(to: fake, atomically: true, encoding: .utf8)
+        for url in [built, fake] {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        return fake
     }
 
     @Test("the workspace's Scripts floor is the root package's, which carries the stage directory")
@@ -505,15 +525,9 @@ struct ExecuteScriptStageTests {
         try FileManager.default.createDirectory(at: template, withIntermediateDirectories: true)
         try emit(["from-the-child"], to: template)
         let workspace = scene.root.appendingPathComponent("workspace")
-        let fake = scene.root.appendingPathComponent("fake-swift")
-        let body = """
-            #!/bin/sh
-            [ "$1" = build ] && exit 0
-            cp "\(template.path)"/* "$OCCTSWIFT_OUTPUT_DIR"/
-            echo "child ran"
-            """
-        try body.write(to: fake, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        let fake = try fakeSwift(
+            in: scene.root,
+            program: "cp \"\(template.path)\"/* \"$OCCTSWIFT_OUTPUT_DIR\"/\necho \"child ran\"")
 
         let result = await ExecuteScriptTool.executeStaged(
             code: "// the script", description: nil, history: ScriptHistoryStore(),
