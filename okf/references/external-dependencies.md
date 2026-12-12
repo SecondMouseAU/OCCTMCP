@@ -35,9 +35,9 @@ usage_window: { from: 2026-07-27, to: 2026-09-07 }
 
 # External dependencies, and what each version floor buys
 
-## Current pins (v1.39.1)
+## Current pins (v1.40.0)
 
-`Package.swift` is the source of truth; this is what it says as of v1.39.1. v1.37.1 to v1.39.0 declare `from: "4.0.0"` for OCCTSwift. The entries
+`Package.swift` is the source of truth; this is what it says as of v1.40.0. v1.37.1 to v1.39.0 declare `from: "4.0.0"` for OCCTSwift. The entries
 under "Swift implementation" below record why each floor moved over time and still describe the
 history, so their version numbers are older than these.
 
@@ -54,7 +54,7 @@ history, so their version numbers are older than these.
 
 The siblings went stable with OCCTSwift 4.0.0, and v1.37.1 was the first stable release of this
 line, taken with `from: "1.37.1"` and no longer by naming a pre-release. v1.38.0, v1.38.1 and v1.39.0 move no pin; v1.39.1
-raises OCCTSwift to 4.0.1, and the other floors are those of v1.37.1. The bump rule: re-check each
+raises OCCTSwift to 4.0.1, and the other floors are those of v1.37.1. v1.40.0 moves no pin. The bump rule: re-check each
 pin against what a fresh clone resolves (`OCCTMCP_FORCE_REMOTE_DEPS=1 swift build`), not against
 local sibling checkouts.
 
