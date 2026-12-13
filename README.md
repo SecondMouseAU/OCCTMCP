@@ -67,7 +67,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 
 | Tool | Purpose |
 |------|---------|
-| `apply_feature` | Drill / fillet / chamfer / extrude / revolve / thread / boolean (FeatureSpec) |
+| `apply_feature` | One FeatureSpec, `kind` `hole` / `fillet` / `chamfer` / `extrude` / `revolve` / `thread` / `boolean`; one it cannot apply is an error |
 | `transform_body` | Translate / rotate / uniform-scale (records identity history for remap). On the Swift server a `scale` of 0 or a non-finite number is an error that names `scale`, and a negative one also reflects the body through the origin |
 | `boolean_op` | Union / subtract / intersect / split (records per-input history for remap) |
 | `mirror_or_pattern` | Mirror / linear / circular pattern → N new bodies |
@@ -222,7 +222,7 @@ Both speak stdio MCP and read/write the same manifest format.
   27.1 gives a server that crashes on `read_brep`
   ([#334](https://github.com/SecondMouseAU/OCCTMCP/issues/334)). The prebuilt server on each release
   runs without Xcode, except `execute_script`, which compiles Swift.
-- For the Node implementation only: Node.js 18+, plus a sibling clone of [OCCTSwiftScripts](https://github.com/SecondMouseAU/OCCTSwiftScripts) so `occtkit` is on `$PATH` (or `make install` it)
+- For the Node implementation only: Node.js 18+, plus a sibling clone of [OCCTSwiftScripts](https://github.com/SecondMouseAU/OCCTSwiftScripts) so `occtkit` is on `$PATH` (or `make install` it), 1.7.4 or later for `measure_distance` to measure a named face
 
 ## Setup
 

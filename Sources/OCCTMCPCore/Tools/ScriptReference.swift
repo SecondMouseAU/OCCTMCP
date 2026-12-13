@@ -14,7 +14,7 @@ enum ScriptReference {
     ///
     /// A test holds it equal to `ExecuteScriptTool.scriptsPin`, so moving the pin fails that test
     /// until someone reads the new `ScriptContext.swift` against the text.
-    static let checkedAgainst = "1.7.1"
+    static let checkedAgainst = "1.7.4"
 
     /// The answer, as plain text.
     static let text = """

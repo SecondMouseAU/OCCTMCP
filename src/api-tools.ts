@@ -1,5 +1,5 @@
 import { execFile } from "child_process";
-import { readFile, writeFile, unlink, stat } from "fs/promises";
+import { readFile, writeFile, rename, unlink, stat } from "fs/promises";
 import { existsSync } from "fs";
 import { join, basename, extname } from "path";
 import { tmpdir } from "os";
@@ -145,6 +145,26 @@ export async function recognizeFeatures(
 
 // ── apply_feature ──────────────────────────────────────────────────────────
 
+/** The `kind`s FeatureReconstructor accepts. The kernel decides; this is the list an error names. */
+const FEATURE_KINDS = ["hole", "fillet", "chamfer", "extrude", "revolve", "thread", "boolean"];
+const FEATURE_KIND_LIST = FEATURE_KINDS.map((k) => `"${k}"`).join(", ");
+
+/**
+ * The id given to a feature sent without one. The reconstructor records neither success nor failure
+ * for a feature with no id, so a feature it could not apply looked applied (#351).
+ */
+const ANONYMOUS_FEATURE_ID = "@feature";
+
+type SkippedFeature = { reason?: string; detail?: string };
+
+/** Why nothing was done, from the reconstructor's one `skipped` entry. */
+function featureRefusal(skip: SkippedFeature, kind: string): string {
+  if (skip.reason === "unsupported" && !FEATURE_KINDS.includes(kind)) {
+    return `Unknown feature kind "${kind}". \`feature.kind\` takes one of ${FEATURE_KIND_LIST}.`;
+  }
+  return `apply_feature did not apply the ${kind}: ${skip.detail ?? skip.reason}. The body is unchanged.`;
+}
+
 export async function applyFeature(
   bodyId: string,
   feature: Record<string, unknown>,
@@ -160,20 +180,30 @@ export async function applyFeature(
   const inputPath = join(dir, body.file);
   if (!existsSync(inputPath)) return text(`BREP file missing: ${inputPath}`);
 
-  await snapshotScene();
+  const kind = feature.kind;
+  if (typeof kind !== "string") {
+    return text(`\`feature.kind\` is required: one of ${FEATURE_KIND_LIST}.`);
+  }
 
   const inPlace = !outputBodyId || outputBodyId === bodyId;
+  if (!inPlace && findBody(m, outputBodyId)) {
+    return text(`Output body id "${outputBodyId}" already exists.`);
+  }
   const targetStem = inPlace
     ? basename(body.file, extname(body.file))
     : `applied-${outputBodyId}-${randomUUID().slice(0, 8)}`;
   const targetFile = `${targetStem}.brep`;
   const targetPath = join(dir, targetFile);
+  // occtkit writes its result even when it skipped the feature, so it writes to one side and the
+  // file is moved into place only once the report says the feature was applied.
+  const stagedStem = `.applying-${randomUUID()}`;
+  const stagedPath = join(dir, `${stagedStem}.brep`);
 
   const request = {
     outputDir: dir,
-    outputName: targetStem,
+    outputName: stagedStem,
     inputBrep: inputPath,
-    features: [feature],
+    features: [{ ...feature, id: feature.id ?? ANONYMOUS_FEATURE_ID }],
   };
 
   const requestPath = join(tmpdir(), `occtmcp-reconstruct-${randomUUID()}.json`);
@@ -183,28 +213,33 @@ export async function applyFeature(
     const r = await runVerb("reconstruct", [requestPath], 120_000);
     if (!r.ok) return text(`reconstruct failed.\n\n${r.error}\n${r.stderr}`);
 
-    let report: { shape?: string; fulfilled?: string[]; skipped?: unknown[]; annotations?: unknown[] };
+    let report: {
+      shape?: string;
+      fulfilled?: string[];
+      skipped?: SkippedFeature[];
+      annotations?: unknown[];
+    };
     try {
       report = JSON.parse(r.stdout);
     } catch {
       return text(`Could not parse reconstruct output:\n\n${r.stdout}`);
     }
 
-    if (!report.shape) {
-      return text(
-        `Reconstruct returned null shape. Skipped:\n${JSON.stringify(report.skipped, null, 2)}`
-      );
+    // One feature was submitted, so a skip means nothing was done.
+    const skip = report.skipped?.[0];
+    if (skip) return text(featureRefusal(skip, kind));
+
+    if (!report.shape) return text("Reconstruct returned null shape.");
+
+    if (!existsSync(stagedPath)) {
+      return text(`Reconstruct reported success but output file is missing: ${stagedPath}`);
     }
 
-    if (!existsSync(targetPath)) {
-      return text(
-        `Reconstruct reported success but output file is missing: ${targetPath}`
-      );
-    }
+    await snapshotScene();
+    await rename(stagedPath, targetPath);
+    report.shape = targetPath;
 
-    if (inPlace) {
-      // file already overwritten in place; manifest is unchanged
-    } else {
+    if (!inPlace) {
       m.bodies.push({
         id: outputBodyId,
         file: targetFile,
@@ -222,6 +257,7 @@ export async function applyFeature(
     );
   } finally {
     await unlink(requestPath).catch(() => {});
+    await unlink(stagedPath).catch(() => {});
   }
 }
 

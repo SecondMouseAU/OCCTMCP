@@ -558,7 +558,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "apply_feature",
             description:
-                "Apply a single feature spec (drill / fillet / chamfer / extrude / revolve / thread / boolean) to a scene body via OCCTSwift's FeatureReconstructor. Without outputBodyId, replaces in place; with outputBodyId, adds a new body. Brep bodies only (a body of another manifest format is refused).",
+                "Apply a single feature spec to a scene body via OCCTSwift's FeatureReconstructor. `feature.kind` is one of hole, fillet, chamfer, extrude, revolve, thread or boolean. A feature that cannot be applied is an error and the body is unchanged. Without outputBodyId, replaces in place; with outputBodyId, adds a new body. Brep bodies only (a body of another manifest format is refused).",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
