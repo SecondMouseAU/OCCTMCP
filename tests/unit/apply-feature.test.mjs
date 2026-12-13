@@ -11,7 +11,15 @@
 
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, readdirSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+  chmodSync,
+  readFileSync,
+  readdirSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 
@@ -126,6 +134,19 @@ describe("apply_feature reports what it did not apply (#351)", () => {
     assert.deepEqual(readdirSync(scene).sort(), ["alpha.brep", "manifest.json"]);
     assert.equal(files()["alpha.brep"], "APPLIED");
     assert.match(reply(await compareVersions(1)), /"available": 1/);
+  });
+
+  it("replaces the body's own file, whatever it is called and wherever it is", async () => {
+    mkdirSync(join(scene, "parts"));
+    for (const file of ["beta.brp", "parts/gamma.brep"]) {
+      writeFileSync(join(scene, file), "ORIGINAL");
+      writeFileSync(
+        join(scene, "manifest.json"),
+        JSON.stringify({ version: 1, timestamp: "t", bodies: [{ id: "b", file, format: "brep" }] })
+      );
+      await applyFeature("b", { kind: "fillet", radius: 1 });
+      assert.equal(readFileSync(join(scene, file), "utf-8"), "APPLIED", file);
+    }
   });
 
   it("applies to a new body and leaves the source as it was", async () => {

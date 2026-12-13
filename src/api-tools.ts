@@ -1,7 +1,7 @@
 import { execFile } from "child_process";
 import { readFile, writeFile, rename, unlink, stat } from "fs/promises";
 import { existsSync } from "fs";
-import { join, basename, extname } from "path";
+import { join } from "path";
 import { tmpdir } from "os";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
@@ -189,10 +189,8 @@ export async function applyFeature(
   if (!inPlace && findBody(m, outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
-  const targetStem = inPlace
-    ? basename(body.file, extname(body.file))
-    : `applied-${outputBodyId}-${randomUUID().slice(0, 8)}`;
-  const targetFile = `${targetStem}.brep`;
+  // In place the result replaces the body's own file, whatever it is called and wherever it is.
+  const targetFile = inPlace ? body.file : `applied-${outputBodyId}-${randomUUID().slice(0, 8)}.brep`;
   const targetPath = join(dir, targetFile);
   // occtkit writes its result even when it skipped the feature, so it writes to one side and the
   // file is moved into place only once the report says the feature was applied.

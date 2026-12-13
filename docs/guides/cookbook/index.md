@@ -47,7 +47,7 @@ drift. Build the scene with `execute_script` (or the typed construction tools), 
 
 - [Authoring with execute_script](authoring.md) — the script template, building geometry against the full OCCTSwift API, `get_script`, and the scene/manifest model.
 - [Scene & appearance](scene-and-appearance.md) — read the scene, recolor / rename / remove bodies, and diff versions.
-- [Construction](construction.md) — features (drill / fillet / chamfer / extrude / revolve / thread), transforms, booleans, and mirror / pattern.
+- [Construction](construction.md) — features (hole / fillet / chamfer / extrude / revolve / thread), transforms, booleans, and mirror / pattern.
 - [Inspection](inspection.md) — validate geometry, compute metrics (volume / area / bbox / `boundingBoxOptimal`), query topology, and recognize features.
 - [Measurement & verification](measurement.md) — minimum distance vs. surface deviation (Hausdorff) for certifying a reconstruction, wall thickness, and clearance.
 - [Selection & remap](selection-and-remap.md) — pick faces / edges / vertices to stable `selectionId`s and carry them across mutations (Swift only).
