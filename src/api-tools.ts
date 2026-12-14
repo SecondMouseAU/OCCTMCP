@@ -1,13 +1,13 @@
 import { execFile } from "child_process";
-import { readFile, writeFile, rename, unlink, stat } from "fs/promises";
-import { existsSync } from "fs";
+import { readFile, writeFile, unlink, stat } from "fs/promises";
+import { existsSync, renameSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
 import { resolveOcctkit } from "./occtkit.js";
-import { snapshotScene } from "./scene-tools.js";
+import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -39,11 +39,6 @@ function text(t: string): ToolResult {
 async function readManifest(): Promise<Manifest | null> {
   if (!existsSync(manifestPath())) return null;
   return JSON.parse(await readFile(manifestPath(), "utf-8")) as Manifest;
-}
-
-async function writeManifest(m: Manifest): Promise<void> {
-  m.timestamp = new Date().toISOString();
-  await writeFile(manifestPath(), JSON.stringify(m, null, 2), "utf-8");
 }
 
 function findBody(m: Manifest, bodyId: string): Body | null {
@@ -301,6 +296,8 @@ export async function applyFeature(
 
   const requestPath = join(tmpdir(), `occtmcp-reconstruct-${randomUUID()}.json`);
   await writeFile(requestPath, JSON.stringify(request), "utf-8");
+  // Read only for an in-place call, which replaces the file.
+  const madeFrom = inPlace ? await readFile(inputPath).catch(() => null) : null;
 
   try {
     const r = await runVerb("reconstruct", [requestPath], 120_000);
@@ -328,20 +325,25 @@ export async function applyFeature(
       return text(`Reconstruct reported success but output file is missing: ${stagedPath}`);
     }
 
-    await snapshotScene();
-    await rename(stagedPath, targetPath);
+    // Made to the scene as it is now, not as it was before the run (#355).
+    const refusal = await updateManifest<Manifest>((now) => {
+      if (inPlace) {
+        requireUnchanged(now, bodyId, body.file, madeFrom);
+      } else {
+        const source = requireBody(now, bodyId);
+        requireFreeId(now, outputBodyId);
+        now.bodies.push({
+          id: outputBodyId,
+          file: targetFile,
+          format: "brep",
+          color: source.color,
+          name: source.name,
+        });
+      }
+      renameSync(stagedPath, targetPath);
+    });
+    if (refusal !== undefined) return text(refusal);
     report.shape = targetPath;
-
-    if (!inPlace) {
-      m.bodies.push({
-        id: outputBodyId,
-        file: targetFile,
-        format: "brep",
-        color: body.color,
-        name: body.name,
-      });
-    }
-    await writeManifest(m);
 
     return text(
       `Applied feature ${JSON.stringify(feature)} to "${bodyId}".\n\n` +

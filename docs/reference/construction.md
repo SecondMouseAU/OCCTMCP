@@ -8,6 +8,10 @@ nav_order: 4
 
 These tools mutate scene bodies by applying features, spatial transforms, boolean set operations, and mirror/pattern operations. Reach for them when you need to modify existing geometry rather than author it from scratch: feature application and booleans both record topology history so [`remap_selection`](selection.md#remap_selection) can carry `selectionId`s across the mutation.
 
+Each one writes its change to the scene as it is when it finishes, so a change made while it ran is
+kept, and a source that has gone or an id that has been taken is an error: see
+[Changes made while a tool runs](core.md#changes-made-while-a-tool-runs).
+
 ## Tools
 
 - [`apply_feature`](#apply_feature) · [`transform_body`](#transform_body) · [`boolean_op`](#boolean_op) · [`mirror_or_pattern`](#mirror_or_pattern)

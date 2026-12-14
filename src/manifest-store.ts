@@ -1,0 +1,147 @@
+/**
+ * How a tool that runs `occtkit` writes the scene (SecondMouseAU/OCCTMCP#355).
+ *
+ * A run takes seconds to minutes and other calls can change the scene meanwhile, so the manifest read
+ * before it is never written back. The tool hands `updateManifest` its change, which is made to the
+ * manifest as it is then, after checking again what the change depends on. This is the Swift server's
+ * `ManifestStore.update`, with its lock and its messages.
+ */
+
+import { randomUUID } from "crypto";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
+import type { FileHandle } from "fs/promises";
+import { dirname, join } from "path";
+import { setTimeout as sleep } from "timers/promises";
+import { manifestPath, outputDir } from "./paths.js";
+import { pushSnapshot } from "./scene-tools.js";
+import { tryLock } from "./script-lock.js";
+
+/** How long a write waits for another writer's `manifest.lock`, as long as the Swift server does. */
+const LOCK_WAIT_MS = 30_000;
+
+const NO_SCENE = "No scene loaded. Run execute_script first.";
+
+type Scene = { timestamp: string; bodies: Array<{ id?: string; file: string }> };
+
+/** A change that was not made. The message is the tool's answer. */
+class SceneRefusal extends Error {}
+
+/**
+ * The body `bodyId` of the scene being changed. A change takes what it copies from a source, such as
+ * its colour and name, from this entry and not from the one read before the run.
+ */
+export function requireBody<S extends Scene>(scene: S, bodyId: string): S["bodies"][number] {
+  const body = scene.bodies.find((b) => b.id === bodyId);
+  if (!body) throw new SceneRefusal(`Body not found: ${bodyId}`);
+  return body;
+}
+
+export function requireFreeId(scene: Scene, bodyId: string): void {
+  if (scene.bodies.some((b) => b.id === bodyId)) {
+    throw new SceneRefusal(`A body with id "${bodyId}" already exists.`);
+  }
+}
+
+/**
+ * For a change that replaces or deletes a body's file: the body must still name `file`, and the file
+ * must still hold `madeFrom`, the bytes the result was made from. Otherwise what another call did to
+ * the body would be lost.
+ */
+export function requireUnchanged<S extends Scene>(
+  scene: S,
+  bodyId: string,
+  file: string,
+  madeFrom: Buffer | null
+): S["bodies"][number] {
+  const body = requireBody(scene, bodyId);
+  const path = join(outputDir(), file);
+  const same =
+    body.file === file &&
+    madeFrom !== null &&
+    existsSync(path) &&
+    readFileSync(path).equals(madeFrom);
+  if (!same) {
+    throw new SceneRefusal(`Body "${bodyId}" changed while the tool ran. Nothing was written: run it again.`);
+  }
+  return body;
+}
+
+/** Takes `manifest.lock`, or answers undefined where there is no flock(1) to take it with. */
+async function lockManifest(path: string, waitMs: number): Promise<FileHandle | undefined> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const handle = await tryLock(path);
+      if (handle) return handle;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw err;
+    }
+    if (Date.now() >= deadline) throw new SceneRefusal(`Timed out waiting for the manifest lock ${path}.`);
+    await sleep(20);
+  }
+}
+
+/**
+ * The manifest's text and what it holds, or why it cannot be parsed.
+ *
+ * The writers that do not take the lock write into the file, so a read can catch one of them half
+ * done. It is read again for about a second before it is called malformed.
+ */
+async function readScene<M extends Scene>(path: string): Promise<{ raw: string; scene: M } | { reason: string }> {
+  for (let attempt = 0; ; attempt++) {
+    const raw = readFileSync(path, "utf-8");
+    try {
+      return { raw, scene: JSON.parse(raw) as M };
+    } catch (err) {
+      if (attempt === 50) return { reason: (err as Error).message };
+      await sleep(20);
+    }
+  }
+}
+
+/** Writes beside `path` and renames over it, so that a reader never sees half a manifest. */
+function replaceFile(path: string, contents: string): void {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, contents, "utf-8");
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+/**
+ * Reads the manifest, has `change` alter it, and replaces it, all under `manifest.lock`.
+ *
+ * `change` is synchronous, so no other call in this process runs between the read and the write. It
+ * also moves any file that goes into the scene with the change. Answers why nothing was written, or
+ * undefined when the change was made, in which case `compare_versions` gets the scene it was made to.
+ */
+export async function updateManifest<M extends Scene>(
+  change: (scene: M) => void,
+  lockWaitMs = LOCK_WAIT_MS
+): Promise<string | undefined> {
+  const path = manifestPath();
+  if (!existsSync(path)) return NO_SCENE;
+  let lock: FileHandle | undefined;
+  try {
+    lock = await lockManifest(join(dirname(path), "manifest.lock"), lockWaitMs);
+    if (!existsSync(path)) return NO_SCENE;
+    const read = await readScene<M>(path);
+    if ("reason" in read) {
+      return `Manifest ${path} exists but could not be parsed (${read.reason}). It was not modified.`;
+    }
+    change(read.scene);
+    read.scene.timestamp = new Date().toISOString();
+    replaceFile(path, JSON.stringify(read.scene, null, 2));
+    // Parsed again: `change` has altered `read.scene`, and the snapshot is of the scene before it.
+    pushSnapshot(JSON.parse(read.raw));
+    return undefined;
+  } catch (err) {
+    if (err instanceof SceneRefusal) return err.message;
+    throw err;
+  } finally {
+    await lock?.close();
+  }
+}

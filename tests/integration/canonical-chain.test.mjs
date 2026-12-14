@@ -30,6 +30,7 @@ import {
   copyFileSync,
   writeFileSync,
   readFileSync,
+  readdirSync,
   statSync,
 } from "node:fs";
 import { tmpdir, homedir } from "node:os";
@@ -275,6 +276,19 @@ describe("canonical chain", () => {
     assert.ok(data.before);
     assert.ok(data.after);
     assert.ok(data.outputPath.endsWith(".brep"));
+  });
+
+  // In place, the verb writes beside the body and the result then takes the body's file (#355).
+  it("transform_body and heal_shape replace a body's file in place", async () => {
+    const manifest = JSON.parse(readFileSync(join(SCENE_DIR, "manifest.json"), "utf-8"));
+    const path = join(SCENE_DIR, manifest.bodies.find((b) => b.id === "cyl2").file);
+    const before = readFileSync(path);
+    const moved = trailingJSON(await verb.transformBody("cyl2", [5, 0, 0]));
+    assert.equal(moved.outputPath, path);
+    assert.notDeepEqual(readFileSync(path), before);
+    const healed = trailingJSON(await verb.healShape("cyl2"));
+    assert.equal(healed.outputPath, path);
+    assert.deepEqual(readdirSync(SCENE_DIR).filter((f) => /^\.(transform|heal)ing-/.test(f)), []);
   });
 
   it("check_thickness returns sample stats", async () => {
