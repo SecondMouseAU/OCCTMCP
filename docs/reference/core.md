@@ -101,9 +101,24 @@ run at a time, across all Node servers of the account (SecondMouseAU/OCCTMCP#343
 on `~/.occtswift-scripts/runner-cache/occtmcp-run.lock` for each run, `export_scene`'s included.
 Calls to one server take their turns in the order made; between servers there is no order. The wait
 is not counted in a call's own time limit, and after 15 minutes behind another server the call fails
-with an error naming the lock. The operating system drops the lock when its holder's process ends, so
-there is no stale lock to delete. The lock does not cover an `occtkit run` started by anything other
-than the Node server, nor what a killed server or a run past its limit leaves running.
+with an error naming the lock. The operating system drops the lock when the processes holding it end,
+so there is no stale lock to delete. The lock does not cover an `occtkit run` started by anything other
+than the Node server.
+
+In the Node server a limit ends everything the call started (SecondMouseAU/OCCTMCP#350): `occtkit`,
+`swift build`, `swift run`, the script and what the script started are killed, and the call answers
+once they are gone, so the lock is held until then. This goes for the verbs too. A process that cannot
+be killed, such as one of another user, is named in the error after 30 seconds, and the lock is kept
+until it has gone. If the server itself is killed during a run, a guard process kills the run and holds
+the lock until it has.
+
+Some processes may not be found: one whose parent had already ended, such as one a script leaves behind
+a shell that has exited, and what an `occtkit` that crashed, or was killed by something else, had
+started. Where processes cannot be listed at all, with neither `ps` nor `pgrep`, only `occtkit` and its
+own process group are ended, and the server's stderr says so. The guard covers runs only. A verb whose
+server alone is killed runs to its end and may leave behind the file it was writing, but it changes
+neither the scene nor a body in it: only the server does that (SecondMouseAU/OCCTMCP#355). On Windows
+there is no guard: a killed server leaves what its run started.
 
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 

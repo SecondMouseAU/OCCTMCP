@@ -16,7 +16,7 @@
 
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -178,6 +178,12 @@ function startServer(name, env = {}) {
   return server;
 }
 
+/** Whether `pid` is a process that is running: one that has exited and waits to be reaped is not. */
+function isRunning(pid) {
+  const state = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf-8" }).stdout.trim();
+  return state !== "" && !state.startsWith("Z");
+}
+
 function killHung() {
   const pidFile = join(stateDir, "hung.pid");
   if (!existsSync(pidFile)) return;
@@ -283,11 +289,13 @@ describe("overlapping occtkit runs each run their own script (#343)", () => {
       // Only the holder's own build and script: neither B nor D ran while it held the workspace.
       assert.deepEqual(log("writes.log"), ["workspace", "HANG"]);
 
-      // SIGKILL: nothing in the server gets to run, and its occtkit child lives on.
+      // SIGKILL: nothing in the server gets to run. The run's guard ends its occtkit (#350).
+      const hung = Number(readFileSync(join(stateDir, "hung.pid"), "utf-8"));
       holder.child.kill("SIGKILL");
       await holder.done;
       const r = await executeScript("// script: C", undefined, { lockWaitMs: 15_000 });
       assertGotOwn(text(r), "C");
+      assert.equal(isRunning(hung), false, "the killed server's occtkit is still running");
     } finally {
       holder.child.kill("SIGKILL");
       killHung();

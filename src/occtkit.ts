@@ -4,6 +4,7 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { promisify } from "util";
 import { unlink, writeFile } from "fs/promises";
+import { limitedExec } from "./limited-exec.js";
 import { SCRIPTS_PROJECT, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
 
@@ -121,12 +122,13 @@ async function buildScriptWorkspace(timeoutMs: number, lockWaitMs?: number): Pro
   try {
     const oc = await resolveOcctkit();
     await withScriptLock(
-      () =>
-        execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
+      (lockFd) =>
+        limitedExec.execFile(oc.command, [...oc.baseArgs, "run", scriptPath], {
           cwd: oc.cwd,
           env: scriptEnvironment(),
           timeout: timeoutMs,
           maxBuffer: 10 * 1024 * 1024,
+          run: { lockFd },
         }),
       lockWaitMs
     );
@@ -143,6 +145,30 @@ async function buildScriptWorkspace(timeoutMs: number, lockWaitMs?: number): Pro
   } finally {
     await unlink(scriptPath).catch(() => {});
   }
+}
+
+let siblingBuild: Promise<unknown> | undefined;
+
+/**
+ * Builds the sibling checkout's `occtkit`, once, under the build's own limit.
+ *
+ * `swift run` would otherwise build it inside the first call's limit, which is far shorter, and a limit
+ * ends the build with the call (#350). A failed build is forgotten, so that the next call tries again.
+ */
+function buildSiblingOcctkit(): Promise<unknown> {
+  siblingBuild ??= limitedExec
+    .execFile("swift", ["build", "-c", "release", "--product", "occtkit"], {
+      cwd: SCRIPTS_PROJECT,
+      timeout: WORKSPACE_BUILD_TIMEOUT_MS,
+      maxBuffer: 10 * 1024 * 1024,
+    })
+    .catch((err: unknown) => {
+      siblingBuild = undefined;
+      const e = err as { stdout?: string; stderr?: string; message?: string };
+      const printed = [e.stdout, e.stderr].map((s) => filterBuildOutput(s ?? "")).filter(Boolean).join("\n");
+      throw new Error(`Building occtkit in ${SCRIPTS_PROJECT} failed.\n\n${printed || e.message}`);
+    });
+  return siblingBuild;
 }
 
 export async function resolveOcctkit(): Promise<OcctkitInvocation> {
@@ -163,6 +189,7 @@ export async function resolveOcctkit(): Promise<OcctkitInvocation> {
   }
 
   if (existsSync(join(SCRIPTS_PROJECT, "Package.swift"))) {
+    await buildSiblingOcctkit();
     cache = {
       command: "swift",
       baseArgs: ["run", "-c", "release", "occtkit"],
