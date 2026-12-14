@@ -1,5 +1,6 @@
 /**
- * transform_body arguments that leave it nothing to do (SecondMouseAU/OCCTMCP#361).
+ * transform_body arguments that leave it nothing to do (SecondMouseAU/OCCTMCP#361) or that
+ * contradict each other (SecondMouseAU/OCCTMCP#366).
  *
  * The fake "occtkit" writes its output, so a call that is not refused leaves a file behind.
  *
@@ -45,7 +46,8 @@ after(() => {
   rmSync(scene, { recursive: true, force: true });
 });
 
-it("transform_body: inPlace false with no outputBodyId is refused and writes nothing", async () => {
+/** A scene holding one body, `a`, and the manifest written for it. */
+function writeScene() {
   writeFileSync(join(scene, "a.brep"), "a");
   const manifest = JSON.stringify({
     version: 1,
@@ -53,6 +55,11 @@ it("transform_body: inPlace false with no outputBodyId is refused and writes not
     bodies: [{ id: "a", file: "a.brep", format: "brep" }],
   });
   writeFileSync(join(scene, "manifest.json"), manifest);
+  return manifest;
+}
+
+it("transform_body: inPlace false with no outputBodyId is refused and writes nothing", async () => {
+  const manifest = writeScene();
 
   for (const outputBodyId of [undefined, ""]) {
     const reply = await verbTools.transformBody(
@@ -61,5 +68,21 @@ it("transform_body: inPlace false with no outputBodyId is refused and writes not
   }
 
   assert.deepEqual(readdirSync(scene).sort(), ["a.brep", "manifest.json"]);
+  assert.equal(readFileSync(join(scene, "manifest.json"), "utf-8"), manifest);
+});
+
+it("transform_body: inPlace true with an outputBodyId is refused and writes nothing", async () => {
+  const manifest = writeScene();
+
+  for (const outputBodyId of ["b", "a"]) {
+    const reply = await verbTools.transformBody(
+      "a", [1, 0, 0], undefined, undefined, undefined, true, outputBodyId);
+    assert.match(reply.content[0].text, /do not go together/);
+    assert.match(reply.content[0].text, /leave `outputBodyId` out/);
+    assert.match(reply.content[0].text, /leave `inPlace` out/);
+  }
+
+  assert.deepEqual(readdirSync(scene).sort(), ["a.brep", "manifest.json"]);
+  assert.equal(readFileSync(join(scene, "a.brep"), "utf-8"), "a");
   assert.equal(readFileSync(join(scene, "manifest.json"), "utf-8"), manifest);
 });

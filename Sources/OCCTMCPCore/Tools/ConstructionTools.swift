@@ -64,10 +64,19 @@ public enum ConstructionTools {
         if let scale = options.scale, let refusal = scaleRefusal(scale) {
             return .init(refusal, isError: true)
         }
+        let namesOutput = !(options.outputBodyId?.isEmpty ?? true)
         // The new body needs a name. Without one the reply had none to give (#361).
-        if options.inPlace == false, options.outputBodyId?.isEmpty ?? true {
+        if options.inPlace == false, !namesOutput {
             return .init(
                 "transform_body: `outputBodyId` is required when `inPlace` is false.",
+                isError: true)
+        }
+        // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
+        if options.inPlace == true, namesOutput {
+            return .init(
+                "transform_body: `inPlace: true` and `outputBodyId` do not go together. To "
+                    + "replace the source body, leave `outputBodyId` out. To keep it and add the "
+                    + "result as a new body, leave `inPlace` out or send `false`.",
                 isError: true)
         }
         // Calls that edit one file run one at a time, so each starts from the last result (#362).
@@ -254,9 +263,9 @@ public enum ConstructionTools {
             if let refusal = BodyLoader.editRefusal(for: body) { return refusal }
         }
         let outId = outputBodyId ?? "\(op.rawValue)-\(aBodyId)-\(bBodyId)"
-        if manifest.bodies.contains(where: {
-            $0.id == outId && $0.id != aBodyId && $0.id != bBodyId
-        }) {
+        // An input's id is free for the result only when that input is removed (#364).
+        let freed = removeInputs ? [aBodyId, bBodyId] : []
+        if manifest.bodies.contains(where: { $0.id == outId }), !freed.contains(outId) {
             return .init(
                 "Output body id \"\(outId)\" already exists. Pass a different outputBodyId.",
                 isError: true)
@@ -339,6 +348,9 @@ public enum ConstructionTools {
 
         let outFile = "\(op.rawValue)-\(outId)-\(shortUUID()).brep"
         let outputPath = "\(outputDir)/\(outFile)"
+        // A call that fails from here on leaves no file behind (#364).
+        var kept = false
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(shape: output, to: URL(fileURLWithPath: outputPath))
         } catch {
@@ -346,34 +358,6 @@ public enum ConstructionTools {
         }
 
         await history.snapshot(store: store)
-
-        // Per-input history (#90/#93): absorb into both input sides'
-        // retained graphs so remap_selection resolves selections on either
-        // input body via findDerived rather than the centroid heuristic.
-        // outId shares the a-side graph (arbitrary but consistent "primary"
-        // choice); see HistoryRegistry.recordBooleanHistory. No-history
-        // fallback still registers a fresh generation for outId so it has
-        // a lineage to build on for a later mutation.
-        if let hist = historyRef {
-            await HistoryRegistry.shared.recordBooleanHistory(
-                outId: outId,
-                outputPath: outputPath,
-                aLineage: (aLineage.graph, aLineage.root),
-                bLineage: (bLineage.graph, bLineage.root),
-                output: output,
-                ref: hist,
-                operationName: "boolean_\(op.rawValue)"
-            )
-        } else {
-            await HistoryRegistry.shared.commit(
-                bodyId: outId,
-                path: outputPath,
-                output: output,
-                ref: nil,
-                from: nil,
-                operationName: "boolean_\(op.rawValue)"
-            )
-        }
 
         var removedFiles: [String] = []
         do {
@@ -385,11 +369,17 @@ public enum ConstructionTools {
                 if base.body(withId: bBodyId) == nil {
                     throw ManifestError.bodyNotFound(bBodyId)
                 }
-                if base.bodies.contains(where: { $0.id == outId }) {
-                    throw ManifestError.bodyIdTaken(outId)
-                }
                 var bodies = base.bodies
                 removedFiles = []
+                // The inputs go first: the result may take the id of one of them (#364).
+                for id in freed {
+                    if let idx = bodies.firstIndex(where: { $0.id == id }) {
+                        removedFiles.append(bodies.remove(at: idx).file)
+                    }
+                }
+                if bodies.contains(where: { $0.id == outId }) {
+                    throw ManifestError.bodyIdTaken(outId)
+                }
                 bodies.append(
                     BodyDescriptor(
                         id: outId,
@@ -400,20 +390,58 @@ public enum ConstructionTools {
                         roughness: aBody.roughness,
                         metallic: aBody.metallic
                     ))
-                if removeInputs {
-                    for id in [aBodyId, bBodyId] {
-                        if let idx = bodies.firstIndex(where: { $0.id == id }) {
-                            removedFiles.append(bodies.remove(at: idx).file)
-                        }
-                    }
-                }
                 return base.replacing(bodies: bodies)
             }
         } catch {
             return .manifestFailure(error)
         }
+        kept = true
         for file in removedFiles {
             try? FileManager.default.removeItem(atPath: "\(outputDir)/\(file)")
+        }
+
+        // Only a write that succeeded is history: a refused call leaves the inputs' graphs alone.
+        //
+        // Per-input history (#90/#93): absorb into both input sides'
+        // retained graphs so remap_selection resolves selections on either
+        // input body via findDerived rather than the centroid heuristic.
+        // outId shares the a-side graph (arbitrary but consistent "primary"
+        // choice); see HistoryRegistry.recordBooleanHistory. No-history
+        // fallback still registers a fresh generation for outId so it has
+        // a lineage to build on for a later mutation.
+        if let hist = historyRef {
+            // A result that takes the second input's id takes its graph too, so that a selection
+            // made on that input still resolves against its own lineage (#364).
+            let takesB = outId == bBodyId && outId != aBodyId
+            let a = (graph: aLineage.graph, root: aLineage.root)
+            let b = (graph: bLineage.graph, root: bLineage.root)
+            let (primary, other) = takesB ? (b, a) : (a, b)
+            let continued = await HistoryRegistry.shared.recordBooleanHistory(
+                outId: outId,
+                outputPath: outputPath,
+                aLineage: primary,
+                bLineage: other,
+                output: output,
+                ref: hist,
+                operationName: "boolean_\(op.rawValue)"
+            )
+            // Selections made on the input whose id the result takes now name the result. A union
+            // of disjoint bodies records nothing for them, and a new graph would answer by index,
+            // with another body's face.
+            if !continued, freed.contains(outId) {
+                await HistoryRegistry.shared.continueUnchanged(
+                    bodyId: outId, path: outputPath, input: takesB ? bShape : aShape,
+                    output: output, graph: primary.graph)
+            }
+        } else {
+            await HistoryRegistry.shared.commit(
+                bodyId: outId,
+                path: outputPath,
+                output: output,
+                ref: nil,
+                from: nil,
+                operationName: "boolean_\(op.rawValue)"
+            )
         }
 
         let extra = removeInputs ? "; inputs removed" : ""

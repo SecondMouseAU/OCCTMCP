@@ -10,7 +10,7 @@ These tools let you read and reshape the live scene manifest without re-running 
 triggers an automatic viewport reload via `ScriptWatcher`. All five tools are available on both the
 Swift and Node servers.
 
-For visual output — PNG previews, dimension overlays, bounding boxes — see
+For visual output (PNG previews, dimension overlays, bounding boxes) see
 [Annotations & preview](annotations-and-preview.md).
 
 ---
@@ -21,7 +21,7 @@ Call [`get_scene`](../../reference/core.md#get_scene) at any point to inspect wh
 loaded, their display names, colors, and material properties.
 
 ```json
-// tool: get_scene — arguments
+// tool: get_scene, arguments
 {}
 ```
 
@@ -61,7 +61,7 @@ leave the existing values unchanged if omitted.
 ![Default steel appearance](images/scene-appearance-default.png)
 
 ```json
-// tool: set_appearance — arguments
+// tool: set_appearance, arguments
 {
   "bodyId": "widget",
   "color": [0.85, 0.12, 0.12],
@@ -82,7 +82,7 @@ leave the existing values unchanged if omitted.
 **Set PBR metallic / roughness for a steel look:**
 
 ```json
-// tool: set_appearance — arguments
+// tool: set_appearance, arguments
 {
   "bodyId": "lid",
   "color": [0.75, 0.75, 0.78],
@@ -104,7 +104,7 @@ leave the existing values unchanged if omitted.
 ```
 
 `color` is RGBA or RGB with values 0–1. `opacity` is a convenience shorthand that sets the alpha
-channel while leaving RGB unchanged — it is additive with the alpha in `color` (last write wins).
+channel while leaving RGB unchanged: it is additive with the alpha in `color` (last write wins).
 
 ---
 
@@ -114,7 +114,7 @@ channel while leaving RGB unchanged — it is additive with the alpha in `color`
 Fails if `newBodyId` is already taken.
 
 ```json
-// tool: rename_body — arguments
+// tool: rename_body, arguments
 {
   "bodyId": "part",
   "newBodyId": "housing"
@@ -127,7 +127,7 @@ Fails if `newBodyId` is already taken.
 ```
 
 After renaming, any stored `selectionId`s that embed the old id (format `sel:<bodyId>#<kind>[<idx>]`)
-become stale — re-select or use [`remap_selection`](../../reference/selection-and-remap.md#remap_selection)
+become stale: re-select or use [`remap_selection`](../../reference/selection-and-remap.md#remap_selection)
 (Swift only) to carry them across.
 
 ---
@@ -138,7 +138,7 @@ become stale — re-select or use [`remap_selection`](../../reference/selection-
 removes its BREP file from the output directory.
 
 ```json
-// tool: remove_body — arguments
+// tool: remove_body, arguments
 { "bodyId": "lid" }
 ```
 
@@ -154,11 +154,11 @@ To remove everything, use [`clear_scene`](../../reference/scene-mutation.md#clea
 ## 5. Clear the scene
 
 [`clear_scene`](../../reference/scene-mutation.md#clear_scene) removes every body. Pass
-`keepHistory: true` to retain the `compare_versions` ring buffer across the reset — useful when you
+`keepHistory: true` to retain the `compare_versions` ring buffer across the reset, useful when you
 want to diff the rebuilt scene against a state from before the wipe.
 
 ```json
-// tool: clear_scene — arguments
+// tool: clear_scene, arguments
 { "keepHistory": true }
 ```
 
@@ -172,13 +172,13 @@ want to diff the rebuilt scene against a state from before the wipe.
 ## 6. Diff against an earlier run
 
 [`compare_versions`](../../reference/scene-mutation.md#compare_versions) diffs the current scene against
-the scene as it was before one of the last 10 `execute_script` runs that replaced a scene. Each such
-run writes its body files under new names, so a body it emits again is listed under `fileChanged`.
-Pure manifest mutations (`set_appearance`, `rename_body`, etc.) do not advance the snapshot counter,
-only `execute_script` does.
+the scene as it was before one of the last 10 changes. An `execute_script` run over a scene counts as
+one (on the Swift server, a run that replaces it), and so does each tool that writes the scene, such as
+`set_appearance` or `rename_body`. On the Swift server a run writes its body files under new names, so
+a body it emits again is listed under `fileChanged`.
 
 ```json
-// tool: compare_versions — arguments
+// tool: compare_versions, arguments
 { "since": 1 }
 ```
 
@@ -196,12 +196,12 @@ only `execute_script` does.
 `fileChanged` means the underlying BREP changed (geometry was rebuilt); `appearanceChanged` means only
 manifest metadata (color, name, etc.) differs. A body can appear in both lists.
 
-Use `since: 2` to look further back — e.g. to compare the current state against a run before a
+Use `since: 2` to look further back, e.g. to compare the current state against a run before a
 multi-step editing session. Requesting a depth beyond available history returns an error.
 
 ---
 
-## The widget — interactive model
+## The widget: interactive model
 
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer/dist/model-viewer.min.js"></script>
 
