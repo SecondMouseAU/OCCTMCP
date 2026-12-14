@@ -274,7 +274,8 @@ public enum AnalysisTools {
                 throw ScriptError.message(
                     error.localizedDescription
                         .replacingOccurrences(of: staged, with: path)
-                        .replacingOccurrences(of: (staged as NSString).lastPathComponent, with: name))
+                        .replacingOccurrences(
+                            of: (staged as NSString).lastPathComponent, with: name))
             }
         }
     }

@@ -35,7 +35,9 @@ struct BodyFileTurn: Sendable {
         return BodyFileTurn(key: key)
     }
 
-    /// Hands the turn to the call that has waited longest. Call it once.
+    /// Hands the turn to the call that has waited longest.
+    ///
+    /// Call it once.
     func end() {
         if let key { Queue.shared.leave(key) }
     }
@@ -125,7 +127,9 @@ struct BodyFileEdit {
     ///
     /// For a file that is not tied to a scene body, so nothing is checked: the file is only never
     /// seen partly written.
-    static func replaceFile(atPath path: String, _ write: (_ staged: String) throws -> Void) throws {
+    static func replaceFile(
+        atPath path: String, _ write: (_ staged: String) throws -> Void
+    ) throws {
         let target = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
         let staged = stagingPath(beside: target)
         defer { try? FileManager.default.removeItem(atPath: staged) }

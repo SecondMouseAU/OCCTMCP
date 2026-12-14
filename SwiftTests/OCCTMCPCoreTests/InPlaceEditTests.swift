@@ -58,7 +58,9 @@ struct InPlaceEditTests {
         "kind": .string("fillet"), "radius": .double(0.5), "edge_selector": .string("all"),
     ])
 
-    /// Pairs run where the overlap is left to timing. One alone need not overlap.
+    /// Pairs run where the overlap is left to timing.
+    ///
+    /// One alone need not overlap.
     static let pairs = 8
 
     // MARK: - Scene
@@ -253,7 +255,9 @@ struct InPlaceEditTests {
 
     // MARK: - Replaced, never written into
 
-    /// Adds a blank line, which a rewrite drops. Healing a sound shape changes nothing else.
+    /// Adds a blank line, which a rewrite drops.
+    ///
+    /// Healing a sound shape changes nothing else.
     private func mark(_ file: String) throws {
         let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: file))
         try handle.seekToEnd()
@@ -394,7 +398,8 @@ struct InPlaceEditTests {
         #expect(result.isError)
         #expect(
             result.text
-                == "Body \"\(bodies[0])\" changed while the tool ran. Nothing was written: run it again."
+                == "Body \"\(bodies[0])\" changed while the tool ran. "
+                + "Nothing was written: run it again."
         )
         #expect(try shape(bodies[0], store).faces().count == theirs.faces().count)
         #expect(try staged(store).isEmpty)
@@ -445,7 +450,8 @@ struct InPlaceEditTests {
     @Test("segment_mesh_zones does not write over the file of a renamed zone body")
     func renamedZoneBodyFile() async throws {
         let id = ids(1)[0]
-        let store = try scene([id], shape: try #require(Shape.box(width: 10, height: 20, depth: 30)))
+        let box = try #require(Shape.box(width: 10, height: 20, depth: 30))
+        let store = try scene([id], shape: box)
         defer { remove(store) }
         func register() async -> ToolText {
             await MeshZoneTools.segmentMeshZones(
@@ -468,7 +474,8 @@ struct InPlaceEditTests {
         #expect(!second.isError, "\(second.text)")
         let bodies = try store.requireScene().bodies
         #expect(bodies.count == 4, "\(bodies.map(\.file))")
-        #expect(Set(bodies.map(\.file)).count == 4, "two bodies share a file: \(bodies.map(\.file))")
+        let files = bodies.map(\.file)
+        #expect(Set(files).count == 4, "two bodies share a file: \(files)")
         #expect(try bytes(file) == before)
     }
 
