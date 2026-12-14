@@ -1,13 +1,11 @@
 import { readFile, writeFile, unlink, readdir } from "fs/promises";
 import { existsSync } from "fs";
-import { execFile } from "child_process";
 import { join, resolve } from "path";
-import { promisify } from "util";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
 import { withScriptLock } from "./script-lock.js";
+import { limitedExec } from "./limited-exec.js";
 
-const execFileAsync = promisify(execFile);
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -383,13 +381,13 @@ export async function exportScene(
   try {
     await ensureScriptWorkspace(limits.buildTimeoutMs, limits.lockWaitMs);
     const oc = await resolveOcctkit();
-    return await withScriptLock(async () => {
+    return await withScriptLock(async (lockFd) => {
       // Read again in this call's turn: a script run it waited for may have replaced the scene.
       const bodies = await bodiesToExport(bodyIds);
       if (!Array.isArray(bodies)) return bodies;
       await writeFile(scriptPath, exportScript(bodies, outputPath, exporter), "utf-8");
 
-      const { stdout, stderr } = await execFileAsync(
+      const { stdout, stderr } = await limitedExec.execFile(
         oc.command,
         [...oc.baseArgs, "run", scriptPath],
         {
@@ -397,6 +395,7 @@ export async function exportScene(
           env: scriptEnvironment(),
           timeout: limits.runTimeoutMs ?? EXPORT_RUN_TIMEOUT_MS,
           maxBuffer: 10 * 1024 * 1024,
+          run: { lockFd },
         }
       );
       let fileSize = 0;

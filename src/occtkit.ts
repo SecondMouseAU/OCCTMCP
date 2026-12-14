@@ -4,6 +4,7 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { promisify } from "util";
 import { unlink, writeFile } from "fs/promises";
+import { limitedExec } from "./limited-exec.js";
 import { SCRIPTS_PROJECT, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
 
@@ -121,12 +122,13 @@ async function buildScriptWorkspace(timeoutMs: number, lockWaitMs?: number): Pro
   try {
     const oc = await resolveOcctkit();
     await withScriptLock(
-      () =>
-        execFileAsync(oc.command, [...oc.baseArgs, "run", scriptPath], {
+      (lockFd) =>
+        limitedExec.execFile(oc.command, [...oc.baseArgs, "run", scriptPath], {
           cwd: oc.cwd,
           env: scriptEnvironment(),
           timeout: timeoutMs,
           maxBuffer: 10 * 1024 * 1024,
+          run: { lockFd },
         }),
       lockWaitMs
     );

@@ -1,9 +1,6 @@
-import { execFile } from "child_process";
 import { existsSync } from "fs";
-import { promisify } from "util";
+import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
-
-const execFileAsync = promisify(execFile);
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -11,7 +8,7 @@ type ToolResult = { content: Array<{ type: "text"; text: string }> };
  * One-shot invocation of a pre-compiled occtkit verb (`graph-validate`,
  * `graph-compact`, `graph-dedup`, `graph-ml`, `feature-recognize`). These
  * verbs don't compile Swift at call time, so there's no cold-start to
- * amortise — plain execFile is fine.
+ * amortise: a one-shot process is fine.
  *
  * On success the verb writes one JSON document to stdout. On failure it
  * writes a line like "Error: …" to stderr and exits non-zero.
@@ -26,7 +23,7 @@ async function runVerb(
 > {
   const oc = await resolveOcctkit();
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await limitedExec.execFile(
       oc.command,
       [...oc.baseArgs, verb, ...verbArgs],
       {

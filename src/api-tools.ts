@@ -1,15 +1,12 @@
-import { execFile } from "child_process";
 import { readFile, writeFile, rename, unlink, stat } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
+import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { snapshotScene } from "./scene-tools.js";
-
-const execFileAsync = promisify(execFile);
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -57,7 +54,7 @@ async function runVerb(
 ): Promise<{ ok: true; stdout: string } | { ok: false; error: string; stderr: string }> {
   const oc = await resolveOcctkit();
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await limitedExec.execFile(
       oc.command,
       [...oc.baseArgs, verb, ...verbArgs],
       { cwd: oc.cwd, timeout: timeoutMs, maxBuffer: 50 * 1024 * 1024 }

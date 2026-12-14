@@ -1,11 +1,10 @@
-import { execFile } from "child_process";
 import { readFile, readdir, writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
-import { promisify } from "util";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
 import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
+import { limitedExec } from "./limited-exec.js";
 import {
   ensureScriptWorkspace,
   filterBuildOutput,
@@ -18,8 +17,6 @@ import {
   type ServeEnvelope,
 } from "./occtkit-serve.js";
 import { snapshotScene } from "./scene-tools.js";
-
-const execFileAsync = promisify(execFile);
 
 /** The limit on one script run once the script workspace is built: compiling the script and running it. */
 export const SCRIPT_RUN_TIMEOUT_MS = 120_000;
@@ -59,7 +56,7 @@ export async function executeScript(
     }
     // The workspace is this call's alone from here until its run has been reported, the one-shot
     // fallback included (#343). Reading the manifest is inside too, so it is this run's.
-    return await withScriptLock(async () => {
+    return await withScriptLock(async (lockFd) => {
       // Taken after the waits, which can take minutes: other tools can change the scene meanwhile.
       await snapshotScene();
 
@@ -67,7 +64,7 @@ export async function executeScript(
         const serve = getServeProcess();
         if (serve.isSupported()) {
           try {
-            const env = await serve.send(scriptPath, runTimeoutMs);
+            const env = await serve.send(scriptPath, runTimeoutMs, lockFd);
             return await formatServeResult(env, description);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -77,7 +74,7 @@ export async function executeScript(
           }
         }
       }
-      return await executeOneShot(scriptPath, runTimeoutMs, description);
+      return await executeOneShot(scriptPath, runTimeoutMs, lockFd, description);
     }, limits.lockWaitMs);
   } catch (err) {
     if (err instanceof ScriptLockTimeout) return notRun(err);
@@ -123,11 +120,12 @@ async function formatServeResult(
 async function executeOneShot(
   scriptPath: string,
   timeoutMs: number,
+  lockFd: number | undefined,
   description?: string
 ): Promise<ToolResult> {
   const oc = await resolveOcctkit();
   try {
-    const { stdout, stderr } = await execFileAsync(
+    const { stdout, stderr } = await limitedExec.execFile(
       oc.command,
       [...oc.baseArgs, "run", scriptPath],
       {
@@ -135,6 +133,7 @@ async function executeOneShot(
         env: scriptEnvironment(),
         timeout: timeoutMs,
         maxBuffer: 10 * 1024 * 1024,
+        run: { lockFd },
       }
     );
 

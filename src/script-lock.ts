@@ -7,8 +7,9 @@
  * workspace, so it holds between servers as well as within one. The kernel drops it when the
  * holder's file is closed, however its process ends, so a killed server leaves no lock behind.
  *
- * It covers runs, not stray processes: what a killed server or a run past its limit leaves running
- * goes on without it. Nor does it cover an `occtkit run` that something else starts; from 1.7.3
+ * It is kept until the run's processes are gone: a run past its limit is ended, tree and all, before
+ * the call returns, and a guard holding the lock's file ends the run of a server that is killed
+ * (#350, `limited-exec.ts`). It does not cover an `occtkit run` that something else starts; from 1.7.3
  * `occtkit` queues those on its own lock (OCCTSwiftScripts#154), a different file, taken inside this
  * one.
  */
@@ -95,15 +96,19 @@ let queue: Promise<unknown> = Promise.resolve();
  * Runs `work`, one use of the script workspace, once nothing else holds it.
  *
  * Calls from this process take their turns in the order they are made; `waitMs` is how long a turn
- * then waits for another process. `work` must not call this again: it would wait for itself.
+ * then waits for another process. `work` is given the lock's open file, for the run's guard to hold.
+ * It must not call this again: it would wait for itself.
  */
-export function withScriptLock<T>(work: () => Promise<T>, waitMs = SCRIPT_LOCK_WAIT_MS): Promise<T> {
+export function withScriptLock<T>(
+  work: (lockFd?: number) => Promise<T>,
+  waitMs = SCRIPT_LOCK_WAIT_MS
+): Promise<T> {
   const turn = queue.then(async () => {
     // The WASI occtkit has no `run`, so there is no workspace to keep to oneself.
     if (process.env.OCCTMCP_OCCTKIT_WASM) return work();
     const handle = await acquire(waitMs);
     try {
-      return await work();
+      return await work(handle.fd);
     } finally {
       await handle.close();
     }

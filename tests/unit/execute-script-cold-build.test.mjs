@@ -10,8 +10,8 @@
  * lifetime: a successful build is remembered for the life of the process, and so is a found
  * `occtkit`, so the cases that need neither come first.
  *
- * `execFile` is wrapped, before dist/ is imported, to record the limit each `occtkit run` is given:
- * that is what shows the defaults at their point of use without waiting minutes for them.
+ * `limitedExec`, which starts every limited process, is wrapped to record the limit each `occtkit run`
+ * is given: that is what shows the defaults at their point of use without waiting minutes for them.
  *
  * Run with:  node --test tests/unit/
  */
@@ -26,11 +26,8 @@ import {
   readFileSync,
   chmodSync,
 } from "node:fs";
-import childProcess from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
-import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { useAccountHome } from "./helpers/account-home.mjs";
 
@@ -82,14 +79,8 @@ if (argument === "--serve") {
 `;
 
 const runLimits = [];
-const realExecFile = childProcess.execFile;
-function recordingExecFile(...args) {
-  return realExecFile(...args);
-}
-recordingExecFile[promisify.custom] = (file, args, options) => {
-  if (args.includes("run")) runLimits.push(options.timeout);
-  return realExecFile[promisify.custom](file, args, options);
-};
+let limitedExec;
+let realExecFile;
 
 let root;
 let stateDir;
@@ -124,8 +115,12 @@ before(async () => {
   fakePath = bin + delimiter + originalPath;
   process.env.PATH = fakePath;
   setEnv("HOME", home);
-  childProcess.execFile = recordingExecFile;
-  syncBuiltinESMExports();
+  ({ limitedExec } = await import("../../dist/limited-exec.js"));
+  realExecFile = limitedExec.execFile;
+  limitedExec.execFile = (file, args, options) => {
+    if (args.includes("run")) runLimits.push(options.timeout);
+    return realExecFile(file, args, options);
+  };
   setEnv("OCCTMCP_OUTPUT_DIR", sceneDir);
   setEnv("OCCTMCP_OCCTKIT_WASM", undefined);
   setEnv("FAKE_OCCTKIT_STATE", stateDir);
@@ -137,8 +132,7 @@ before(async () => {
 after(() => {
   serveModule.getServeProcess().shutdown();
   restoreAccountHome();
-  childProcess.execFile = realExecFile;
-  syncBuiltinESMExports();
+  limitedExec.execFile = realExecFile;
   process.env.PATH = originalPath;
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
