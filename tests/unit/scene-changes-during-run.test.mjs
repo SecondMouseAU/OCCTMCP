@@ -10,7 +10,6 @@
 
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -24,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { holdLock } from "./helpers/manifest-lock.mjs";
 
 const FAKE_OCCTKIT_SOURCE = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -358,28 +358,8 @@ describe("mirror_or_pattern adds all of its bodies or none (#355)", () => {
 });
 
 describe("the manifest write (#355)", () => {
-  /** Holds `manifest.lock` with flock(2), as the Swift server's ManifestStore does. */
-  async function holdLock() {
-    const holder = spawn("python3", [
-      "-c",
-      "import fcntl,sys\nf=open(sys.argv[1],'a')\nfcntl.flock(f,fcntl.LOCK_EX)\nprint('held',flush=True)\nsys.stdin.read()",
-      join(scene, "manifest.lock"),
-    ]);
-    await new Promise((resolve, reject) => {
-      holder.stdout.once("data", resolve);
-      holder.once("error", reject);
-      holder.once("exit", (code) => reject(new Error(`the lock holder exited ${code}`)));
-    });
-    return () =>
-      new Promise((resolve) => {
-        holder.removeAllListeners("exit");
-        holder.once("exit", resolve);
-        holder.stdin.end();
-      });
-  }
-
   it("waits for another server's manifest.lock", async () => {
-    const release = await holdLock();
+    const release = await holdLock(join(scene, "manifest.lock"));
     let pending;
     try {
       writeFileSync(join(gate, "release"), "");
@@ -396,10 +376,10 @@ describe("the manifest write (#355)", () => {
 
   it("gives up on a lock held too long", async () => {
     const { updateManifest } = await import("../../dist/manifest-store.js");
-    const release = await holdLock();
+    const release = await holdLock(join(scene, "manifest.lock"));
     try {
       let changed = false;
-      const refusal = await updateManifest(() => (changed = true), 100);
+      const refusal = await updateManifest(() => (changed = true), { lockWaitMs: 100 });
       assert.equal(refusal, `Timed out waiting for the manifest lock ${join(scene, "manifest.lock")}.`);
       assert.equal(changed, false);
     } finally {
