@@ -185,7 +185,7 @@ function numbersRefusal(name: string, value: unknown, count: number, expected: s
 /**
  * Why a point or direction cannot be sent on, or undefined. The reconstructor indexes these arrays
  * without checking their length and ignores the extra values of a long one (#354). A missing one is
- * left for it to report.
+ * `fieldRefusal`'s to report.
  */
 function arrayRefusal(feature: Record<string, unknown>, kind: string): string | undefined {
   const vectors = VECTOR_FIELDS.get(kind);
@@ -204,6 +204,48 @@ function arrayRefusal(feature: Record<string, unknown>, kind: string): string | 
   for (const [i, point] of points.entries()) {
     const refusal = numbersRefusal(`feature.profile_points_2d[${i}]`, point, 2, "a point [x, y]");
     if (refusal) return refusal;
+  }
+  return undefined;
+}
+
+type FeatureField = [key: string, type: "array" | "number" | "string", optional?: "optional"];
+
+/**
+ * The fields the reconstructor reads, by kind, in the order it reads them. Its decoder runs in
+ * `occtkit`, whose error names no field, so this repeats its list. A test holds both servers to
+ * `tests/fixtures/apply-feature-fields.json` (#357).
+ */
+const FEATURE_FIELDS = new Map<string, FeatureField[]>([
+  ["hole", [["axis_point", "array"], ["axis_direction", "array"], ["diameter", "number"], ["depth", "number", "optional"]]],
+  ["extrude", [["profile_points_2d", "array"], ["plane_origin", "array"], ["plane_normal", "array"], ["length", "number"]]],
+  ["revolve", [["profile_points_2d", "array"], ["axis_origin", "array"], ["axis_direction", "array"], ["angle_deg", "number", "optional"]]],
+  ["thread", [["hole_ref", "string"], ["thread_spec", "string"], ["length", "number", "optional"]]],
+  ["fillet", [["radius", "number"]]],
+  ["chamfer", [["distance", "number"]]],
+  ["boolean", [["op", "string"], ["left", "string"], ["right", "string"]]],
+]);
+
+/** The boolean `op`s. For any other the reconstructor reads no operands and says it is unknown. */
+const BOOLEAN_OPS: unknown[] = ["union", "subtract", "intersect"];
+
+/**
+ * Why a field is missing or a number or string is something else, or undefined. What an array holds
+ * is `arrayRefusal`'s to check.
+ */
+function fieldRefusal(feature: Record<string, unknown>, kind: string): string | undefined {
+  const fields: FeatureField[] = [["id", "string", "optional"], ...(FEATURE_FIELDS.get(kind) ?? [])];
+  for (const [key, type, optional] of fields) {
+    const value = feature[key];
+    if (value === undefined || value === null) {
+      if (optional) continue;
+      return `apply_feature: \`feature.${key}\` is required for kind "${kind}".`;
+    }
+    if (type !== "array" && typeof value !== type) {
+      // As the Swift server names it: an array without its length.
+      const got = Array.isArray(value) ? "an array" : sent(value);
+      return `apply_feature: \`feature.${key}\` must be a ${type}, got ${got}.`;
+    }
+    if (key === "op" && !BOOLEAN_OPS.includes(value)) return undefined;
   }
   return undefined;
 }
@@ -227,8 +269,8 @@ export async function applyFeature(
   if (typeof kind !== "string") {
     return text(`\`feature.kind\` is required: one of ${FEATURE_KIND_LIST}.`);
   }
-  const badArray = arrayRefusal(feature, kind);
-  if (badArray) return text(badArray);
+  const badField = arrayRefusal(feature, kind) ?? fieldRefusal(feature, kind);
+  if (badField) return text(badField);
 
   const inPlace = !outputBodyId || outputBodyId === bodyId;
   if (!inPlace && findBody(m, outputBodyId)) {

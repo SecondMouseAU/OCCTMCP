@@ -63,6 +63,41 @@ public enum FeatureTools {
         }
     }
 
+    /// An error that names the field the reconstructor's decoder stopped at, or nil if it names none.
+    ///
+    /// Its `localizedDescription` says only that data is missing or in the wrong format
+    /// (SecondMouseAU/OCCTMCP#357).
+    private static func fieldRefusal(
+        for error: Error, in fields: [String: Value], kind: String
+    ) -> String? {
+        // The coding path starts at the envelope, so `features[0]` is dropped.
+        func name(_ path: [any CodingKey]) -> String {
+            "feature"
+                + path.dropFirst(2).map { key in
+                    key.intValue.map { "[\($0)]" } ?? ".\(key.stringValue)"
+                }.joined()
+        }
+        func required(_ field: String) -> String {
+            "apply_feature: `\(field)` is required for kind \"\(kind)\"."
+        }
+        switch error {
+        case DecodingError.keyNotFound(let key, let context):
+            return required("\(name(context.codingPath)).\(key.stringValue)")
+        case DecodingError.valueNotFound(_, let context):
+            return required(name(context.codingPath))
+        case DecodingError.typeMismatch(let type, let context):
+            guard let sent = context.codingPath.last.flatMap({ fields[$0.stringValue] }) else {
+                return nil
+            }
+            let refusal = DrawingReadTools.mismatch(
+                name(context.codingPath), type == String.self ? "a string" : "a number",
+                got: DrawingReadTools.typeName(sent))
+            return "apply_feature: \(refusal)"
+        default:
+            return nil
+        }
+    }
+
     /// Refuse a point or direction of the wrong length before the reconstructor reads it.
     ///
     /// The kernel's JSON decoder indexes these arrays without checking their length, so a short
@@ -147,7 +182,9 @@ public enum FeatureTools {
             result = try FeatureReconstructor.buildJSON(envelopeData, inputBody: inputShape)
         } catch {
             return .init(
-                "FeatureReconstructor failed: \(error.localizedDescription)", isError: true)
+                fieldRefusal(for: error, in: fields, kind: kind)
+                    ?? "FeatureReconstructor failed: \(error.localizedDescription)",
+                isError: true)
         }
         // One feature was submitted, so a skip means nothing was done: nothing is written.
         if let skip = result.skipped.first {

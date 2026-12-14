@@ -32,7 +32,7 @@ Apply a single parametric feature (hole, fillet, chamfer, extrude, revolve, thre
 | `feature` | object | yes | FeatureSpec object with a `kind` discriminator. See OCCTSwift/Sources/OCCTSwift/FeatureReconstructor.swift for the schema. |
 | `outputBodyId` | string | no | If provided, the result is added as a new body under this ID; otherwise the source body is replaced in place. |
 
-**Returns**: A report with `outputPath`, `inPlace`, `bodyId`, `outputBodyId`, `fulfilled`, `skipped` and `annotations`. `fulfilled` names the feature's `id`, or `@feature` for one sent without an `id`. A feature that cannot be applied is an error that says why, and the body and the scene are left as they were; an unknown `kind` is an error that lists the kinds. A point or direction of the wrong length or type (`axis_point` with two numbers, a profile point with three) is an error that names the field.
+**Returns**: A report with `outputPath`, `inPlace`, `bodyId`, `outputBodyId`, `fulfilled`, `skipped` and `annotations`. `fulfilled` names the feature's `id`, or `@feature` for one sent without an `id`. A feature that cannot be applied is an error that says why, and the body and the scene are left as they were; an unknown `kind` is an error that lists the kinds. A point or direction of the wrong length or type (`axis_point` with two numbers, a profile point with three) is an error that names the field. So is a field the `kind` needs that is left out or sent as `null` (`` `feature.diameter` is required for kind "hole". ``), and a number or string of another type (`` `feature.radius` must be a number, got a string. ``). With several such fields, one is named per call.
 
 **Example**
 
