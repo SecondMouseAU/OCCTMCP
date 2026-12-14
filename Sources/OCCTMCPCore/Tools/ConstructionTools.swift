@@ -64,10 +64,19 @@ public enum ConstructionTools {
         if let scale = options.scale, let refusal = scaleRefusal(scale) {
             return .init(refusal, isError: true)
         }
+        let namesOutput = !(options.outputBodyId?.isEmpty ?? true)
         // The new body needs a name. Without one the reply had none to give (#361).
-        if options.inPlace == false, options.outputBodyId?.isEmpty ?? true {
+        if options.inPlace == false, !namesOutput {
             return .init(
                 "transform_body: `outputBodyId` is required when `inPlace` is false.",
+                isError: true)
+        }
+        // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
+        if options.inPlace == true, namesOutput {
+            return .init(
+                "transform_body: `inPlace: true` and `outputBodyId` do not go together. To "
+                    + "replace the source body, leave `outputBodyId` out. To keep it and add the "
+                    + "result as a new body, leave `inPlace` out or send `false`.",
                 isError: true)
         }
         let manifest: ScriptManifest

@@ -399,6 +399,13 @@ export async function transformBody(
   if (!isInPlace && !outputBodyId) {
     return text("transform_body: `outputBodyId` is required when `inPlace` is false.");
   }
+  // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
+  if (inPlace && outputBodyId) {
+    return text(
+      "transform_body: `inPlace: true` and `outputBodyId` do not go together. To replace the source body, " +
+        "leave `outputBodyId` out. To keep it and add the result as a new body, leave `inPlace` out or send `false`."
+    );
+  }
   if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }

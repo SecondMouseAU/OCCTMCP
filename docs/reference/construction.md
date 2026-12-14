@@ -81,8 +81,21 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 | `rotateAxisAngle` | number[4] | no | Axis-angle rotation `[axisX, axisY, axisZ, radians]`. |
 | `rotateEulerXyz` | number[3] | no | Euler rotation `[rx, ry, rz]` in radians applied X→Y→Z. |
 | `scale` | number | no | Uniform scale factor, about the origin, applied after `translate` and the rotations. Swift server: not `0` and not infinite or NaN (an error that names `scale`); a negative number scales by its magnitude and also reflects the body through the origin. |
-| `inPlace` | boolean | no | If true, replaces the body in place (default behaviour when `outputBodyId` is omitted). `false` needs an `outputBodyId`: without one the call is refused and nothing is written. |
-| `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. |
+| `inPlace` | boolean | no | If true, replaces the body in place (the default when `outputBodyId` is omitted). `false` needs an `outputBodyId`. |
+| `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. Does not go with `inPlace: true`. |
+
+`inPlace` and `outputBodyId` both say where the result goes. In both servers:
+
+| `inPlace` | `outputBodyId` | Answer |
+|-----------|----------------|--------|
+| left out | left out | The source body is replaced. |
+| left out | an id | A new body is added; the source is kept. |
+| `true` | left out | The source body is replaced. |
+| `true` | an id | Refused, and nothing is written (SecondMouseAU/OCCTMCP#366). To replace the source, leave `outputBodyId` out; to keep it, leave `inPlace` out or send `false`. Before this the source was replaced and no body of that id was made. |
+| `false` | left out | Refused, and nothing is written. |
+| `false` | an id | A new body is added; the source is kept. |
+
+A new body's `outputBodyId` must be one the scene does not have, so the source's own id is refused.
 
 **Returns**: Updated scene manifest reflecting the moved/scaled body.
 

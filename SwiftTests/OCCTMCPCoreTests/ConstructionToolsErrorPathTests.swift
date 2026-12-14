@@ -119,6 +119,25 @@ struct ConstructionToolsErrorPathTests {
         #expect(after == files)
     }
 
+    @Test(
+        "transform_body: inPlace true with an outputBodyId is refused and writes nothing",
+        arguments: ["c", "a"])
+    func transformInPlaceWithOutputID(outputBodyId: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try contents(of: store)
+        let result = await ConstructionTools.transformBody(
+            bodyId: "a",
+            options: .init(
+                translate: SIMD3(1, 0, 0), inPlace: true, outputBodyId: outputBodyId),
+            store: store, history: SceneHistory())
+        #expect(result.isError, "\(result.text)")
+        #expect(result.text.contains("do not go together"), "\(result.text)")
+        #expect(result.text.contains("leave `outputBodyId` out"), "\(result.text)")
+        #expect(result.text.contains("leave `inPlace` out"), "\(result.text)")
+        #expect(try contents(of: store) == before)
+    }
+
     @Test("transform_body: a failed manifest write is an error")
     func transformManifestWriteFails() async throws {
         let store = try freshScene()
