@@ -338,9 +338,11 @@ public actor HistoryRegistry {
     func continueUnchanged(
         bodyId: String, path: String, input: Shape, output: Shape, graph: BRepGraph
     ) -> Bool {
-        let faces = output.subShapes(ofType: .face)
+        // By graph node, so the check stays linear in the face count.
+        let present = Set(
+            output.subShapes(ofType: .face).compactMap { graph.findNode(for: $0)?.index })
         let survive = input.subShapes(ofType: .face).allSatisfy { face in
-            faces.contains { $0.isSame(as: face) }
+            graph.findNode(for: face).map { present.contains($0.index) } ?? false
         }
         guard survive, let root = Self.trackableRoot(for: output, in: graph) else { return false }
         entries[bodyId] = LineageEntry(
