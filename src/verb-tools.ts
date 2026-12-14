@@ -180,8 +180,8 @@ export async function measureDeviation(
   if (maxSamples !== undefined) req.maxSamples = maxSamples;
   const r = await runVerbJSON("measure-deviation", req);
   if (!r.ok) return text(`occtkit measure-deviation failed.\n\n${r.error}\n${r.stderr}`);
-  // occtkit reports on BREP paths, not body ids — re-attach the ids so the Node
-  // response matches the Swift server's measure_deviation shape.
+  // occtkit reports on BREP paths, not body ids, so the ids are re-attached: the Node
+  // response then matches the Swift server's measure_deviation shape.
   try {
     const parsed = JSON.parse(r.stdout) as Record<string, unknown>;
     return text(JSON.stringify({ from: fromBodyId, to: toBodyId, ...parsed }, null, 2));

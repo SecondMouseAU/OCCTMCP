@@ -6,9 +6,14 @@ nav_order: 2
 
 # Scene mutation
 
-These tools reshape the live scene manifest — adding, removing, renaming, recolouring, and comparing
-bodies — without re-running a script. Every write triggers an automatic viewport reload via
+These tools reshape the live scene manifest (adding, removing, renaming, recolouring, and comparing
+bodies) without re-running a script. Every write triggers an automatic viewport reload via
 `ScriptWatcher`.
+
+In both servers the four tools here that change the scene do so under `manifest.lock`, on the manifest
+as it is then, so calls that overlap, and two servers on one output directory, keep each other's
+changes. A call that cannot get the lock within 30 seconds changes nothing and says so. The Node server
+writes without the lock on a system with no `flock(1)`.
 
 ## Tools
 
@@ -19,7 +24,8 @@ bodies — without re-running a script. Every write triggers an automatic viewpo
 ## `remove_body`
 
 Delete a single body from the scene by id. Removes the body's BREP file from the output directory
-and re-emits the manifest.
+and re-emits the manifest. The Node server keeps the file when another body names it too, here and in
+`clear_scene` and `boolean_op`.
 
 **Server:** Swift + Node
 
@@ -29,7 +35,7 @@ and re-emits the manifest.
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | The id of the body to remove. |
 
-**Returns** — Confirmation text, or an error if the body id is not found in the manifest.
+**Returns**: Confirmation text, or an error if the body id is not found in the manifest.
 
 **Example**
 
@@ -57,7 +63,7 @@ buffer so diffs against earlier states remain available after the reset.
 |------|------|:--------:|-------------|
 | `keepHistory` | boolean | no | If true, keep the compare_versions history ring. Default false. |
 
-**Returns** — Confirmation text listing how many bodies were removed.
+**Returns**: Confirmation text listing how many bodies were removed.
 
 **Example**
 
@@ -85,7 +91,7 @@ Change a body's id in the scene manifest. Fails if the new id is already in use.
 | `bodyId` | string | yes | Current id of the body to rename. |
 | `newBodyId` | string | yes | The replacement id. Must not already exist in the scene. |
 
-**Returns** — Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken.
+**Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken.
 
 **Example**
 
@@ -118,7 +124,7 @@ script. The viewport reloads automatically.
 | `metallic` | number | no | PBR metallic factor (0–1). |
 | `name` | string | no | Display name shown in the viewport body list. |
 
-**Returns** — Confirmation text with the updated appearance values, or an error if the body is not
+**Returns**: Confirmation text with the updated appearance values, or an error if the body is not
 found.
 
 **Example**
@@ -148,7 +154,7 @@ the last 10 runs; requesting `since` beyond the available depth returns an error
 |------|------|:--------:|-------------|
 | `since` | integer ≥ 1 | no | How many runs back to compare against. Default 1. |
 
-**Returns** — A diff object with `added`, `removed`, `appearanceChanged`, and `fileChanged` arrays
+**Returns**: A diff object with `added`, `removed`, `appearanceChanged`, and `fileChanged` arrays
 of body ids, plus the snapshot age. Returns an error if fewer than `since` snapshots exist.
 
 **Example**
@@ -168,9 +174,11 @@ of body ids, plus the snapshot age. Returns an error if fewer than `since` snaps
 }
 ```
 
-**Notes** — The ring buffer is in-memory: it resets when the server restarts. Use `keepHistory: true`
+**Notes**: The ring buffer is in-memory: it resets when the server restarts. Use `keepHistory: true`
 on `clear_scene` to retain snapshots across a scene reset. `execute_script` adds a snapshot each time
-a run's output replaces an existing scene (a failed run, a run that wrote no manifest, and a first run
-into an empty scene add none), so pure manifest mutations (rename, set_appearance, etc.) do not
-advance the counter. A run writes its body files under new names, so the bodies it emits again are
-reported under `fileChanged` even when their geometry is the same.
+a run's output replaces an existing scene (on the Swift server a failed run, a run that wrote no
+manifest, and a first run into an empty scene add none), and so does each tool that writes the scene
+(rename, set_appearance, an import, etc.). On the Node server a tool call that is refused or fails adds
+none; the Swift server's `remove_body`, `rename_body` and `set_appearance` add one even then. On the
+Swift server a run writes its body files under new names, so the bodies it emits again are reported
+under `fileChanged` even when their geometry is the same.
