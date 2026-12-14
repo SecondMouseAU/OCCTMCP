@@ -1,12 +1,11 @@
 import { readFile, writeFile, unlink, rename, rm, stat } from "fs/promises";
-import { existsSync, mkdirSync, renameSync } from "fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync } from "fs";
 import { join, basename, extname, dirname } from "path";
 import { tmpdir } from "os";
 import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
-import { snapshotScene } from "./scene-tools.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -37,11 +36,6 @@ function text(t: string): ToolResult {
 async function readManifest(): Promise<Manifest | null> {
   if (!existsSync(manifestPath())) return null;
   return JSON.parse(await readFile(manifestPath(), "utf-8")) as Manifest;
-}
-
-async function writeManifest(m: Manifest): Promise<void> {
-  m.timestamp = new Date().toISOString();
-  await writeFile(manifestPath(), JSON.stringify(m, null, 2), "utf-8");
 }
 
 function findBody(m: Manifest, bodyId: string): Body | null {
@@ -464,15 +458,14 @@ export async function booleanOp(
     const r = await runVerbJSON("boolean", req);
     if (!r.ok) return text(`occtkit boolean failed.\n\n${r.error}\n${r.stderr}`);
 
-    const removed: Body[] = [];
-    const refusal = await updateManifest<Manifest>((now) => {
+    const refusal = await updateManifest<Manifest>((now, drop) => {
       // Every input is checked. The result takes its appearance from the first.
       const [first] = inputs.map(([id, body], n) =>
         removeInputs ? requireUnchanged(now, id, body.file, madeFrom[n] ?? null) : requireBody(now, id)
       );
       for (const id of freed) {
         const idx = now.bodies.findIndex((x) => x.id === id);
-        if (idx >= 0) removed.push(...now.bodies.splice(idx, 1));
+        if (idx >= 0) drop(now.bodies.splice(idx, 1)[0]!.file);
       }
       requireFreeId(now, outId);
       now.bodies.push({
@@ -485,8 +478,6 @@ export async function booleanOp(
     });
     if (refusal !== undefined) return text(refusal);
     kept = true;
-    // After the write: until the manifest drops them, these files are the scene's.
-    for (const gone of removed) await unlink(bodyPath(gone)).catch(() => {});
 
     return text(
       `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.\n\n${r.stdout}`
@@ -637,21 +628,44 @@ export async function healShape(
 }
 
 /**
- * load-brep / import write a fresh manifest in their --emit-manifest dir,
- * which would clobber the live scene. So we point the verb at a staging dir,
- * read the staging manifest's bodies, copy each BREP into the live output
- * dir, and append the entries to the live manifest. Snapshot is taken first
- * so compare_versions can see the import.
+ * A name for a body file called `file` that no file in the scene directory has, and no body of
+ * `scene` names, ignoring case as the Swift server does.
+ */
+function freeBodyFile(scene: Manifest, file: string): string {
+  const taken =
+    existsSync(join(outputDir(), file)) ||
+    scene.bodies.some((b) => b.file.toLowerCase() === file.toLowerCase());
+  if (!taken) return file;
+  const ext = extname(file);
+  return `${basename(file, ext)}-${randomUUID().slice(0, 8)}${ext}`;
+}
+
+/** Moves a file, or copies it where the two are on different volumes. */
+function moveFile(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch {
+    copyFileSync(from, to);
+  }
+}
+
+/**
+ * load-brep / import write a manifest in their --emit-manifest dir. They are pointed at a staging
+ * dir, and the bodies they emit there are added to the scene as it is when the run has ended: the
+ * ids and file names are checked, the files moved in and the manifest written in one change under
+ * `manifest.lock` (#363).
  */
 async function mergeStagedImport(
   verb: "load-brep" | "import",
   req: Record<string, unknown>,
   timeoutMs: number
 ): Promise<ToolResult> {
-  await snapshotScene();
   const staging = join(tmpdir(), `occtmcp-${verb}-${randomUUID()}`);
   mkdirSync(staging, { recursive: true });
   req.emitManifest = staging;
+  const sceneDir = outputDir();
+  const placed: string[] = [];
+  let kept = false;
 
   try {
     const r = await runVerbJSON(verb, req, timeoutMs);
@@ -663,40 +677,27 @@ async function mergeStagedImport(
     }
     const staged = JSON.parse(await readFile(stagedManifestPath, "utf-8")) as Manifest;
 
-    const live = (await readManifest()) ?? {
-      version: 1,
-      timestamp: new Date().toISOString(),
-      description: undefined,
-      bodies: [],
-    };
-
-    const sceneDir = outputDir();
     const importedIds: string[] = [];
     const conflicts: string[] = [];
-
-    for (const sb of staged.bodies) {
-      if (sb.id && live.bodies.some((x) => x.id === sb.id)) {
-        conflicts.push(sb.id);
-        continue;
-      }
-      const stagedBrep = join(staging, sb.file);
-      const liveBrep = join(sceneDir, sb.file);
-      if (existsSync(liveBrep)) {
-        // collision on filename — pick a fresh one
-        const stem = basename(sb.file, extname(sb.file));
-        const fresh = `${stem}-${randomUUID().slice(0, 8)}${extname(sb.file)}`;
-        sb.file = fresh;
-      }
-      await rename(stagedBrep, join(sceneDir, sb.file)).catch(async () => {
-        const data = await readFile(stagedBrep);
-        await writeFile(join(sceneDir, sb.file), data);
-        await unlink(stagedBrep).catch(() => {});
-      });
-      live.bodies.push(sb);
-      if (sb.id) importedIds.push(sb.id);
-    }
-
-    await writeManifest(live);
+    const refusal = await updateManifest<Manifest>(
+      (now) => {
+        for (const sb of staged.bodies) {
+          if (sb.id && now.bodies.some((x) => x.id === sb.id)) {
+            conflicts.push(sb.id);
+            continue;
+          }
+          const file = freeBodyFile(now, sb.file);
+          // Listed before the move, so that a copy that fails part way is removed too.
+          placed.push(join(sceneDir, file));
+          moveFile(join(staging, sb.file), join(sceneDir, file));
+          now.bodies.push({ ...sb, file });
+          if (sb.id) importedIds.push(sb.id);
+        }
+      },
+      { newScene: () => ({ version: 1, timestamp: "", bodies: [] }) }
+    );
+    if (refusal !== undefined) return text(refusal);
+    kept = true;
 
     const summary = [
       `Imported ${importedIds.length} bodies via ${verb}: ${importedIds.join(", ")}.`,
@@ -709,6 +710,7 @@ async function mergeStagedImport(
     // finally, not a tail call: an occtkit failure or missing-manifest return above
     // must still remove the whole staging dir, not just the manifest file inside it.
     await rm(staging, { recursive: true, force: true }).catch(() => {});
+    if (!kept) await Promise.all(placed.map((path) => unlink(path).catch(() => {})));
   }
 }
 

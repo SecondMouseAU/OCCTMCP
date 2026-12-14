@@ -16,7 +16,7 @@ import {
   serveDisabled,
   type ServeEnvelope,
 } from "./occtkit-serve.js";
-import { snapshotScene } from "./scene-tools.js";
+import { snapshotScene } from "./scene-history.js";
 
 /** The limit on one script run once the script workspace is built: compiling the script and running it. */
 export const SCRIPT_RUN_TIMEOUT_MS = 120_000;

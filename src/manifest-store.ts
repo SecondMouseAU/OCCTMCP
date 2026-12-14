@@ -1,19 +1,19 @@
 /**
- * How a tool that runs `occtkit` writes the scene (SecondMouseAU/OCCTMCP#355).
+ * How this server's tools write the scene (SecondMouseAU/OCCTMCP#355, #363).
  *
- * A run takes seconds to minutes and other calls can change the scene meanwhile, so the manifest read
- * before it is never written back. The tool hands `updateManifest` its change, which is made to the
- * manifest as it is then, after checking again what the change depends on. This is the Swift server's
- * `ManifestStore.update`, with its lock and its messages.
+ * Other calls, and other servers on the same directory, can change the scene while a call is in
+ * flight, so a manifest read earlier is never written back. The tool hands `updateManifest` its
+ * change, which is made to the manifest as it is then, after checking again what the change depends
+ * on. This is the Swift server's `ManifestStore.update`, with its lock and its messages.
  */
 
 import { randomUUID } from "crypto";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "fs";
 import type { FileHandle } from "fs/promises";
 import { dirname, join } from "path";
 import { setTimeout as sleep } from "timers/promises";
 import { manifestPath, outputDir } from "./paths.js";
-import { pushSnapshot } from "./scene-tools.js";
+import { pushSnapshot } from "./scene-history.js";
 import { tryLock } from "./script-lock.js";
 
 /** How long a write waits for another writer's `manifest.lock`, as long as the Swift server does. */
@@ -24,7 +24,7 @@ const NO_SCENE = "No scene loaded. Run execute_script first.";
 type Scene = { timestamp: string; bodies: Array<{ id?: string; file: string }> };
 
 /** A change that was not made. The message is the tool's answer. */
-class SceneRefusal extends Error {}
+export class SceneRefusal extends Error {}
 
 /**
  * The body `bodyId` of the scene being changed. A change takes what it copies from a source, such as
@@ -85,7 +85,7 @@ async function lockManifest(path: string, waitMs: number): Promise<FileHandle | 
 /**
  * The manifest's text and what it holds, or why it cannot be parsed.
  *
- * The writers that do not take the lock write into the file, so a read can catch one of them half
+ * A writer outside this server may write into the file without the lock, so a read can catch it half
  * done. It is read again for about a second before it is called malformed.
  */
 async function readScene<M extends Scene>(path: string): Promise<{ raw: string; scene: M } | { reason: string }> {
@@ -112,31 +112,68 @@ function replaceFile(path: string, contents: string): void {
 }
 
 /**
+ * Deletes each of `files` that no body of `scene` names, ignoring case as the Swift server does,
+ * since the scene may sit on a volume that does.
+ */
+function deleteUnnamed(scene: Scene, files: string[]): void {
+  const named = new Set(scene.bodies.map((b) => b.file.toLowerCase()));
+  for (const file of files) {
+    if (named.has(file.toLowerCase())) continue;
+    try {
+      unlinkSync(join(outputDir(), file));
+    } catch {
+      // Already gone, or it will not go: the scene no longer names it.
+    }
+  }
+}
+
+/**
  * Reads the manifest, has `change` alter it, and replaces it, all under `manifest.lock`.
  *
  * `change` is synchronous, so no other call in this process runs between the read and the write. It
- * also moves any file that goes into the scene with the change. Answers why nothing was written, or
- * undefined when the change was made, in which case `compare_versions` gets the scene it was made to.
+ * also moves any file that goes into the scene with the change, and passes `drop` the file of any
+ * body it takes out. Those are deleted once the manifest is written, so a failed write costs no
+ * file, and before the lock is let go, so that no writer has taken the name meanwhile: the Swift
+ * server's `SceneBodies.add` writes over a file that no body names.
+ *
+ * With `newScene` a manifest that is not there is made from it, as an import into an empty directory
+ * needs. Without it that is a refusal.
+ *
+ * Answers why nothing was written, or undefined when the change was made, in which case
+ * `compare_versions` gets the scene it was made to.
  */
 export async function updateManifest<M extends Scene>(
-  change: (scene: M) => void,
-  lockWaitMs = LOCK_WAIT_MS
+  change: (scene: M, drop: (file: string) => void) => void,
+  { lockWaitMs = LOCK_WAIT_MS, newScene }: { lockWaitMs?: number; newScene?: () => M } = {}
 ): Promise<string | undefined> {
   const path = manifestPath();
-  if (!existsSync(path)) return NO_SCENE;
+  // Before the lock, whose file goes in the same directory.
+  if (newScene) mkdirSync(dirname(path), { recursive: true });
+  else if (!existsSync(path)) return NO_SCENE;
   let lock: FileHandle | undefined;
   try {
     lock = await lockManifest(join(dirname(path), "manifest.lock"), lockWaitMs);
-    if (!existsSync(path)) return NO_SCENE;
-    const read = await readScene<M>(path);
-    if ("reason" in read) {
-      return `Manifest ${path} exists but could not be parsed (${read.reason}). It was not modified.`;
+    let scene: M;
+    let replaced: string | undefined;
+    if (existsSync(path)) {
+      const read = await readScene<M>(path);
+      if ("reason" in read) {
+        return `Manifest ${path} exists but could not be parsed (${read.reason}). It was not modified.`;
+      }
+      scene = read.scene;
+      replaced = read.raw;
+    } else if (newScene) {
+      scene = newScene();
+    } else {
+      return NO_SCENE;
     }
-    change(read.scene);
-    read.scene.timestamp = new Date().toISOString();
-    replaceFile(path, JSON.stringify(read.scene, null, 2));
-    // Parsed again: `change` has altered `read.scene`, and the snapshot is of the scene before it.
-    pushSnapshot(JSON.parse(read.raw));
+    const dropped: string[] = [];
+    change(scene, (file) => dropped.push(file));
+    scene.timestamp = new Date().toISOString();
+    replaceFile(path, JSON.stringify(scene, null, 2));
+    deleteUnnamed(scene, dropped);
+    // Parsed again: `change` has altered `scene`, and the snapshot is of the scene before it.
+    if (replaced !== undefined) pushSnapshot(JSON.parse(replaced));
     return undefined;
   } catch (err) {
     if (err instanceof SceneRefusal) return err.message;
