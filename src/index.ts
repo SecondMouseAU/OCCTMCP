@@ -662,7 +662,8 @@ server.tool(
 server.tool(
   "boolean_op",
   "Boolean op (union / subtract / intersect / split) between two scene " +
-    "bodies. Output is added as a new body. Wraps occtkit boolean.",
+    "bodies. Output is added as a new body. outputBodyId may be an input's id " +
+    "only with removeInputs true. Wraps occtkit boolean.",
   {
     op: z.enum(["union", "subtract", "intersect", "split"]),
     aBodyId: z.string(),

@@ -1616,7 +1616,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "boolean_op",
             description:
-                "Boolean op (union / subtract / intersect / split) between two scene bodies. Output is added as a new body. Brep bodies only (a body of another manifest format is refused).",
+                "Boolean op (union / subtract / intersect / split) between two scene bodies. Output is added as a new body. outputBodyId may be an input's id only with removeInputs true. Brep bodies only (a body of another manifest format is refused).",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

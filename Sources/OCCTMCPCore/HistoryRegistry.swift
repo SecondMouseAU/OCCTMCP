@@ -328,6 +328,11 @@ public actor HistoryRegistry {
         return false
     }
 
+    /// Drop the retained lineage of `bodyId`, when its graph cannot answer for the body's selections.
+    func forget(bodyId: String) {
+        entries[bodyId] = nil
+    }
+
     /// Re-key a retained lineage across a rename so it survives `rename_body`. selectionIds embed
     /// bodyId, so old selection strings still go stale on rename (unchanged, documented
     /// behaviour); this only keeps the GRAPH's history alive under the new id.
@@ -350,6 +355,9 @@ extension HistoryRegistry {
     /// would overwrite its liveShape/fingerprint with `output` and corrupt the next read of that
     /// body. `bGraph`'s mutation is visible through `bBodyId`'s existing entry automatically since
     /// BRepGraph is a reference type.
+    ///
+    /// The "a side" is whichever input is primary: `boolean_op` passes its second input as the a
+    /// side when the result takes that input's id (#364).
     @discardableResult
     public func recordBooleanHistory(
         outId: String,

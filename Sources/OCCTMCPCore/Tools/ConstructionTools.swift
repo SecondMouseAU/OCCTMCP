@@ -246,9 +246,9 @@ public enum ConstructionTools {
             if let refusal = BodyLoader.editRefusal(for: body) { return refusal }
         }
         let outId = outputBodyId ?? "\(op.rawValue)-\(aBodyId)-\(bBodyId)"
-        if manifest.bodies.contains(where: {
-            $0.id == outId && $0.id != aBodyId && $0.id != bBodyId
-        }) {
+        // An input's id is free for the result only when that input is removed (#364).
+        let freed = removeInputs ? [aBodyId, bBodyId] : []
+        if manifest.bodies.contains(where: { $0.id == outId }), !freed.contains(outId) {
             return .init(
                 "Output body id \"\(outId)\" already exists. Pass a different outputBodyId.",
                 isError: true)
@@ -331,6 +331,9 @@ public enum ConstructionTools {
 
         let outFile = "\(op.rawValue)-\(outId)-\(shortUUID()).brep"
         let outputPath = "\(outputDir)/\(outFile)"
+        // A call that fails from here on leaves no file behind (#364).
+        var kept = false
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(shape: output, to: URL(fileURLWithPath: outputPath))
         } catch {
@@ -346,12 +349,18 @@ public enum ConstructionTools {
         // choice); see HistoryRegistry.recordBooleanHistory. No-history
         // fallback still registers a fresh generation for outId so it has
         // a lineage to build on for a later mutation.
+        var continued = false
         if let hist = historyRef {
-            await HistoryRegistry.shared.recordBooleanHistory(
+            // A result that takes the second input's id takes its graph too, so that a selection
+            // made on that input still resolves against its own lineage (#364).
+            let a = (graph: aLineage.graph, root: aLineage.root)
+            let b = (graph: bLineage.graph, root: bLineage.root)
+            let (primary, other) = outId == bBodyId && outId != aBodyId ? (b, a) : (a, b)
+            continued = await HistoryRegistry.shared.recordBooleanHistory(
                 outId: outId,
                 outputPath: outputPath,
-                aLineage: (aLineage.graph, aLineage.root),
-                bLineage: (bLineage.graph, bLineage.root),
+                aLineage: primary,
+                bLineage: other,
                 output: output,
                 ref: hist,
                 operationName: "boolean_\(op.rawValue)"
@@ -366,6 +375,12 @@ public enum ConstructionTools {
                 operationName: "boolean_\(op.rawValue)"
             )
         }
+        // The result took a removed input's id, so selections made on that input now name it. With
+        // no history to carry them, a new graph would answer by index, with another body's face
+        // after a union of disjoint bodies. With no graph, remap_selection matches by position.
+        if !continued, freed.contains(outId) {
+            await HistoryRegistry.shared.forget(bodyId: outId)
+        }
 
         var removedFiles: [String] = []
         do {
@@ -377,11 +392,17 @@ public enum ConstructionTools {
                 if base.body(withId: bBodyId) == nil {
                     throw ManifestError.bodyNotFound(bBodyId)
                 }
-                if base.bodies.contains(where: { $0.id == outId }) {
-                    throw ManifestError.bodyIdTaken(outId)
-                }
                 var bodies = base.bodies
                 removedFiles = []
+                // The inputs go first: the result may take the id of one of them (#364).
+                for id in freed {
+                    if let idx = bodies.firstIndex(where: { $0.id == id }) {
+                        removedFiles.append(bodies.remove(at: idx).file)
+                    }
+                }
+                if bodies.contains(where: { $0.id == outId }) {
+                    throw ManifestError.bodyIdTaken(outId)
+                }
                 bodies.append(
                     BodyDescriptor(
                         id: outId,
@@ -392,18 +413,12 @@ public enum ConstructionTools {
                         roughness: aBody.roughness,
                         metallic: aBody.metallic
                     ))
-                if removeInputs {
-                    for id in [aBodyId, bBodyId] {
-                        if let idx = bodies.firstIndex(where: { $0.id == id }) {
-                            removedFiles.append(bodies.remove(at: idx).file)
-                        }
-                    }
-                }
                 return base.replacing(bodies: bodies)
             }
         } catch {
             return .manifestFailure(error)
         }
+        kept = true
         for file in removedFiles {
             try? FileManager.default.removeItem(atPath: "\(outputDir)/\(file)")
         }
