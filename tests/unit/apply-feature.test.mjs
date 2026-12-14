@@ -131,7 +131,7 @@ describe("apply_feature reports what it did not apply (#351)", () => {
     const r = reply(await applyFeature("alpha", { kind: "fillet", radius: 1 }));
     assert.match(r, /Applied feature/);
     assert.match(r, /@feature/);
-    assert.deepEqual(readdirSync(scene).sort(), ["alpha.brep", "manifest.json"]);
+    assert.deepEqual(readdirSync(scene).sort(), ["alpha.brep", "manifest.json", "manifest.lock"]);
     assert.equal(files()["alpha.brep"], "APPLIED");
     assert.match(reply(await compareVersions(1)), /"available": 1/);
   });
@@ -156,7 +156,7 @@ describe("apply_feature reports what it did not apply (#351)", () => {
     const manifest = JSON.parse(now["manifest.json"]);
     const made = manifest.bodies.find((b) => b.id === "made");
     assert.equal(now[made.file], "APPLIED");
-    assert.equal(readdirSync(scene).length, 3);
+    assert.equal(readdirSync(scene).filter((name) => name !== "manifest.lock").length, 3);
   });
 
   it("refuses an output id the scene already has", async () => {
