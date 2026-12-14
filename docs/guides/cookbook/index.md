@@ -45,15 +45,15 @@ drift. Build the scene with `execute_script` (or the typed construction tools), 
 
 ## Pages
 
-- [Authoring with execute_script](authoring.md) — the script template, building geometry against the full OCCTSwift API, `get_script`, and the scene/manifest model.
-- [Scene & appearance](scene-and-appearance.md) — read the scene, recolor / rename / remove bodies, and diff versions.
-- [Construction](construction.md) — features (hole / fillet / chamfer / extrude / revolve / thread), transforms, booleans, and mirror / pattern.
-- [Inspection](inspection.md) — validate geometry, compute metrics (volume / area / bbox / `boundingBoxOptimal`), query topology, and recognize features.
-- [Measurement & verification](measurement.md) — minimum distance vs. surface deviation (Hausdorff) for certifying a reconstruction, wall thickness, and clearance.
-- [Selection & remap](selection-and-remap.md) — pick faces / edges / vertices to stable `selectionId`s and carry them across mutations (Swift only).
-- [Annotations & preview](annotations-and-preview.md) — dimensions, scene primitives, bounding boxes, diff overlays, and PNG previews / pixel picking (Swift only).
-- [Import, export & assemblies](import-export.md) — load BREP / STEP / IGES (incl. `allowInvalid`), export the scene, and walk / edit XCAF assemblies.
-- [Meshing & drawings](meshing-and-drawings.md) — tessellate, decimate, and produce multi-view technical drawings.
-- [Healing](healing.md) — repair imported / non-watertight geometry and read before/after stats.
-- [Topology graph](topology-graph.md) — validate / compact / dedup the B-rep graph, export ML-friendly JSON, and local adjacency / selection.
-- [Reconstruction graph](reconstruction.md) — read/annotate/persist the attributed reconstruction graph (Swift only).
+- [Authoring with execute_script](authoring.md): the script template, building geometry against the full OCCTSwift API, `get_script`, and the scene/manifest model.
+- [Scene & appearance](scene-and-appearance.md): read the scene, recolor / rename / remove bodies, and diff versions.
+- [Construction](construction.md): features (hole / fillet / chamfer / extrude / revolve / thread), transforms, booleans, and mirror / pattern.
+- [Inspection](inspection.md): validate geometry, compute metrics (volume / area / bbox / `boundingBoxOptimal`), query topology, and recognize features.
+- [Measurement & verification](measurement.md): minimum distance vs. surface deviation (Hausdorff) for certifying a reconstruction, wall thickness, and clearance.
+- [Selection & remap](selection-and-remap.md): pick faces / edges / vertices to stable `selectionId`s and carry them across mutations (Swift only).
+- [Annotations & preview](annotations-and-preview.md): dimensions, scene primitives, bounding boxes, diff overlays, and PNG previews / pixel picking (Swift only).
+- [Import, export & assemblies](import-export.md): load BREP / STEP / IGES (incl. `allowInvalid`), export the scene, and walk / edit XCAF assemblies.
+- [Meshing & drawings](meshing-and-drawings.md): tessellate, decimate, and produce multi-view technical drawings.
+- [Healing](healing.md): repair imported / non-watertight geometry and read before/after stats.
+- [Topology graph](topology-graph.md): validate / compact / dedup the B-rep graph, export ML-friendly JSON, and local adjacency / selection.
+- [Reconstruction graph](reconstruction.md): read/annotate/persist the attributed reconstruction graph (Swift only).

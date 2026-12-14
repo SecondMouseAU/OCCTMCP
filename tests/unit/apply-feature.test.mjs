@@ -167,3 +167,57 @@ describe("apply_feature reports what it did not apply (#351)", () => {
     assert.deepEqual(files(), before);
   });
 });
+
+describe("apply_feature refuses an array of the wrong length or type (#354)", () => {
+  const valid = {
+    hole: { kind: "hole", axis_point: [0, 0, 0], axis_direction: [0, 0, 1], diameter: 4 },
+    extrude: {
+      kind: "extrude",
+      profile_points_2d: [[0, 0], [5, 0], [5, 5]],
+      plane_origin: [0, 0, 0],
+      plane_normal: [0, 0, 1],
+      length: 5,
+    },
+    revolve: {
+      kind: "revolve",
+      profile_points_2d: [[1, 0], [5, 0], [5, 5]],
+      axis_origin: [0, 0, 0],
+      axis_direction: [0, 0, 1],
+    },
+  };
+  const bad = [
+    ["hole", "axis_point", [0, 0], "`feature.axis_point` must be an array of three numbers, got an array of 2 values."],
+    ["hole", "axis_point", [0, 0, 0, 0], "got an array of 4 values."],
+    ["hole", "axis_direction", [1], "`feature.axis_direction` must be an array of three numbers, got an array of 1 value."],
+    ["hole", "axis_point", [0, "0", 0], "got an array holding a string."],
+    ["extrude", "plane_origin", [], "`feature.plane_origin` must be"],
+    ["extrude", "plane_normal", "z", "got a string."],
+    ["extrude", "profile_points_2d", [[0, 0], [5], [5, 5]], "`feature.profile_points_2d[1]` must be a point [x, y]"],
+    ["extrude", "profile_points_2d", [[0, 0], null], "`feature.profile_points_2d[1]` must be a point [x, y], got null."],
+    ["extrude", "profile_points_2d", [[0, 0, 9]], "`feature.profile_points_2d[0]` must be"],
+    ["extrude", "profile_points_2d", 7, "`feature.profile_points_2d` must be an array of [x, y] points, got a number."],
+    ["revolve", "axis_origin", {}, "got an object."],
+    ["revolve", "axis_direction", [0, 0], "`feature.axis_direction` must be"],
+    ["revolve", "profile_points_2d", [[]], "`feature.profile_points_2d[0]` must be"],
+  ];
+
+  for (const [kind, key, value, message] of bad) {
+    it(`refuses ${kind} ${key} ${JSON.stringify(value)} and writes nothing`, async () => {
+      const before = files();
+      const r = reply(await applyFeature("alpha", { ...valid[kind], [key]: value }));
+      assert.ok(r.startsWith("apply_feature: ") && r.includes(message), r);
+      assert.deepEqual(files(), before);
+    });
+  }
+
+  for (const feature of Object.values(valid)) {
+    it(`sends on a ${feature.kind} whose arrays are the right length`, async () => {
+      assert.match(reply(await applyFeature("alpha", feature)), /Applied feature/);
+    });
+  }
+
+  it("does not check an array the kind does not read", async () => {
+    const r = await applyFeature("alpha", { kind: "fillet", radius: 1, axis_point: [] });
+    assert.match(reply(r), /Applied feature/);
+  });
+});

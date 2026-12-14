@@ -199,6 +199,80 @@ struct FeatureToolsErrorPathTests {
         }
     }
 
+    /// For each kind whose arrays the kernel indexes, a feature it can apply to the box.
+    static let arrayFeatures: [String: String] = [
+        "hole": #"{"kind": "hole", "axis_point": [5, 5, 0], "axis_direction": [0, 0, 1], "#
+            + #""diameter": 4}"#,
+        "extrude": #"{"kind": "extrude", "profile_points_2d": [[0, 0], [5, 0], [5, 5]], "#
+            + #""plane_origin": [0, 0, 0], "plane_normal": [0, 0, 1], "length": 50}"#,
+        "revolve": #"{"kind": "revolve", "profile_points_2d": [[30, 0], [35, 0], [35, 5]], "#
+            + #""axis_origin": [0, 0, 0], "axis_direction": [0, 0, 1]}"#,
+    ]
+
+    func arrayFeature(_ kind: String) throws -> [String: Value] {
+        let json = try #require(Self.arrayFeatures[kind])
+        return try #require(JSONDecoder().decode(Value.self, from: Data(json.utf8)).objectValue)
+    }
+
+    // Without the check, the short ones end the test process (SecondMouseAU/OCCTSwift#3593).
+    @Test(
+        "apply_feature: an array of the wrong length or type is an error that names it",
+        arguments: [
+            ("hole", "axis_point", "[0, 0]", "axis_point` must be an array of three numbers, got"),
+            ("hole", "axis_point", "[]", "axis_point` must be"),
+            ("hole", "axis_point", "[0, 0, 0, 0]", "axis_point` must be an array of three"),
+            ("hole", "axis_direction", "[1]", "axis_direction` must be"),
+            ("extrude", "plane_origin", "[0, 0]", "plane_origin` must be"),
+            ("extrude", "plane_normal", "\"z\"", "plane_normal` must be"),
+            ("extrude", "profile_points_2d", "[[0, 0], [5], [5, 5]]", "profile_points_2d[1]` must"),
+            ("extrude", "profile_points_2d", "[[0, 0], null]", "profile_points_2d[1]` must"),
+            ("extrude", "profile_points_2d", "[[0, 0, 9]]", "profile_points_2d[0]` must"),
+            ("extrude", "profile_points_2d", "7", "profile_points_2d` must be an array of"),
+            ("revolve", "axis_origin", "[]", "axis_origin` must be"),
+            ("revolve", "axis_direction", "[0, 0]", "axis_direction` must be"),
+            ("revolve", "profile_points_2d", "[[]]", "profile_points_2d[0]` must"),
+        ])
+    func badArray(kind: String, key: String, json: String, message: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try sceneFiles(store)
+        let history = SceneHistory()
+        var fields = try arrayFeature(kind)
+        fields[key] = try JSONDecoder().decode(Value.self, from: Data(json.utf8))
+        let result = await FeatureTools.applyFeature(
+            bodyId: "a", feature: .object(fields), store: store, history: history)
+        #expect(result.isError)
+        #expect(result.text.contains("apply_feature: `feature.\(message)"), "\(result.text)")
+        #expect(try sceneFiles(store) == before)
+        #expect(await history.count() == 0)
+    }
+
+    @Test(
+        "apply_feature: arrays of the right length still apply",
+        arguments: ["hole", "extrude", "revolve"])
+    func goodArrays(kind: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try sceneFiles(store)
+        let result = await FeatureTools.applyFeature(
+            bodyId: "a", feature: .object(try arrayFeature(kind)), store: store,
+            history: SceneHistory())
+        #expect(!result.isError, "\(result.text)")
+        #expect(try sceneFiles(store)["a.brep"] != before["a.brep"])
+    }
+
+    @Test("apply_feature: an array the kind does not read is not checked")
+    func unreadArray() async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let fillet = Value.object([
+            "kind": .string("fillet"), "radius": .double(2), "axis_point": .array([]),
+        ])
+        let result = await FeatureTools.applyFeature(
+            bodyId: "a", feature: fillet, store: store, history: SceneHistory())
+        #expect(!result.isError, "\(result.text)")
+    }
+
     @Test("apply_feature: a thread takes its designation as thread_spec")
     func threadFields() async throws {
         let store = try freshScene()

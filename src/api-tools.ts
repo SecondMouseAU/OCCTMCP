@@ -165,6 +165,57 @@ function featureRefusal(skip: SkippedFeature, kind: string): string {
   return `apply_feature did not apply the ${kind}: ${skip.detail ?? skip.reason}. The body is unchanged.`;
 }
 
+/** The `[x, y, z]` fields the reconstructor reads, by kind. */
+const VECTOR_FIELDS = new Map([
+  ["hole", ["axis_point", "axis_direction"]],
+  ["extrude", ["plane_origin", "plane_normal"]],
+  ["revolve", ["axis_origin", "axis_direction"]],
+]);
+
+/** What was sent, as a refusal names it. */
+function sent(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return `an array of ${value.length} value${value.length === 1 ? "" : "s"}`;
+  return typeof value === "object" ? "an object" : `a ${typeof value}`;
+}
+
+/** Why `value` is not `count` numbers, or undefined when it is. */
+function numbersRefusal(name: string, value: unknown, count: number, expected: string): string | undefined {
+  let got = sent(value);
+  if (Array.isArray(value) && value.length === count) {
+    const other = value.findIndex((item) => typeof item !== "number");
+    if (other < 0) return undefined;
+    got = `an array holding ${sent(value[other])}`;
+  }
+  return `apply_feature: \`${name}\` must be ${expected}, got ${got}.`;
+}
+
+/**
+ * Why a point or direction cannot be sent on, or undefined. The reconstructor indexes these arrays
+ * without checking their length and ignores the extra values of a long one (#354). A missing one is
+ * left for it to report.
+ */
+function arrayRefusal(feature: Record<string, unknown>, kind: string): string | undefined {
+  const vectors = VECTOR_FIELDS.get(kind);
+  if (!vectors) return undefined;
+  for (const key of vectors) {
+    const value = feature[key];
+    if (value === undefined || value === null) continue;
+    const refusal = numbersRefusal(`feature.${key}`, value, 3, "an array of three numbers");
+    if (refusal) return refusal;
+  }
+  const points = feature.profile_points_2d;
+  if (kind === "hole" || points === undefined || points === null) return undefined;
+  if (!Array.isArray(points)) {
+    return `apply_feature: \`feature.profile_points_2d\` must be an array of [x, y] points, got ${sent(points)}.`;
+  }
+  for (const [i, point] of points.entries()) {
+    const refusal = numbersRefusal(`feature.profile_points_2d[${i}]`, point, 2, "a point [x, y]");
+    if (refusal) return refusal;
+  }
+  return undefined;
+}
+
 export async function applyFeature(
   bodyId: string,
   feature: Record<string, unknown>,
@@ -184,6 +235,8 @@ export async function applyFeature(
   if (typeof kind !== "string") {
     return text(`\`feature.kind\` is required: one of ${FEATURE_KIND_LIST}.`);
   }
+  const badArray = arrayRefusal(feature, kind);
+  if (badArray) return text(badArray);
 
   const inPlace = !outputBodyId || outputBodyId === bodyId;
   if (!inPlace && findBody(m, outputBodyId)) {
