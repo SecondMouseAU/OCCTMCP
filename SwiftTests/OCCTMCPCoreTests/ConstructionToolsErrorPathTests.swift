@@ -99,15 +99,19 @@ struct ConstructionToolsErrorPathTests {
         #expect(try bytes(store) == before)
     }
 
-    @Test("transform_body: inPlace false with no outputBodyId is refused and writes nothing")
-    func transformNotInPlaceWithoutOutputID() async throws {
+    @Test(
+        "transform_body: inPlace false with no outputBodyId is refused and writes nothing",
+        arguments: [nil, ""] as [String?])
+    func transformNotInPlaceWithoutOutputID(outputBodyId: String?) async throws {
         let store = try freshScene()
         defer { cleanup(store) }
         let before = try bytes(store)
         let files = try FileManager.default.contentsOfDirectory(atPath: dirOf(store)).sorted()
+        var options = ConstructionTools.TransformOptions(translate: SIMD3(1, 0, 0))
+        options.inPlace = false
+        options.outputBodyId = outputBodyId
         let result = await ConstructionTools.transformBody(
-            bodyId: "a", options: .init(translate: SIMD3(1, 0, 0), inPlace: false),
-            store: store, history: SceneHistory())
+            bodyId: "a", options: options, store: store, history: SceneHistory())
         #expect(result.text.contains("`outputBodyId` is required"))
         #expect(result.isError)
         #expect(try bytes(store) == before)

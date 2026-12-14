@@ -54,9 +54,12 @@ it("transform_body: inPlace false with no outputBodyId is refused and writes not
   });
   writeFileSync(join(scene, "manifest.json"), manifest);
 
-  const reply = await verbTools.transformBody("a", [1, 0, 0], undefined, undefined, undefined, false);
+  for (const outputBodyId of [undefined, ""]) {
+    const reply = await verbTools.transformBody(
+      "a", [1, 0, 0], undefined, undefined, undefined, false, outputBodyId);
+    assert.match(reply.content[0].text, /`outputBodyId` is required/);
+  }
 
-  assert.match(reply.content[0].text, /`outputBodyId` is required/);
   assert.deepEqual(readdirSync(scene).sort(), ["a.brep", "manifest.json"]);
   assert.equal(readFileSync(join(scene, "manifest.json"), "utf-8"), manifest);
 });
