@@ -194,8 +194,12 @@ export async function killTree(
       pause = Math.min(pause * 1.5, 500);
     }
   } catch (err) {
-    // No process table: what was named is all that can be reached.
-    process.stderr.write(`[occtmcp] could not list processes: ${(err as Error).message}\n`);
+    // No process table: what was named is all that can be reached. The guard could list no better, so
+    // leaving these to it would hold the lock no longer.
+    process.stderr.write(
+      `[occtmcp] could not list processes (${(err as Error).message}); ` +
+        "ended only what could be named, so something the run started may still be running\n"
+    );
     for (const pid of members) signal(pid, "SIGKILL");
     for (const group of owned) signal(-group, "SIGKILL");
   }
