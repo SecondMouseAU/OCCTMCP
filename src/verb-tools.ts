@@ -465,6 +465,7 @@ export async function booleanOp(
 
     const removed: Body[] = [];
     const refusal = await updateManifest<Manifest>((now) => {
+      // Every input is checked. The result takes its appearance from the first.
       const [first] = inputs.map(([id, body], n) =>
         removeInputs ? requireUnchanged(now, id, body.file, madeFrom[n] ?? null) : requireBody(now, id)
       );

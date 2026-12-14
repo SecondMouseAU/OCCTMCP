@@ -411,7 +411,8 @@ describe("the manifest write (#355)", () => {
     const { updateManifest } = await import("../../dist/manifest-store.js");
     const whole = readFileSync(manifestFile(), "utf-8");
     writeFileSync(manifestFile(), whole.slice(0, 20));
-    const finished = sleep(30).then(() => writeFileSync(manifestFile(), whole));
+    // Longer than a few quick retries: a writer can be slow on a busy machine.
+    const finished = sleep(300).then(() => writeFileSync(manifestFile(), whole));
     assert.equal(await updateManifest((m) => m.bodies.push({ id: "made", file: "made.brep" })), undefined);
     await finished;
     assert.deepEqual(ids(), ["alpha", "beta", "gamma", "made"]);

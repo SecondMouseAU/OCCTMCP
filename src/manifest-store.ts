@@ -86,7 +86,7 @@ async function lockManifest(path: string, waitMs: number): Promise<FileHandle | 
  * The manifest's text and what it holds, or why it cannot be parsed.
  *
  * The writers that do not take the lock write into the file, so a read can catch one of them half
- * done. It is read again for a while before it is called malformed.
+ * done. It is read again for about a second before it is called malformed.
  */
 async function readScene<M extends Scene>(path: string): Promise<{ raw: string; scene: M } | { reason: string }> {
   for (let attempt = 0; ; attempt++) {
@@ -94,7 +94,7 @@ async function readScene<M extends Scene>(path: string): Promise<{ raw: string; 
     try {
       return { raw, scene: JSON.parse(raw) as M };
     } catch (err) {
-      if (attempt === 5) return { reason: (err as Error).message };
+      if (attempt === 50) return { reason: (err as Error).message };
       await sleep(20);
     }
   }
@@ -135,6 +135,7 @@ export async function updateManifest<M extends Scene>(
     change(read.scene);
     read.scene.timestamp = new Date().toISOString();
     replaceFile(path, JSON.stringify(read.scene, null, 2));
+    // Parsed again: `change` has altered `read.scene`, and the snapshot is of the scene before it.
     pushSnapshot(JSON.parse(read.raw));
     return undefined;
   } catch (err) {
