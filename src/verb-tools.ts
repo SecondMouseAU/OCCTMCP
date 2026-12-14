@@ -398,6 +398,10 @@ export async function transformBody(
   if (!body) return text(`Body not found: ${bodyId}`);
 
   const isInPlace = inPlace ?? !outputBodyId;
+  // The new body needs a name (#361).
+  if (!isInPlace && !outputBodyId) {
+    return text("transform_body: `outputBodyId` is required when `inPlace` is false.");
+  }
   if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }

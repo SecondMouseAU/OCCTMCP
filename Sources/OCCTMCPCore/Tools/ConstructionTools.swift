@@ -64,6 +64,12 @@ public enum ConstructionTools {
         if let scale = options.scale, let refusal = scaleRefusal(scale) {
             return .init(refusal, isError: true)
         }
+        // The new body needs a name. Without one the reply had none to give (#361).
+        if options.inPlace == false, options.outputBodyId?.isEmpty ?? true {
+            return .init(
+                "transform_body: `outputBodyId` is required when `inPlace` is false.",
+                isError: true)
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
