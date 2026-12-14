@@ -38,6 +38,8 @@ let body = "APPLIED";
 let failure;
 if (!known.includes(feature.kind)) {
   failure = { reason: "unsupported", detail: "unknown JSON kind: " + feature.kind };
+} else if (feature.kind === "boolean" && !["union", "subtract", "intersect"].includes(feature.op)) {
+  failure = { reason: "unsupported", detail: "unknown JSON kind: boolean(op:" + feature.op + ")" };
 } else if (feature.radius > 10) {
   failure = { reason: "occt_failure", detail: "uniform fillet failed" };
 }
@@ -219,5 +221,86 @@ describe("apply_feature refuses an array of the wrong length or type (#354)", ()
   it("does not check an array the kind does not read", async () => {
     const r = await applyFeature("alpha", { kind: "fillet", radius: 1, axis_point: [] });
     assert.match(reply(r), /Applied feature/);
+  });
+});
+
+describe("apply_feature names a missing or wrongly typed field (#357)", () => {
+  // The same file the Swift tests hold to the kernel's decoder.
+  const kinds = Object.entries(
+    JSON.parse(readFileSync(new URL("../fixtures/apply-feature-fields.json", import.meta.url), "utf-8"))
+  );
+  const without = (object, keys) =>
+    Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
+
+  const refuses = async (feature, message) => {
+    const before = files();
+    assert.equal(reply(await applyFeature("alpha", feature)), message);
+    assert.deepEqual(files(), before);
+    assert.match(reply(await compareVersions(1)), /only 0 snapshots/);
+  };
+
+  it("covers every field of every kind", () => {
+    assert.equal(kinds.length, 7);
+    const required = kinds.flatMap(([, f]) => Object.keys(without(f.feature, f.optional)));
+    assert.equal(required.length, 17);
+  });
+
+  for (const [kind, { feature, optional }] of kinds) {
+    for (const key of Object.keys(without(feature, optional))) {
+      it(`refuses ${kind} without ${key}, or with it null`, async () => {
+        const message = `apply_feature: \`feature.${key}\` is required for kind "${kind}".`;
+        await refuses({ kind, ...without(feature, [key]) }, message);
+        await refuses({ kind, ...feature, [key]: null }, message);
+      });
+    }
+
+    for (const [key, value] of Object.entries(feature)) {
+      if (Array.isArray(value)) continue;
+      it(`refuses ${kind} ${key} of the wrong type`, async () => {
+        const [wrong, expected] =
+          typeof value === "number" ? ["2", "a number, got a string"] : [2, "a string, got a number"];
+        await refuses(
+          { kind, ...feature, [key]: wrong },
+          `apply_feature: \`feature.${key}\` must be ${expected}.`
+        );
+      });
+    }
+
+    it(`sends on a full ${kind}, with and without its optional fields`, async () => {
+      const bare = without(feature, optional);
+      const nulled = { ...bare, ...Object.fromEntries(optional.map((key) => [key, null])) };
+      for (const sent of [feature, bare, nulled]) {
+        assert.match(reply(await applyFeature("alpha", { kind, ...sent })), /Applied feature/);
+      }
+    });
+  }
+
+  const named = [
+    [true, "radius", "must be a number, got a boolean."],
+    [[2], "radius", "must be a number, got an array."],
+    [{}, "radius", "must be a number, got an object."],
+    [5, "id", "must be a string, got a number."],
+  ];
+  for (const [value, key, message] of named) {
+    it(`names what was sent as ${key}: ${JSON.stringify(value)}`, async () => {
+      await refuses(
+        { kind: "fillet", radius: 2, [key]: value },
+        `apply_feature: \`feature.${key}\` ${message}`
+      );
+    });
+  }
+
+  it("names the first field the reconstructor reads when several are missing", async () => {
+    await refuses({ kind: "hole" }, 'apply_feature: `feature.axis_point` is required for kind "hole".');
+  });
+
+  it("leaves an unknown kind or op to the reconstructor, whatever is missing", async () => {
+    const before = files();
+    assert.match(reply(await applyFeature("alpha", { kind: "drill" })), /^Unknown feature kind "drill"/);
+    assert.match(
+      reply(await applyFeature("alpha", { kind: "boolean", op: "xor" })),
+      /did not apply the boolean: unknown JSON kind: boolean\(op:xor\)/
+    );
+    assert.deepEqual(files(), before);
   });
 });
