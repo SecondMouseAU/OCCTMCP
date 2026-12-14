@@ -99,6 +99,22 @@ struct ConstructionToolsErrorPathTests {
         #expect(try bytes(store) == before)
     }
 
+    @Test("transform_body: inPlace false with no outputBodyId is refused and writes nothing")
+    func transformNotInPlaceWithoutOutputID() async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try bytes(store)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dirOf(store)).sorted()
+        let result = await ConstructionTools.transformBody(
+            bodyId: "a", options: .init(translate: SIMD3(1, 0, 0), inPlace: false),
+            store: store, history: SceneHistory())
+        #expect(result.text.contains("`outputBodyId` is required"))
+        #expect(result.isError)
+        #expect(try bytes(store) == before)
+        let after = try FileManager.default.contentsOfDirectory(atPath: dirOf(store)).sorted()
+        #expect(after == files)
+    }
+
     @Test("transform_body: a failed manifest write is an error")
     func transformManifestWriteFails() async throws {
         let store = try freshScene()

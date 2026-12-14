@@ -81,7 +81,7 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 | `rotateAxisAngle` | number[4] | no | Axis-angle rotation `[axisX, axisY, axisZ, radians]`. |
 | `rotateEulerXyz` | number[3] | no | Euler rotation `[rx, ry, rz]` in radians applied X→Y→Z. |
 | `scale` | number | no | Uniform scale factor, about the origin, applied after `translate` and the rotations. Swift server: not `0` and not infinite or NaN (an error that names `scale`); a negative number scales by its magnitude and also reflects the body through the origin. |
-| `inPlace` | boolean | no | If true, replaces the body in place (default behaviour when `outputBodyId` is omitted). |
+| `inPlace` | boolean | no | If true, replaces the body in place (default behaviour when `outputBodyId` is omitted). `false` needs an `outputBodyId`: without one the call is refused and nothing is written. |
 | `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. |
 
 **Returns**: Updated scene manifest reflecting the moved/scaled body.
