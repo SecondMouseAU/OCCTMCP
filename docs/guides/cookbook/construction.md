@@ -57,7 +57,7 @@ scene, leaving just the fused result.
 
 ![The fused boss bracket](images/construction-2-union.png)
 
-Reference: [`boolean_op`](../../reference/construction.md#boolean_op) (`op`: `union` / `subtract` / `intersect` / `split`). `bracket` carries per-input history for both `plate` and `post`, so a `selectionId` that lived on either survives a [`remap_selection`](../selection-and-remap.md).
+Reference: [`boolean_op`](../../reference/construction.md#boolean_op) (`op`: `union` / `subtract` / `intersect` / `split`). A `selectionId` made on `plate` or `post` does not carry over to `bracket`: [`remap_selection`](../selection-and-remap.md) looks it up under its own body id, and `removeInputs` dropped both. To keep the selections made on one input, give the result that input's id (`"outputBodyId": "plate"`).
 
 ---
 

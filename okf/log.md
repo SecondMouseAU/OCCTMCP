@@ -1,5 +1,10 @@
 # Knowledge Log
 
+## 2026-12-15 (fix/364-366-boolean-and-transform-ids)
+
+* **Update**: SecondMouseAU/OCCTMCP#364. The Swift `boolean_op` let an `outputBodyId` naming an input past its first check and refused it at the manifest write, after writing the BREP, which was left in the scene directory. **Behaviour change** in the Swift server: with `removeInputs` the call is accepted and the result takes the input's id, as in the Node server; without it the call is refused before anything is computed. A `boolean_op` that fails after writing its BREP now removes it. A selection on the input whose id the result takes is carried onto the result, by that input's history or, where the kernel records none, by position. [history-and-remap.md](references/history-and-remap.md).
+* **Update**: SecondMouseAU/OCCTMCP#366. `transform_body` with `inPlace: true` and an `outputBodyId` replaced the source and ignored the id, in both servers. **Behaviour change**: the call is refused, saying how to do either, and nothing is written.
+
 ## 2026-12-14 (fix/357-apply-feature-missing-field)
 
 * **Update**: SecondMouseAU/OCCTMCP#357. An `apply_feature` call that left out a required field, or sent it as `null`, was answered `The data couldn't be read because it is missing`, and a number or string of the wrong type as `isn't in the correct format`. The error now names the field. The Swift server reads it from the decoder's `DecodingError`. In the Node server the decoder runs in `occtkit`, which prints only that sentence, so the server checks the fields before it starts `occtkit`, from a copy of the kernel's list that a shared fixture holds to the kernel. CI runs the Swift tests when that fixture changes. What is accepted and refused is as before; only the message changes.
