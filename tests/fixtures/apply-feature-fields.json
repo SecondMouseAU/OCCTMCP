@@ -1,0 +1,40 @@
+{
+  "hole": {
+    "feature": { "axis_point": [5, 5, 0], "axis_direction": [0, 0, 1], "diameter": 4, "depth": 10 },
+    "optional": ["depth"]
+  },
+  "extrude": {
+    "feature": {
+      "profile_points_2d": [[0, 0], [5, 0], [5, 5]],
+      "plane_origin": [0, 0, 0],
+      "plane_normal": [0, 0, 1],
+      "length": 50
+    },
+    "optional": []
+  },
+  "revolve": {
+    "feature": {
+      "profile_points_2d": [[30, 0], [35, 0], [35, 5]],
+      "axis_origin": [0, 0, 0],
+      "axis_direction": [0, 0, 1],
+      "angle_deg": 180
+    },
+    "optional": ["angle_deg"]
+  },
+  "thread": {
+    "feature": { "hole_ref": "h1", "thread_spec": "M5x0.8", "length": 5 },
+    "optional": ["length"]
+  },
+  "fillet": {
+    "feature": { "radius": 2 },
+    "optional": []
+  },
+  "chamfer": {
+    "feature": { "distance": 2 },
+    "optional": []
+  },
+  "boolean": {
+    "feature": { "op": "union", "left": "@input", "right": "@input" },
+    "optional": []
+  }
+}

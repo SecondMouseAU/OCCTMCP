@@ -1,5 +1,10 @@
 # Test fixtures
 
+`apply-feature-fields.json` is every field `FeatureReconstructor` reads for each `apply_feature`
+`kind`, with a value it takes and the names of the optional ones. The Swift tests hold it to the
+kernel's decoder and `tests/unit/apply-feature.test.mjs` holds the Node server's check to it
+(SecondMouseAU/OCCTMCP#357).
+
 `cylinder.brep` is the starter body of the Node end-to-end suite
 (`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
 its base at the origin, as OCCT BREP text (three faces). The suite copies it into a

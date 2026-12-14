@@ -36,9 +36,10 @@ where it has one, is an error too (`` `since` must be at least 1. ``). The maxim
 `bins`, `sections`, `stations`, `bands`, `params.count` and `params.totalCount`, 16384 for
 `options.width` and `options.height`, and 1000000 for `symmetric_difference_volume`'s `maxSamples`.
 
-Two things are outside this. The members of `apply_feature`'s `feature` and `generate_drawing`'s
-`spec` are decoded by OCCTSwift and DrawingComposer, so a wrong type there fails the call with their
-message, which may not name the member. And some strings of the right type that match no name still
+Two things are outside this. The members of `generate_drawing`'s `spec` are decoded by
+DrawingComposer, so a wrong type there fails the call with its message, which may not name the
+member (`apply_feature`'s `feature`, which OCCTSwift decodes, does
+[name it](construction.md#apply_feature)). And some strings of the right type that match no name still
 take the default: `signMode`, `samplingDensity`, `set_assembly_metadata`'s `scope`, `import_file`'s
 `format` and `options.background`.
 
