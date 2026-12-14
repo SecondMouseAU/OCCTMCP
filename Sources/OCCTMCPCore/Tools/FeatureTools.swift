@@ -135,6 +135,9 @@ public enum FeatureTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        // Calls that edit one file run one at a time, so each starts from the last result (#362).
+        let turn = await BodyFileTurn.take(bodyId: bodyId, store: store)
+        defer { turn.end() }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
@@ -147,13 +150,19 @@ public enum FeatureTools {
             return .init("BREP file missing: \(inputPath)", isError: true)
         }
 
+        let isInPlace = outputBodyId == nil || outputBodyId == bodyId
+        let edit: BodyFileEdit?
         let lineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
         do {
+            edit =
+                isInPlace
+                ? try BodyFileEdit(bodyId: bodyId, file: body.file, outputDir: outputDir) : nil
             lineage = try await HistoryRegistry.shared.currentEditInput(
                 bodyId: bodyId, path: inputPath)
         } catch {
             return .init("Failed to load BREP: \(error)", isError: true)
         }
+        defer { edit?.discard() }
         let inputShape = lineage.shape
 
         guard var fields = feature.objectValue, let kind = fields["kind"]?.stringValue else {
@@ -194,7 +203,6 @@ public enum FeatureTools {
             return .init("FeatureReconstructor produced no shape.", isError: true)
         }
 
-        let isInPlace = outputBodyId == nil || outputBodyId == bodyId
         if !isInPlace, let id = outputBodyId, manifest.bodies.contains(where: { $0.id == id }) {
             return .init("Output body id \"\(id)\" already exists.", isError: true)
         }
@@ -203,64 +211,27 @@ public enum FeatureTools {
             ? inputPath
             : "\(outputDir)/applied-\(outputBodyId!)-\(ConstructionTools.shortUUID()).brep"
         do {
-            try Exporter.writeBREP(shape: outputShape, to: URL(fileURLWithPath: outputPath))
+            try Exporter.writeBREP(
+                shape: outputShape, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
         } catch {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
         await history.snapshot(store: store)
 
-        // Per-feature history (#90/#93): absorb into the source body's
-        // retained graph. Only one feature is submitted per apply_feature
-        // call (`features: [feature]` above), so result.histories almost
-        // always has at most one entry; the rare multi-entry case chains
-        // each absorb against the previous one's resulting root.
-        //
-        // Absorb ONCE per graph object and write ONLY mutatedBodyId's
-        // entry: when it differs from bodyId (a new output body), bodyId's
-        // own entry already shares the SAME graph object (BRepGraph is
-        // a reference type) and sees the absorbed history for free.
-        // Writing a second entry for it would overwrite its liveShape/
-        // fingerprint with the output and corrupt the next read of the
-        // source body, which is exactly the double-absorb-into-one-graph
-        // hazard retention introduces (harmless when each side built its
-        // own disposable graph, as it did pre-retention).
-        let mutatedBodyId = (isInPlace || outputBodyId == nil) ? bodyId : outputBodyId!
-        let refs = result.histories.sorted { $0.key < $1.key }.map(\.value)
-        if refs.isEmpty {
-            await HistoryRegistry.shared.commit(
-                bodyId: mutatedBodyId, path: outputPath, output: outputShape,
-                ref: nil, from: nil, operationName: "apply_feature"
-            )
-        } else {
-            var chain: (graph: BRepGraph, root: BRepGraph.NodeRef)? = (lineage.graph, lineage.root)
-            for ref in refs.dropLast() {
-                guard let current = chain,
-                    let newRoot = await HistoryRegistry.shared.absorb(
-                        into: current.graph, root: current.root, output: outputShape,
-                        ref: ref, operationName: "apply_feature"
-                    )
-                else {
-                    chain = nil
-                    break
-                }
-                chain = (current.graph, newRoot)
-            }
-            await HistoryRegistry.shared.commit(
-                bodyId: mutatedBodyId, path: outputPath, output: outputShape,
-                ref: refs.last, from: chain, operationName: "apply_feature"
-            )
-        }
-
+        var published: HistoryRegistry.FileFingerprint?
         do {
             try store.update { current in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
                 }
-                // In place, the body file is unchanged: the write bumps the timestamp so the
-                // watcher reloads.
-                guard !isInPlace, let newId = outputBodyId else { return current }
+                // In place, the manifest's content is unchanged: the write bumps the timestamp so
+                // the watcher reloads.
+                guard !isInPlace, let newId = outputBodyId else {
+                    published = try edit?.publish(into: current)
+                    return current
+                }
                 if current.bodies.contains(where: { $0.id == newId }) {
                     throw ManifestError.bodyIdTaken(newId)
                 }
@@ -279,6 +250,49 @@ public enum FeatureTools {
             }
         } catch {
             return .manifestFailure(error)
+        }
+
+        // Per-feature history (#90/#93): absorb into the source body's
+        // retained graph. Only one feature is submitted per apply_feature
+        // call (`features: [feature]` above), so result.histories almost
+        // always has at most one entry; the rare multi-entry case chains
+        // each absorb against the previous one's resulting root.
+        //
+        // Absorb ONCE per graph object and write ONLY mutatedBodyId's
+        // entry: when it differs from bodyId (a new output body), bodyId's
+        // own entry already shares the SAME graph object (BRepGraph is
+        // a reference type) and sees the absorbed history for free.
+        // Writing a second entry for it would overwrite its liveShape/
+        // fingerprint with the output and corrupt the next read of the
+        // source body, which is exactly the double-absorb-into-one-graph
+        // hazard retention introduces (harmless when each side built its
+        // own disposable graph, as it did pre-retention).
+        let mutatedBodyId = (isInPlace || outputBodyId == nil) ? bodyId : outputBodyId!
+        let refs = result.histories.sorted { $0.key < $1.key }.map(\.value)
+        let fingerprint = published ?? HistoryRegistry.fingerprint(atPath: outputPath)
+        if refs.isEmpty {
+            await HistoryRegistry.shared.commit(
+                bodyId: mutatedBodyId, fingerprint: fingerprint, output: outputShape,
+                ref: nil, from: nil, operationName: "apply_feature"
+            )
+        } else {
+            var chain: (graph: BRepGraph, root: BRepGraph.NodeRef)? = (lineage.graph, lineage.root)
+            for ref in refs.dropLast() {
+                guard let current = chain,
+                    let newRoot = await HistoryRegistry.shared.absorb(
+                        into: current.graph, root: current.root, output: outputShape,
+                        ref: ref, operationName: "apply_feature"
+                    )
+                else {
+                    chain = nil
+                    break
+                }
+                chain = (current.graph, newRoot)
+            }
+            await HistoryRegistry.shared.commit(
+                bodyId: mutatedBodyId, fingerprint: fingerprint, output: outputShape,
+                ref: refs.last, from: chain, operationName: "apply_feature"
+            )
         }
 
         return IntrospectionTools.encode(

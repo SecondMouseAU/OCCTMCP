@@ -18,10 +18,11 @@ public struct ToolText: Sendable {
     }
     /// Result for a failed manifest load or `ManifestStore.update`.
     ///
-    /// A `ManifestError` keeps its own message; any other error is a failed write.
+    /// A `ManifestError`, or a body file that changed under an in-place edit, keeps its own message;
+    /// any other error is a failed write.
     public static func manifestFailure(_ error: Error) -> ToolText {
-        if let manifestError = error as? ManifestError {
-            return .init(manifestError.localizedDescription, isError: true)
+        if error is ManifestError || error is BodyFileChanged {
+            return .init(error.localizedDescription, isError: true)
         }
         return .init("Failed to write manifest: \(error.localizedDescription)", isError: true)
     }

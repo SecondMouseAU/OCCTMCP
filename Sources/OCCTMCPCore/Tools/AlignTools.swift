@@ -94,7 +94,18 @@ public enum AlignTools {
         let loadedSource:
             (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         let loadedRef: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
+        // With `apply` this edits the source's file, in turn with the other edits of it (#362).
+        let turn = apply ? await BodyFileTurn.take(bodyId: bodyId, store: store) : nil
+        defer { turn?.end() }
+        var edit: BodyFileEdit?
+        defer { edit?.discard() }
         do {
+            if apply {
+                let found = try IntrospectionTools.resolveBody(bodyId: bodyId, store: store)
+                edit = try BodyFileEdit(
+                    bodyId: bodyId, file: found.body.file,
+                    outputDir: (store.path as NSString).deletingLastPathComponent)
+            }
             loadedSource = try IntrospectionTools.loadShape(
                 bodyId: bodyId, store: store, forEditing: apply)
             loadedRef = try IntrospectionTools.loadShape(bodyId: referenceBodyId, store: store)
@@ -192,43 +203,35 @@ public enum AlignTools {
         let (axis, angleDegrees) = axisAngle(fromRotationRows: rows)
 
         var applied = false
-        if apply {
+        if let edit {
             let matrix12 = align3x4RowMajorBlock(result.transform)
             guard let transformedShape = sourceShape.transformed(matrix: matrix12) else {
                 return .init(
                     "apply=true requested, but applying the recovered transform to '\(bodyId)' failed.",
                     isError: true)
             }
-            let outputPath = loadedSource.path
-
             await history.snapshot(store: store)
             do {
                 try Exporter.writeBREP(
-                    shape: transformedShape, to: URL(fileURLWithPath: outputPath))
+                    shape: transformedShape, to: URL(fileURLWithPath: edit.staged))
             } catch {
                 return .init(
                     "apply=true requested, but writing the transformed BREP failed: \(error.localizedDescription)",
                     isError: true
                 )
             }
-            // Generation reset, exactly transform_body's convention (see this file's header):
-            // no *WithFullHistory primitive exists for an arbitrary general matrix.
-            await HistoryRegistry.shared.commit(
-                bodyId: bodyId, path: outputPath, output: transformedShape,
-                ref: nil, from: nil, operationName: "align_bodies"
-            )
             // Body file unchanged in the manifest sense (same path, new content), just bump the
             // timestamp so OCCTSwiftViewport's ScriptWatcher reloads, same as transform_body's
             // in-place branch.
+            var published: HistoryRegistry.FileFingerprint?
             do {
                 try store.update { current in
                     let current = try current.requiringScene()
-                    guard current.body(withId: bodyId) != nil else {
-                        throw ManifestError.bodyNotFound(bodyId)
-                    }
+                    published = try edit.publish(into: current)
                     return current
                 }
             } catch {
+                guard published != nil else { return .manifestFailure(error) }
                 let reason =
                     (error as? ManifestError)?.localizedDescription
                     ?? "Failed to write manifest: \(error.localizedDescription)"
@@ -238,6 +241,12 @@ public enum AlignTools {
                     isError: true
                 )
             }
+            // Generation reset, exactly transform_body's convention (see this file's header):
+            // no *WithFullHistory primitive exists for an arbitrary general matrix.
+            await HistoryRegistry.shared.commit(
+                bodyId: bodyId, fingerprint: published, output: transformedShape,
+                ref: nil, from: nil, operationName: "align_bodies"
+            )
             applied = true
         }
 

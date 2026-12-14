@@ -276,6 +276,9 @@ public enum AnalysisTools {
     }
 
     public static func graphCompact(brepPath: String, outputPath: String) async -> ToolText {
+        // `output_path` may be a scene body's file: written in turn with the edits of it (#362).
+        let turn = await BodyFileTurn.take(path: outputPath)
+        defer { turn.end() }
         guard FileManager.default.fileExists(atPath: brepPath) else {
             return .init("BREP file not found: \(brepPath)", isError: true)
         }
@@ -287,7 +290,9 @@ public enum AnalysisTools {
             guard let rebuilt = GraphIO.rebuildShape(from: graph, root: shape) else {
                 return .init("graph_compact failed: rebuild produced nil shape.", isError: true)
             }
-            try GraphIO.writeBREP(rebuilt, to: outputPath)
+            try BodyFileEdit.replaceFile(atPath: outputPath) {
+                try GraphIO.writeBREP(rebuilt, to: $0)
+            }
             return IntrospectionTools.encode(
                 GraphCompactPayload(
                     nodesBefore: nodesBefore,
@@ -313,6 +318,9 @@ public enum AnalysisTools {
     }
 
     public static func graphDedup(brepPath: String, outputPath: String) async -> ToolText {
+        // `output_path` may be a scene body's file: written in turn with the edits of it (#362).
+        let turn = await BodyFileTurn.take(path: outputPath)
+        defer { turn.end() }
         guard FileManager.default.fileExists(atPath: brepPath) else {
             return .init("BREP file not found: \(brepPath)", isError: true)
         }
@@ -323,7 +331,9 @@ public enum AnalysisTools {
             guard let rebuilt = GraphIO.rebuildShape(from: graph, root: shape) else {
                 return .init("graph_dedup failed: rebuild produced nil shape.", isError: true)
             }
-            try GraphIO.writeBREP(rebuilt, to: outputPath)
+            try BodyFileEdit.replaceFile(atPath: outputPath) {
+                try GraphIO.writeBREP(rebuilt, to: $0)
+            }
             return IntrospectionTools.encode(
                 GraphDedupPayload(
                     canonicalSurfaces: r.canonicalSurfaces,

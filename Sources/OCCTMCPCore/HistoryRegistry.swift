@@ -109,7 +109,7 @@ public actor HistoryRegistry {
         return entries[bodyId]?.graph.instanceID
     }
 
-    private static func fingerprint(atPath path: String) -> FileFingerprint? {
+    static func fingerprint(atPath path: String) -> FileFingerprint? {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else {
             return nil
         }
@@ -305,7 +305,25 @@ public actor HistoryRegistry {
         from prior: (graph: BRepGraph, root: BRepGraph.NodeRef)?,
         operationName: String
     ) -> Bool {
-        let fp = Self.fingerprint(atPath: path) ?? FileFingerprint(mtime: 0, size: 0)
+        commit(
+            bodyId: bodyId, fingerprint: Self.fingerprint(atPath: path), output: output, ref: ref,
+            from: prior, operationName: operationName)
+    }
+
+    /// The same, with the fingerprint of the file as the caller left it.
+    ///
+    /// For a file replaced in place, which another process may have replaced again since: a
+    /// fingerprint taken now would pass that file off as `output`.
+    @discardableResult
+    func commit(
+        bodyId: String,
+        fingerprint: FileFingerprint?,
+        output: Shape,
+        ref: ShapeHistoryRef?,
+        from prior: (graph: BRepGraph, root: BRepGraph.NodeRef)?,
+        operationName: String
+    ) -> Bool {
+        let fp = fingerprint ?? FileFingerprint(mtime: 0, size: 0)
 
         if let ref, let prior,
             let newRoot = absorb(
