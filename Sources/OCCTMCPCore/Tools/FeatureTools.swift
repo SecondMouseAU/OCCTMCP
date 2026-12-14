@@ -1,6 +1,6 @@
 // FeatureTools: apply_feature. Wraps OCCTSwift's
 // FeatureReconstructor.buildJSON, the JSON-driven dispatcher for the
-// FeatureSpec catalog (drill / fillet / chamfer / extrude / revolve /
+// FeatureSpec catalog (hole / fillet / chamfer / extrude / revolve /
 // thread / boolean).
 
 import Foundation
@@ -27,6 +27,39 @@ public enum FeatureTools {
         public struct AnnotationReport: Encodable {
             public let id: String
             public let kind: String
+        }
+    }
+
+    /// The `kind`s that FeatureReconstructor's JSON front end accepts.
+    ///
+    /// The kernel decides what it accepts; this is the list an error names. A test holds each
+    /// entry to the kernel.
+    static let featureKinds = [
+        "hole", "fillet", "chamfer", "extrude", "revolve", "thread", "boolean",
+    ]
+
+    /// The id given to a feature sent without one.
+    ///
+    /// The reconstructor records neither success nor failure for a feature with no id, so a
+    /// feature it could not apply looked applied (SecondMouseAU/OCCTMCP#351).
+    static let anonymousFeatureID = "@feature"
+
+    /// The kinds as an error lists them.
+    private static var featureKindList: String {
+        featureKinds.map { "\"\($0)\"" }.joined(separator: ", ")
+    }
+
+    /// Why nothing was done, from the reconstructor's one `skipped` entry.
+    private static func refusal(
+        for skip: FeatureReconstructor.Skipped, kind: String
+    ) -> String {
+        switch skip.reason {
+        case .unsupported where !featureKinds.contains(kind):
+            return "Unknown feature kind \"\(kind)\". `feature.kind` takes one of "
+                + "\(featureKindList)."
+        case .unsupported(let detail), .underDetermined(let detail), .occtFailure(let detail),
+            .unresolvedRef(let detail):
+            return "apply_feature did not apply the \(kind): \(detail). The body is unchanged."
         }
     }
 
@@ -58,8 +91,13 @@ public enum FeatureTools {
         }
         let inputShape = lineage.shape
 
+        guard var fields = feature.objectValue, let kind = fields["kind"]?.stringValue else {
+            return .init(
+                "`feature.kind` is required: one of \(featureKindList).", isError: true)
+        }
+        if fields["id"]?.isNull ?? true { fields["id"] = .string(anonymousFeatureID) }
         let envelope: Value = .object([
-            "features": .array([feature])
+            "features": .array([.object(fields)])
         ])
         let envelopeData: Data
         do {
@@ -76,10 +114,12 @@ public enum FeatureTools {
             return .init(
                 "FeatureReconstructor failed: \(error.localizedDescription)", isError: true)
         }
+        // One feature was submitted, so a skip means nothing was done: nothing is written.
+        if let skip = result.skipped.first {
+            return .init(refusal(for: skip, kind: kind), isError: true)
+        }
         guard let outputShape = result.shape else {
-            let skipped = result.skipped.map { "\($0.featureID): \($0.reason)" }.joined(
-                separator: "; ")
-            return .init("FeatureReconstructor produced no shape. Skipped: \(skipped)")
+            return .init("FeatureReconstructor produced no shape.", isError: true)
         }
 
         let isInPlace = outputBodyId == nil || outputBodyId == bodyId

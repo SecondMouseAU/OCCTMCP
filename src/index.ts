@@ -426,8 +426,9 @@ server.tool(
 // ── apply_feature ──────────────────────────────────────────────────────────
 server.tool(
   "apply_feature",
-  "Apply a single feature (drill / fillet / chamfer / extrude / revolve / " +
-    "boolean / thread) to an existing scene body via occtkit reconstruct. " +
+  "Apply a single feature to an existing scene body via occtkit reconstruct. " +
+    "`feature.kind` is one of hole, fillet, chamfer, extrude, revolve, thread or " +
+    "boolean. A feature that cannot be applied is reported and the body is unchanged. " +
     "Without outputBodyId, replaces the body in place. With outputBodyId, " +
     "adds a new body to the scene.",
   {
@@ -536,7 +537,10 @@ server.tool(
     fromRef: z
       .string()
       .optional()
-      .describe('Sub-entity ref or "point:x,y,z". Omit for whole shape.'),
+      .describe(
+        'face[N], edge[N] or vertex[N] as query_topology labels them, or "point:x,y,z". ' +
+          "Omit for whole shape."
+      ),
     toRef: z.string().optional(),
     computeContacts: z.boolean().optional(),
   },

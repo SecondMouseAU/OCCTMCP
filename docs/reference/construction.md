@@ -16,7 +16,7 @@ These tools mutate scene bodies by applying features, spatial transforms, boolea
 
 ## `apply_feature`
 
-Apply a single parametric feature (drill, fillet, chamfer, extrude, revolve, thread, or boolean) to a scene body via OCCTSwift's `FeatureReconstructor`.
+Apply a single parametric feature (hole, fillet, chamfer, extrude, revolve, thread, or boolean) to a scene body via OCCTSwift's `FeatureReconstructor`.
 
 **Server:** Swift + Node
 
@@ -28,7 +28,7 @@ Apply a single parametric feature (drill, fillet, chamfer, extrude, revolve, thr
 | `feature` | object | yes | FeatureSpec object with a `kind` discriminator. See OCCTSwift/Sources/OCCTSwift/FeatureReconstructor.swift for the schema. |
 | `outputBodyId` | string | no | If provided, the result is added as a new body under this ID; otherwise the source body is replaced in place. |
 
-**Returns**: Updated scene manifest. On failure, returns an error string describing what the feature reconstructor rejected.
+**Returns**: A report with `outputPath`, `inPlace`, `bodyId`, `outputBodyId`, `fulfilled`, `skipped` and `annotations`. `fulfilled` names the feature's `id`, or `@feature` for one sent without an `id`. A feature that cannot be applied is an error that says why, and the body and the scene are left as they were; an unknown `kind` is an error that lists the kinds.
 
 **Example**
 
@@ -51,12 +51,12 @@ Apply a single parametric feature (drill, fillet, chamfer, extrude, revolve, thr
 | `fillet` | `radius` (blends **all** edges) |
 | `chamfer` | `distance` (chamfers **all** edges) |
 | `hole` | `axis_point` `[x,y,z]`, `axis_direction` `[x,y,z]`, `diameter`, `depth` (optional) |
-| `thread` | `hole_ref`, `spec` (e.g. `"M5x0.8"`), `length` (optional) |
+| `thread` | `hole_ref`, `thread_spec` (e.g. `"M5x0.8"`), `length` (optional). It is recorded as an annotation and changes no geometry. |
 | `extrude` | `profile_points_2d` `[[x,y],…]`, `plane_origin`, `plane_normal`, `length` |
 | `revolve` | `profile_points_2d`, `axis_origin`, `axis_direction`, `angle_deg` (optional, default 360) |
-| `boolean` | `op` (`union`/`subtract`/`intersect`), `left`, `right` (body IDs) |
+| `boolean` | `op` (`union`/`subtract`/`intersect`), `left`, `right`. The only shape `apply_feature` holds to name here is `@input`, the body itself; to combine two bodies use [`boolean_op`](#boolean_op). |
 
-`apply_feature` records per-feature topology history (via `BuildResult.histories[id]`) so [`remap_selection`](selection.md#remap_selection) can map `selectionId`s from the input body onto the output. An unrecognised `kind` (or one whose geometry the reconstructor rejects) returns no shape with a `skipped` reason. Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
+`apply_feature` records per-feature topology history (via `BuildResult.histories[id]`) so [`remap_selection`](selection.md#remap_selection) can map `selectionId`s from the input body onto the output. Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
 
 **Drives**: `OCCTSwift.FeatureReconstructor`; `occtkit reconstruct` (Node).
 

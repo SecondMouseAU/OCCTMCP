@@ -1,5 +1,5 @@
 {
-  "originHash" : "d6c73504908fcf5a142aa7b96a48025b85cfdd6856f5770600acef0b02c71928",
+  "originHash" : "e5c19a2f6a30e87de1878680661be74565878d277e78be5f3308a850a1028804",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SecondMouseAU/OCCTSwiftScripts.git",
       "state" : {
-        "revision" : "4e73e2a199b75a67e30b09a4926debc7e911dc38",
-        "version" : "1.7.1"
+        "revision" : "aa669b5a1a410b0d48279123130f3c59a36a2948",
+        "version" : "1.7.4"
       }
     },
     {

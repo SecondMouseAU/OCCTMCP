@@ -52,8 +52,8 @@ public enum ExecuteScriptTool {
     /// 1.7.1-beta.4 was the first release with the stage directory and the marker
     /// (OCCTSwiftScripts#143, #145), the floor until the stable 1.7.1 shipped; 1.7.1 is that
     /// release and requires OCCTSwift 4.0.0 or later, so the floor is stable again and admits
-    /// later 1.x releases.
-    static let scriptsPin = "1.7.1"
+    /// later 1.x releases. It has since moved with `Package.swift`'s floor.
+    static let scriptsPin = "1.7.4"
 
     /// Runs the script in a stage directory and promotes a clean run's output into the scene.
     ///

@@ -224,6 +224,25 @@ describe("canonical chain", () => {
     assert.ok(data.minDistance >= 0);
   });
 
+  // occtkit 1.7.4 measures a named face. Before it, the ref was ignored and the whole body measured.
+  it("measure_distance measures the named face, and says when two planar faces are parallel", async () => {
+    const measure = async (from, to) => verb.measureDistance("cyl2", "cyl2", from, to);
+    // From a point above the copy's axis: only its base face is 100 away.
+    const distances = [];
+    for (const i of [0, 1, 2]) {
+      distances.push(parseJSON(await measure("point:40,0,100", `face[${i}]`)).minDistance);
+    }
+    assert.ok(distances.some((d) => Math.abs(d - 100) < 1e-6), `no face is 100 away: ${distances}`);
+    // Only the two caps are a planar pair; the side face has no parallelism to report.
+    const reported = [];
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+      const data = parseJSON(await measure(`face[${a}]`, `face[${b}]`));
+      if ("isParallel" in data) reported.push(data.isParallel);
+    }
+    assert.deepEqual(reported, [true]);
+    assert.match((await measure("face[99]")).content[0].text, /out of range/);
+  });
+
   it("analyze_clearance produces pair entries", async () => {
     const r = await verb.analyzeClearance(["cyl", "cyl2"]);
     const data = parseJSON(r);
@@ -294,6 +313,17 @@ describe("canonical chain", () => {
     assert.ok(data.shape, "reconstruct should produce a shape path");
     assert.ok(Array.isArray(data.fulfilled));
     assert.ok(data.fulfilled.includes("f1"), `f1 should be fulfilled, got: ${JSON.stringify(data.fulfilled)}`);
+  });
+
+  // What the real reconstruct skips is refused, and the body is left as it was (#351).
+  it("apply_feature refuses what it cannot apply, and writes nothing", async () => {
+    const path = join(SCENE_DIR, "body-0.brep");
+    const before = readFileSync(path);
+    const unknown = await api.applyFeature("cyl", { kind: "drill", diameter: 4 });
+    assert.match(unknown.content[0].text, /^Unknown feature kind "drill"/);
+    const tooBig = await api.applyFeature("cyl", { kind: "fillet", radius: 500 });
+    assert.match(tooBig.content[0].text, /did not apply the fillet/);
+    assert.deepEqual(readFileSync(path), before);
   });
 
   it("generate_drawing produces a DXF for the cylinder", async () => {

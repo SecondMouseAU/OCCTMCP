@@ -2,14 +2,15 @@
  * One lock around every `occtkit run`.
  *
  * `occtkit run` copies the caller's script into one workspace per user account, builds it and runs
- * it, and locks none of that, so two runs that overlap can run each other's script (#343). This
- * server starts a run only while it holds this lock: an advisory lock on a file beside that
+ * it. Before OCCTSwiftScripts 1.7.3 it locked none of that, so two runs that overlap could run each
+ * other's script (#343). This server starts a run only while it holds this lock: an advisory lock on a file beside that
  * workspace, so it holds between servers as well as within one. The kernel drops it when the
  * holder's file is closed, however its process ends, so a killed server leaves no lock behind.
  *
  * It covers runs, not stray processes: what a killed server or a run past its limit leaves running
- * goes on without it. Nor can it cover an `occtkit run` that something else starts, which needs a
- * lock in `occtkit`.
+ * goes on without it. Nor does it cover an `occtkit run` that something else starts; from 1.7.3
+ * `occtkit` queues those on its own lock (OCCTSwiftScripts#154), a different file, taken inside this
+ * one.
  */
 
 import { spawn } from "child_process";

@@ -106,4 +106,110 @@ struct FeatureToolsErrorPathTests {
         }
         #expect(try bytes(store) == before)
     }
+
+    /// The files in the scene directory with their bytes, so a test can show nothing was written.
+    func sceneFiles(_ store: ManifestStore) throws -> [String: Data] {
+        var files: [String: Data] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: dirOf(store)) {
+            files[name] = try Data(contentsOf: URL(fileURLWithPath: "\(dirOf(store))/\(name)"))
+        }
+        return files
+    }
+
+    @Test(
+        "apply_feature: what cannot be applied is an error that writes nothing, with or without id",
+        arguments: [
+            (
+                #"{"kind": "drill", "diameter": 4}"#,
+                "Unknown feature kind \"drill\". `feature.kind` takes one of \"hole\""
+            ),
+            (
+                #"{"kind": "fillet", "radius": 100}"#,
+                "apply_feature did not apply the fillet"
+            ),
+            (
+                #"{"kind": "boolean", "op": "subtract", "left": "@input", "right": "b"}"#,
+                "right id 'b' not found"
+            ),
+            (
+                #"{"kind": "boolean", "op": "xor", "left": "@input", "right": "@input"}"#,
+                "boolean(op:xor)"
+            ),
+        ])
+    func refusedFeature(json: String, message: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try sceneFiles(store)
+        let history = SceneHistory()
+        let bare = try JSONDecoder().decode(Value.self, from: Data(json.utf8))
+        var named = try #require(bare.objectValue)
+        named["id"] = .string("f1")
+        var nulled = named
+        nulled["id"] = .null
+        for feature in [bare, .object(named), .object(nulled)] {
+            for out in [nil, "made"] as [String?] {
+                let result = await FeatureTools.applyFeature(
+                    bodyId: "a", feature: feature, outputBodyId: out,
+                    store: store, history: history)
+                #expect(result.isError)
+                #expect(result.text.contains(message), "\(result.text)")
+            }
+        }
+        #expect(try sceneFiles(store) == before)
+        #expect(await history.count() == 0)
+    }
+
+    @Test("apply_feature: a feature with no kind is an error that lists the kinds")
+    func missingKind() async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try sceneFiles(store)
+        for feature in [Value.object([:]), .object(["kind": .int(3)])] {
+            let result = await FeatureTools.applyFeature(
+                bodyId: "a", feature: feature, store: store, history: SceneHistory())
+            #expect(result.isError)
+            #expect(result.text.contains("`feature.kind` is required: one of \"hole\""))
+        }
+        #expect(try sceneFiles(store) == before)
+    }
+
+    @Test("apply_feature: a feature sent without an id is applied and reported")
+    func appliedWithoutID() async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try sceneFiles(store)
+        var fields = try #require(hole(at: 5, 5).objectValue)
+        fields["id"] = nil
+        let result = await FeatureTools.applyFeature(
+            bodyId: "a", feature: .object(fields), store: store, history: SceneHistory())
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("@feature"))
+        #expect(try sceneFiles(store)["a.brep"] != before["a.brep"])
+    }
+
+    @Test("apply_feature: every listed kind is one the reconstructor knows")
+    func listedKindsAreKnown() throws {
+        #expect(FeatureTools.featureKinds.count == 7)
+        for kind in FeatureTools.featureKinds {
+            let json = #"{"features": [{"id": "x", "kind": "\#(kind)"}]}"#
+            // A known kind asks for its fields, so decoding this throws; an unknown one does not.
+            #expect(throws: DecodingError.self, "\(kind)") {
+                try FeatureReconstructor.buildJSON(Data(json.utf8))
+            }
+        }
+    }
+
+    @Test("apply_feature: a thread takes its designation as thread_spec")
+    func threadFields() async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let thread = Value.object([
+            "kind": .string("thread"), "hole_ref": .string("h1"),
+            "thread_spec": .string("M5x0.8"),
+        ])
+        let result = await FeatureTools.applyFeature(
+            bodyId: "a", feature: thread, store: store, history: SceneHistory())
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("M5x0.8"))
+    }
 }
