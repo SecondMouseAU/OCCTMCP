@@ -249,7 +249,9 @@ function fieldRefusal(feature: Record<string, unknown>, kind: string): string | 
       return `apply_feature: \`feature.${key}\` is required for kind "${kind}".`;
     }
     if (type !== "array" && typeof value !== type) {
-      return `apply_feature: \`feature.${key}\` must be a ${type}, got ${sent(value)}.`;
+      // As the Swift server names it: an array without its length.
+      const got = Array.isArray(value) ? "an array" : sent(value);
+      return `apply_feature: \`feature.${key}\` must be a ${type}, got ${got}.`;
     }
     if (key === "op" && !BOOLEAN_OPS.includes(value)) return undefined;
   }

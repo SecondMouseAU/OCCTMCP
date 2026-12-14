@@ -2,7 +2,7 @@
 
 ## 2026-12-14 (fix/357-apply-feature-missing-field)
 
-* **Update**: SecondMouseAU/OCCTMCP#357. An `apply_feature` call that left out a required field, or sent it as `null`, was answered `The data couldn't be read because it is missing`, and a number or string of the wrong type as `isn't in the correct format`. The error now names the field. The Swift server reads it from the decoder's `DecodingError`. In the Node server the decoder runs in `occtkit`, which prints only that sentence, so the server checks the fields before it starts `occtkit`, from a copy of the kernel's list that a shared fixture holds to the kernel. What is accepted and refused is as before; only the message changes.
+* **Update**: SecondMouseAU/OCCTMCP#357. An `apply_feature` call that left out a required field, or sent it as `null`, was answered `The data couldn't be read because it is missing`, and a number or string of the wrong type as `isn't in the correct format`. The error now names the field. The Swift server reads it from the decoder's `DecodingError`. In the Node server the decoder runs in `occtkit`, which prints only that sentence, so the server checks the fields before it starts `occtkit`, from a copy of the kernel's list that a shared fixture holds to the kernel. CI runs the Swift tests when that fixture changes. What is accepted and refused is as before; only the message changes.
 
 ## 2026-12-14 (fix/354-apply-feature-short-arrays)
 

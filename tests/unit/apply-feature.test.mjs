@@ -277,7 +277,7 @@ describe("apply_feature names a missing or wrongly typed field (#357)", () => {
 
   const named = [
     [true, "radius", "must be a number, got a boolean."],
-    [[2], "radius", "must be a number, got an array of 1 value."],
+    [[2], "radius", "must be a number, got an array."],
     [{}, "radius", "must be a number, got an object."],
     [5, "id", "must be a string, got a number."],
   ];
