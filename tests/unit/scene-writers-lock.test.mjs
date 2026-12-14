@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -282,6 +283,29 @@ describe("what a removal deletes (#363)", () => {
       await removals[name]();
       assert.ok(!ids().includes("alpha"));
       assert.equal(files()["alpha.brep"], "ALPHA");
+    });
+  }
+
+  // The manifest's directory is made read-only, so that its replacement cannot be written, while the
+  // body's file is in one that would still let it be deleted.
+  for (const [name, run] of Object.entries(removals)) {
+    it(`${name} deletes nothing when the manifest cannot be written`, { skip: process.getuid?.() === 0 }, async () => {
+      mkdirSync(join(scene, "sub"));
+      writeFileSync(join(scene, "sub", "alpha.brep"), "ALPHA");
+      edit((m) => (m.bodies[0].file = "sub/alpha.brep"));
+      writeFileSync(join(scene, "manifest.lock"), "");
+      const before = readFileSync(manifestFile(), "utf-8");
+      const readOnly = () => chmodSync(scene, 0o500);
+      // boolean_op's run writes its result into the directory first.
+      if (name.startsWith("boolean_op")) meanwhile = readOnly;
+      else readOnly();
+      try {
+        await assert.rejects(run(), /EACCES|EPERM/);
+      } finally {
+        chmodSync(scene, 0o700);
+      }
+      assert.equal(readFileSync(manifestFile(), "utf-8"), before);
+      assert.equal(readFileSync(join(scene, "sub", "alpha.brep"), "utf-8"), "ALPHA");
     });
   }
 
