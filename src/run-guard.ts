@@ -11,17 +11,22 @@
 
 import { killTree } from "./process-tree.js";
 
-/** What the server says to its guard. */
-export type GuardMessage = { watch: number } | "exited" | "release";
+/**
+ * What the server says to its guard. `left` names processes the server could not end, before it closes
+ * the channel to leave them to the guard.
+ */
+export type GuardMessage = { watch: number } | { left: number[] } | "exited" | "release";
 
 let run: number | undefined;
 let running = false;
+let left: number[] = [];
 
 process.stderr.on("error", () => {}); // the server's stderr may have gone with it
 
 process.on("message", (message: GuardMessage) => {
   if (message === "release") process.exit(0);
   else if (message === "exited") running = false;
+  else if ("left" in message) left = message.left;
   else {
     run = message.watch;
     running = true;
@@ -30,9 +35,10 @@ process.on("message", (message: GuardMessage) => {
 
 process.on("disconnect", () => {
   const done = () => process.exit(0);
-  if (run === undefined) done();
-  // Once the run has exited its id may be anyone's, but its group is still its own.
-  else killTree(running ? [run] : [], [run]).then(done, done);
+  // Once the run has exited its id may be anyone's, but its group is still its own. The guard never
+  // gives up: the lock goes when it does.
+  const pids = running && run !== undefined ? [run, ...left] : left;
+  killTree(pids, run === undefined ? [] : [run], Infinity).then(done, done);
 });
 
 // The server waits for this before it starts the run: the listeners above are in place.

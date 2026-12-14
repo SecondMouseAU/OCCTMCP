@@ -18,11 +18,19 @@ const GUARD = join(dirname(fileURLToPath(import.meta.url)), "run-guard.js");
 export interface RunGuard {
   /** Names the run, a child spawned `detached`, to end if this server goes away. */
   watch(child: ChildProcess): void;
-  /** The run is over: resolves once the guard has ended and let go of the lock's file. */
+  /** Names processes of the run that this server could not end. */
+  leave(pids: number[]): void;
+  /**
+   * The server has done with the run: resolves once the guard has let go of the lock's file, or, with
+   * processes left to it, as soon as it has taken them over, keeping the file until they are gone.
+   */
   release(): Promise<void>;
 }
 
-const NO_GUARD: RunGuard = { watch: () => {}, release: async () => {} };
+const NO_GUARD: RunGuard = { watch: () => {}, leave: () => {}, release: async () => {} };
+
+/** A run had processes that would not end. Nothing else may use the workspace beside them. */
+export class RunNotEnded extends Error {}
 
 /**
  * Starts the guard for one run made under the script lock, whose open file is `lockFd`.
@@ -45,11 +53,15 @@ export async function startRunGuard(lockFd?: number): Promise<RunGuard> {
     process.stderr.write("[occtmcp] the run guard did not start; this run goes unguarded\n");
     return NO_GUARD;
   }
-  const send = (message: GuardMessage) => {
-    if (guard.connected) guard.send(message, () => {});
+  const send = (message: GuardMessage, sent: () => void = () => {}) => {
+    if (guard.connected) guard.send(message, sent);
   };
   let unwatch = () => {};
+  const left: number[] = [];
   return {
+    leave(pids) {
+      left.push(...pids);
+    },
     watch(child) {
       if (child.pid === undefined) return;
       const exited = () => send("exited");
@@ -59,16 +71,25 @@ export async function startRunGuard(lockFd?: number): Promise<RunGuard> {
     },
     async release() {
       unwatch();
-      send("release");
-      await gone;
+      if (left.length === 0) {
+        send("release");
+        await gone;
+        return;
+      }
+      // Closing the channel is what tells the guard to take over.
+      send({ left }, () => guard.disconnect());
+      guard.unref();
     },
   };
 }
 
-/** Kills `child` and everything it started. `ownsGroup` says that it was spawned `detached`. */
-export function killChildTree(child: ChildProcess, ownsGroup: boolean): Promise<void> {
+/**
+ * Kills `child` and everything it started, and returns the ids of any that would not end. `ownsGroup`
+ * says that it was spawned `detached`.
+ */
+export function killChildTree(child: ChildProcess, ownsGroup: boolean): Promise<number[]> {
   const { pid } = child;
-  if (pid === undefined) return Promise.resolve();
+  if (pid === undefined) return Promise.resolve([]);
   // An id that has been reaped may be anyone's by now; a group it led is still its own.
   const running = child.exitCode === null && child.signalCode === null;
   return killTree(running ? [pid] : [], ownsGroup ? [pid] : []);
@@ -91,23 +112,29 @@ function collect(
   { cwd, env, timeout, maxBuffer }: LimitedExecOptions,
   guard: RunGuard | undefined
 ): Promise<Output> {
-  // A run gets a session of its own. A verb writes no scene and stays in the server's, where a signal to
-  // the server's group still reaches it.
+  // A run gets a session of its own. A verb takes no lock and writes no manifest, and stays in the
+  // server's, where a signal to the server's group still reaches it. One rewriting a body in place,
+  // whose server alone is killed, finishes that write.
   const ownsGroup = guard !== undefined && process.platform !== "win32";
   return new Promise<Output>((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: ownsGroup });
     guard?.watch(child);
     const chunks: Record<keyof Output, Buffer[]> = { stdout: [], stderr: [] };
     let stopping: Promise<void> | undefined;
+    let unended: number[] = [];
     let timedOut = false;
     let overflow: string | undefined;
     let settled = false;
 
     const stop = () => {
-      stopping ??= killChildTree(child, ownsGroup).then(() => {
-        // What could not be traced may still hold these open; the answer does not wait for it.
+      stopping ??= killChildTree(child, ownsGroup).then((pids) => {
+        unended = pids;
+        guard?.leave(pids);
+        // What could not be ended or traced may still hold these; the answer does not wait for it.
         child.stdout?.destroy();
         child.stderr?.destroy();
+        // A child that would not end never closes.
+        if (pids.length > 0) void settle(child.exitCode, child.signalCode);
       });
     };
     const timer = setTimeout(() => {
@@ -133,13 +160,21 @@ function collect(
       clearTimeout(timer);
       await stopping;
       const stdout = Buffer.concat(chunks.stdout).toString("utf-8");
-      const stderr = Buffer.concat(chunks.stderr).toString("utf-8");
-      if (!error && !stopping && code === 0) {
+      let stderr = Buffer.concat(chunks.stderr).toString("utf-8");
+      // As `execFile`: a child that had exited 0 succeeded, even if what it left held its pipes past
+      // the limit.
+      if (!error && !overflow && code === 0 && unended.length === 0) {
         resolve({ stdout, stderr });
         return;
       }
-      const message = error?.message ?? overflow ?? `Command failed: ${command} ${args.join(" ")}\n${stderr}`;
-      reject(Object.assign(new Error(message), { code, signal, killed: timedOut, stdout, stderr }));
+      let message = error?.message ?? overflow;
+      if (unended.length > 0) {
+        stderr += `\n${command} ran past its limit and process(es) ${unended.join(", ")} would not end.`;
+      }
+      message ??= `Command failed: ${command} ${args.join(" ")}\n${stderr}`;
+      const Failure = unended.length > 0 ? RunNotEnded : Error;
+      const errorCode = (error as NodeJS.ErrnoException | undefined)?.code ?? code;
+      reject(Object.assign(new Failure(message), { code: errorCode, signal, killed: timedOut, stdout, stderr }));
     };
     child.on("error", (error) => void settle(null, null, error));
     child.on("close", (code, signal) => void settle(code, signal));

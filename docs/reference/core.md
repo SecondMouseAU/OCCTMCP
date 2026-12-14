@@ -107,11 +107,16 @@ than the Node server.
 
 In the Node server a limit ends everything the call started (SecondMouseAU/OCCTMCP#350): `occtkit`,
 `swift build`, `swift run`, the script and what the script started are killed, and the call answers
-only once they are gone, so the lock is held until then. This goes for the verbs too. If the server
-itself is killed during a run, a guard process kills the run and holds the lock until it has. A process
-whose parent had already ended, such as one a script leaves behind a shell that has exited, may not be
-found. So may the processes that an `occtkit` which crashed, or was killed by something else, leaves
-behind. On Windows there is no guard: a killed server leaves what its run started.
+once they are gone, so the lock is held until then. This goes for the verbs too. A process that cannot
+be killed, such as one of another user, is named in the error after 30 seconds, and the lock is kept
+until it has gone. If the server itself is killed during a run, a guard process kills the run and holds
+the lock until it has.
+
+Some processes may not be found: one whose parent had already ended, such as one a script leaves behind
+a shell that has exited, and what an `occtkit` that crashed, or was killed by something else, had
+started. The guard covers runs only. A verb whose server alone is killed runs to its end, which for an
+in-place `transform_body` or `heal_shape` means it still rewrites that body. On Windows there is no
+guard: a killed server leaves what its run started.
 
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 

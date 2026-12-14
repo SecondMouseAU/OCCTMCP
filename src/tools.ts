@@ -4,7 +4,7 @@ import { join } from "path";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { API_REFERENCE } from "./api-reference.js";
 import { ScriptLockTimeout, withScriptLock } from "./script-lock.js";
-import { limitedExec } from "./limited-exec.js";
+import { limitedExec, RunNotEnded } from "./limited-exec.js";
 import {
   ensureScriptWorkspace,
   filterBuildOutput,
@@ -67,6 +67,8 @@ export async function executeScript(
             const env = await serve.send(scriptPath, runTimeoutMs, lockFd);
             return await formatServeResult(env, description);
           } catch (err) {
+            // A second run beside processes that would not end is what the lock is there to prevent.
+            if (err instanceof RunNotEnded) return notRun(err);
             const msg = err instanceof Error ? err.message : String(err);
             process.stderr.write(
               `[occtmcp] serve mode failed (${msg}); falling back to one-shot occtkit run\n`

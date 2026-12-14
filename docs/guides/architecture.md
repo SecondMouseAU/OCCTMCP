@@ -58,7 +58,7 @@ Because both servers write to the same directory, OCCTSwiftViewport's `ScriptWat
 
 1. Writes the LLM's Swift source to a temporary file.
 2. Before the first script of the process, runs a throwaway one to build the script workspace.
-3. Invokes `occtkit run <tempfile>`, or the same via the long-lived `occtkit run --serve` child. If `occtkit` is not on `$PATH`, it falls back to `swift run -c release occtkit` inside a sibling OCCTSwiftScripts clone.
+3. Invokes `occtkit run <tempfile>`, or the same via the long-lived `occtkit run --serve` child. If `occtkit` is not on `$PATH`, it falls back to `swift run -c release occtkit` inside a sibling OCCTSwiftScripts clone, which it builds once first, under a 10 minute limit.
 4. Filters OCCT bridge nullability warnings from the build output; compiler diagnostics still reach the caller on failure.
 5. Reads `manifest.json` back from the scene directory and returns it with any build output.
 6. Removes the temp file.

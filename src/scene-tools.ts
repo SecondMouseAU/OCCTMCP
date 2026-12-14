@@ -6,7 +6,6 @@ import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occt
 import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
 
-
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
 type Body = {

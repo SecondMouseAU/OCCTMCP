@@ -48,12 +48,13 @@ appendFileSync(join(state, "pids.log"), JSON.stringify({ role, kind, pid: proces
 const { busy } = JSON.parse(readFileSync(join(state, "config.json"), "utf-8"));
 if (role === "build") {
   spawn(process.execPath, [__filename, "frontend", kind], { detached: true, stdio: "inherit" });
-  // A build that is still starting compilers when its limit comes: "sleep", found by its argument.
-  let started = 0;
+  // A build that is still starting compilers when its limit comes, and goes on well past it: "sleep",
+  // found by its argument.
+  const end = Date.now() + ${3 * LIMIT_MS};
   const more = busy && setInterval(() => {
     spawn("sleep", [busy], { detached: true, stdio: "ignore" });
-    if (++started === 400) clearInterval(more);
-  }, 10);
+    if (Date.now() > end) clearInterval(more);
+  }, 20);
 } else if (role === "daemon") {
   setTimeout(() => {}, ${DELAY_MS});
 } else {
@@ -84,8 +85,10 @@ async function work(kind, mode) {
   const stillRunning = logged("pids.log").filter((p) => p.pid !== process.pid && running(p.pid));
   log("runs.log", { kind, mode, stillRunning: stillRunning.map((p) => p.role) });
   log("pids.log", { role: "occtkit", kind, pid: process.pid });
-  const { hang } = JSON.parse(readFileSync(join(state, "config.json"), "utf-8"));
+  const { hang, linger } = JSON.parse(readFileSync(join(state, "config.json"), "utf-8"));
   if (!hang.includes(kind)) return;
+  // Waiting on something besides its build, so that it does not end when the build does.
+  if (linger) setInterval(() => {}, 1000);
   // A served run's output is captured by occtkit, so what it starts does not hold the server's pipes.
   const stdio = mode === "serve" ? "ignore" : "inherit";
   await new Promise((done) =>
@@ -112,10 +115,16 @@ if (verb === "run" && argument === "--serve") {
   });
 } else if (verb === "run") {
   const source = readFileSync(argument, "utf-8");
+  if (source.includes("// holder")) {
+    // In occtkit's own group, holding its output open after it has exited.
+    const holder = spawn("sleep", ["20"], { stdio: "inherit" });
+    log("pids.log", { role: "holder", kind: "script", pid: holder.pid });
+    holder.unref();
+  }
   if (source.includes("// daemon")) {
     spawn(process.execPath, [compiler, "daemon", "script"], { detached: true, stdio: "ignore" }).unref();
   }
-  if (source.includes("// garbage")) process.stdout.write("ran\\n");
+  if (/\\/\\/ (garbage|holder)/.test(source)) process.stdout.write("ran\\n");
   else work(kindOf(source), "one-shot").then(() => process.stdout.write("ran\\n"));
 } else {
   work(verb, "verb").then(() => process.stdout.write("{}\\n"));
@@ -317,12 +326,38 @@ describe("a run past its limit leaves nothing running (#350)", () => {
     const seconds = `20.${process.pid}`; // how this run's compilers are told from any other sleep
     configure({ hang: ["metrics"], busy: seconds });
     verbLimitMs = LIMIT_MS;
+    const called = Date.now();
     await verbTools.computeMetrics("b");
+    // Stopped first, the build starts nothing more. Left running while its processes are listed, each
+    // listing finds new ones until it stops by itself.
+    assert.ok(Date.now() - called < LIMIT_MS + 4000, "answered only once the build had stopped by itself");
     const compilers = spawnSync("ps", ["-A", "-o", "stat=,command="], { encoding: "utf-8" })
       .stdout.split("\n")
       .filter((line) => line.endsWith(`sleep ${seconds}`) && !line.trim().startsWith("Z"));
     assert.deepEqual(compilers, []);
     assertNothingLeft();
+  });
+
+  it("a run that succeeded but left its output held is a success, and what held it is ended", async () => {
+    setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
+    const r = await tools.executeScript("// holder", undefined, { runTimeoutMs: LIMIT_MS });
+    assert.match(text(r), /^Script executed successfully\./);
+    const holder = logged("pids.log").find((p) => p.role === "holder");
+    assert.equal(isRunning(holder.pid), false);
+  });
+
+  // Linux reads /proc, so there is no `ps` to fail there.
+  it("where ps will not start, as in a sandbox", { skip: process.platform === "linux" }, async () => {
+    const { ps } = processTree.listers;
+    processTree.listers.ps = "/usr/bin/false";
+    try {
+      hang("metrics");
+      verbLimitMs = LIMIT_MS;
+      await verbTools.computeMetrics("b");
+      assertNothingLeft();
+    } finally {
+      processTree.listers.ps = ps;
+    }
   });
 
   it("leaves the server's other processes alone", async () => {
@@ -379,6 +414,64 @@ describe("a killed server leaves nothing running, and holds the lock until then 
   }
 });
 
+describe("processes the server cannot end are left to the guard, with the lock (#350)", () => {
+  const realKill = process.kill;
+  let waitMs;
+  before(() => {
+    waitMs = processTree.killWait.ms;
+    processTree.killWait.ms = 500;
+  });
+  after(() => {
+    processTree.killWait.ms = waitMs;
+  });
+
+  /**
+   * Makes `call` with this process's signals to one process refused, as for a process of another
+   * user. By default the frontend: its parents are killed, so the guard can reach it only if it is
+   * told of it.
+   */
+  async function refused(call, role = "frontend") {
+    process.kill = (pid, signal) => {
+      if (signal !== 0 && logged("pids.log").some((p) => p.pid === pid && p.role === role)) {
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      }
+      return realKill.call(process, pid, signal);
+    };
+    try {
+      return await call();
+    } finally {
+      process.kill = realKill;
+    }
+  }
+
+  for (const mode of ["one-shot", "serve"]) {
+    it(`a ${mode} run says so, starts no other run, and keeps the lock until they are gone`, async () => {
+      if (mode === "one-shot") setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
+      hang("script");
+      const r = await refused(() => tools.executeScript("// script", undefined, { runTimeoutMs: LIMIT_MS }));
+      assert.match(text(r), /^Script failed\./);
+      assert.match(text(r), /would not end/);
+      assert.deepEqual(
+        logged("runs.log").filter((run) => run.kind === "script").map((run) => run.mode),
+        [mode],
+      );
+      // The guard, whose signals are not refused, ends them; the lock is not free before that.
+      await lock.withScriptLock(async () => assertNothingLeft(), 30_000);
+    });
+  }
+
+  it("a run whose occtkit itself will not end is answered all the same", { timeout: 30_000 }, async () => {
+    setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
+    configure({ hang: ["script"], linger: true });
+    const r = await refused(
+      () => tools.executeScript("// script", undefined, { runTimeoutMs: LIMIT_MS }),
+      "occtkit",
+    );
+    assert.match(text(r), /would not end/);
+    await lock.withScriptLock(async () => assertNothingLeft(), 30_000);
+  });
+});
+
 describe("the runner answers as execFile does (#350)", () => {
   const run = (code, options) =>
     limitedExecModule.limitedExec.execFile(process.execPath, ["-e", code], {
@@ -420,7 +513,7 @@ describe("the runner answers as execFile does (#350)", () => {
         maxBuffer: 1024,
         run: {},
       }),
-      /ENOENT/,
+      { code: "ENOENT", message: /ENOENT/ },
     );
   });
 });
@@ -450,6 +543,11 @@ describe("which processes are a tree's (#350)", () => {
     const orphan = row(800, 1, 200);
     assert.deepEqual(tree([], [200], [...rows, orphan]), [800]);
     assert.deepEqual(tree([], [], [...rows, orphan]), []);
+  });
+
+  it("takes the group of a leader that has exited and waits to be reaped", () => {
+    const table = [row(200, 100, 100), row(300, 200, 300, true), row(400, 1, 300)];
+    assert.deepEqual(tree([200], [], table), [200, 400]);
   });
 
   it("never takes the caller, pid 1 or a process that has exited", () => {

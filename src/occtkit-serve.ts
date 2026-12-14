@@ -1,5 +1,5 @@
 import { spawn, ChildProcess } from "child_process";
-import { killChildTree, startRunGuard } from "./limited-exec.js";
+import { killChildTree, RunNotEnded, startRunGuard } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { scriptEnvironment } from "./paths.js";
 
@@ -36,6 +36,8 @@ export class ServeProcess {
   private queue: PendingRequest[] = [];
   private supported = true;
   private spawning?: Promise<void>;
+  /** Processes of an ended child that would not go, until the request's guard is told of them. */
+  private unended: number[] = [];
 
   isSupported(): boolean {
     return this.supported;
@@ -61,6 +63,7 @@ export class ServeProcess {
       guard.watch(child);
       return await this.request(child, scriptPath, timeoutMs);
     } finally {
+      guard.leave(this.unended.splice(0));
       await guard.release();
     }
   }
@@ -70,8 +73,7 @@ export class ServeProcess {
       const timeoutId = setTimeout(() => {
         const idx = this.queue.findIndex((r) => r.resolve === resolve);
         if (idx >= 0) this.queue.splice(idx, 1);
-        const timedOut = new Error(`occtkit --serve request timed out after ${timeoutMs}ms`);
-        void this.killChild().then(() => reject(timedOut));
+        void this.failAfterKill(new Error(`occtkit --serve request timed out after ${timeoutMs}ms`), reject);
       }, timeoutMs);
 
       this.queue.push({ resolve, reject, timeoutId });
@@ -152,7 +154,7 @@ export class ServeProcess {
     } catch {
       // The run may still be going, so it is ended like one past its limit.
       const unreadable = new Error(`occtkit serve emitted unparseable line: ${line.slice(0, 200)}`);
-      void this.killChild().then(() => pending.reject(unreadable));
+      void this.failAfterKill(unreadable, pending.reject);
       return;
     }
     if (
@@ -166,7 +168,7 @@ export class ServeProcess {
         "occtkit --serve envelope is missing the `ok` field. " +
           "OCCTSwiftScripts predates the framing fix (#5); falling back to one-shot mode."
       );
-      void this.killChild().then(() => pending.reject(unsupported));
+      void this.failAfterKill(unsupported, pending.reject);
       return;
     }
     pending.resolve(parsed as ServeEnvelope);
@@ -182,18 +184,26 @@ export class ServeProcess {
     this.buffer = "";
   }
 
+  /** Ends the child, then fails the request, saying so if the child's processes would not all end. */
+  private async failAfterKill(error: Error, reject: (err: Error) => void): Promise<void> {
+    const left = await this.killChild();
+    reject(left.length === 0 ? error : new RunNotEnded(`${error.message}; process(es) ${left.join(", ")} would not end`));
+  }
+
   /** Ends the child and everything it started. Anything else waiting on it fails once they are gone. */
-  private async killChild(): Promise<void> {
+  private async killChild(): Promise<number[]> {
     const child = this.child;
-    if (!child) return;
+    if (!child) return [];
     this.child = undefined;
     this.buffer = "";
     const waiting = this.queue.splice(0);
-    await killChildTree(child, process.platform !== "win32");
+    const left = await killChildTree(child, process.platform !== "win32");
+    this.unended.push(...left);
     for (const r of waiting) {
       clearTimeout(r.timeoutId);
       r.reject(new Error("occtkit --serve was stopped"));
     }
+    return left;
   }
 
   shutdown(): void {
