@@ -172,10 +172,10 @@ want to diff the rebuilt scene against a state from before the wipe.
 ## 6. Diff against an earlier run
 
 [`compare_versions`](../../reference/scene-mutation.md#compare_versions) diffs the current scene against
-the scene as it was before one of the last 10 changes. An `execute_script` run that replaces a scene
-is a change, and so is each tool that writes the scene, such as `set_appearance` or `rename_body`. On
-the Swift server a run writes its body files under new names, so a body it emits again is listed under
-`fileChanged`.
+the scene as it was before one of the last 10 changes. An `execute_script` run over a scene counts as
+one (on the Swift server, a run that replaces it), and so does each tool that writes the scene, such as
+`set_appearance` or `rename_body`. On the Swift server a run writes its body files under new names, so
+a body it emits again is listed under `fileChanged`.
 
 ```json
 // tool: compare_versions, arguments

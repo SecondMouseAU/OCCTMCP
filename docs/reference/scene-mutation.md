@@ -175,10 +175,11 @@ of body ids, plus the snapshot age. Returns an error if fewer than `since` snaps
 ```
 
 **Notes**: The ring buffer is in-memory: it resets when the server restarts. Use `keepHistory: true`
-on `clear_scene` to retain snapshots across a scene reset. `execute_script` adds a snapshot each time
-a run's output replaces an existing scene (on the Swift server a failed run, a run that wrote no
-manifest, and a first run into an empty scene add none), and so does each tool that writes the scene
-(rename, set_appearance, an import, etc.). On the Node server a tool call that is refused or fails adds
-none; the Swift server's `remove_body`, `rename_body` and `set_appearance` add one even then. On the
-Swift server a run writes its body files under new names, so the bodies it emits again are reported
+on `clear_scene` to retain snapshots across a scene reset. On the Swift server `execute_script` adds a
+snapshot each time a run's output replaces an existing scene (a failed run, a run that wrote no
+manifest, and a first run into an empty scene add none). On the Node server it adds one before every
+run that starts with a scene, a failed run included. Each tool that writes the scene adds one too
+(rename, set_appearance, an import, etc.). On the Node server such a tool adds none when it is refused
+or fails; the Swift server's `remove_body`, `rename_body` and `set_appearance` add one even then. On
+the Swift server a run writes its body files under new names, so the bodies it emits again are reported
 under `fileChanged` even when their geometry is the same.

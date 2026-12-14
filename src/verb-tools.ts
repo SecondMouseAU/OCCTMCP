@@ -634,7 +634,7 @@ export async function healShape(
 function freeBodyFile(scene: Manifest, file: string): string {
   const taken =
     existsSync(join(outputDir(), file)) ||
-    scene.bodies.some((b) => b.file.toLowerCase() === file.toLowerCase());
+    scene.bodies.some((b) => b.file?.toLowerCase() === file.toLowerCase());
   if (!taken) return file;
   const ext = extname(file);
   return `${basename(file, ext)}-${randomUUID().slice(0, 8)}${ext}`;

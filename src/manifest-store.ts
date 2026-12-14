@@ -116,9 +116,11 @@ function replaceFile(path: string, contents: string): void {
  * since the scene may sit on a volume that does.
  */
 function deleteUnnamed(scene: Scene, files: string[]): void {
-  const named = new Set(scene.bodies.map((b) => b.file.toLowerCase()));
+  // `?.` because a manifest another program wrote can hold a body with no file, and this runs after
+  // the write.
+  const named = new Set(scene.bodies.map((b) => b.file?.toLowerCase()));
   for (const file of files) {
-    if (named.has(file.toLowerCase())) continue;
+    if (named.has(file?.toLowerCase())) continue;
     try {
       unlinkSync(join(outputDir(), file));
     } catch {

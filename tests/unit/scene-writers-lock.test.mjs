@@ -270,6 +270,19 @@ describe("a refused call changes nothing (#363)", () => {
   }
 });
 
+describe("a scene holding a body with no file, as another program can write one (#363)", () => {
+  for (const [tool, [run]] of Object.entries(WRITERS)) {
+    it(`${tool} still makes its change and records the scene it was made to`, async () => {
+      edit((m) => m.bodies.push({ id: "bare" }));
+      const before = readFileSync(manifestFile(), "utf-8");
+      await run();
+      assert.notEqual(readFileSync(manifestFile(), "utf-8"), before);
+      // clear_scene resets the history unless it is told to keep it.
+      assert.equal(sceneTools.__test.history.length, tool === "clear_scene" ? 0 : 1);
+    });
+  }
+});
+
 describe("what a removal deletes (#363)", () => {
   const removals = {
     remove_body: () => sceneTools.removeBody("alpha"),
