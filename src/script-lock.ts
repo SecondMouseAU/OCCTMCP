@@ -42,8 +42,8 @@ export function scriptLockPath(): string {
   return join(userInfo().homedir, ".occtswift-scripts", "runner-cache", "occtmcp-run.lock");
 }
 
-/** Takes the lock if it is free. The handle returned holds it until it is closed. */
-async function tryLock(path: string): Promise<FileHandle | undefined> {
+/** Takes the lock on `path` if it is free: this one, or `manifest.lock`. Closing the handle lets go. */
+export async function tryLock(path: string): Promise<FileHandle | undefined> {
   if (process.platform === "darwin") {
     try {
       return await open(path, constants.O_RDWR | constants.O_CREAT | constants.O_NONBLOCK | O_EXLOCK);

@@ -1,5 +1,5 @@
 import { readFile, writeFile, unlink, rename, rm, stat } from "fs/promises";
-import { existsSync, mkdirSync } from "fs";
+import { existsSync, mkdirSync, renameSync } from "fs";
 import { join, basename, extname, dirname } from "path";
 import { tmpdir } from "os";
 import { randomUUID } from "crypto";
@@ -7,6 +7,7 @@ import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { snapshotScene } from "./scene-tools.js";
+import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -311,7 +312,73 @@ export async function simplifyMesh(
   return passthroughResult("simplify-mesh", await runVerbJSON("simplify-mesh", req, 240_000));
 }
 
-// ── transform_body ─────────────────────────────────────────────────────────
+// ── transform_body and heal_shape ──────────────────────────────────────────
+
+/** A verb's report, naming `path` as what it wrote rather than the file it was staged in. */
+function reportedAt(stdout: string, path: string): string {
+  try {
+    return JSON.stringify({ ...(JSON.parse(stdout) as object), outputPath: path }, null, 2);
+  } catch {
+    return stdout;
+  }
+}
+
+/**
+ * Runs a verb that makes one BREP from a body's, and puts the result in the scene: over the body's
+ * own file when `inPlace`, else in a new file, added as `outputBodyId` when there is one.
+ *
+ * In place, occtkit writes to one side and the result takes the body's file only as the change is
+ * made, so a refused call changes nothing (#355).
+ */
+async function editBody(edit: {
+  verb: "transform" | "heal";
+  bodyId: string;
+  body: Body;
+  params: Record<string, unknown>;
+  inPlace: boolean;
+  outputBodyId: string | undefined;
+  newFileStem: string;
+  timeoutMs?: number;
+}): Promise<{ refused: ToolResult } | { file: string; report: string }> {
+  const { verb, bodyId, body, inPlace, outputBodyId } = edit;
+  const inputPath = bodyPath(body);
+  const outputPath = inPlace
+    ? join(outputDir(), `.${verb}ing-${randomUUID()}.brep`)
+    : freshBrepPath(edit.newFileStem);
+  const madeFrom = inPlace ? await readFile(inputPath).catch(() => null) : null;
+
+  let kept = false;
+  try {
+    const r = await runVerbJSON(verb, { inputBrep: inputPath, outputPath, ...edit.params }, edit.timeoutMs);
+    if (!r.ok) return { refused: text(`occtkit ${verb} failed.\n\n${r.error}\n${r.stderr}`) };
+
+    const refusal = await updateManifest<Manifest>((now) => {
+      if (inPlace) {
+        requireUnchanged(now, bodyId, body.file, madeFrom);
+        renameSync(outputPath, inputPath);
+        return;
+      }
+      const source = requireBody(now, bodyId);
+      if (!outputBodyId) return;
+      requireFreeId(now, outputBodyId);
+      now.bodies.push({
+        id: outputBodyId,
+        file: basename(outputPath),
+        format: "brep",
+        color: source.color,
+        name: source.name,
+      });
+    });
+    if (refusal !== undefined) return { refused: text(refusal) };
+    kept = true;
+    return inPlace
+      ? { file: body.file, report: reportedAt(r.stdout, inputPath) }
+      : { file: basename(outputPath), report: r.stdout };
+  } finally {
+    // What did not go into the scene is not left in its directory.
+    if (!kept) await unlink(outputPath).catch(() => {});
+  }
+}
 
 export async function transformBody(
   bodyId: string,
@@ -327,38 +394,34 @@ export async function transformBody(
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
-  const inputPath = bodyPath(body);
   const isInPlace = inPlace ?? !outputBodyId;
+  // The new body needs a name (#361).
+  if (!isInPlace && !outputBodyId) {
+    return text("transform_body: `outputBodyId` is required when `inPlace` is false.");
+  }
   if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
-  const outputPath = isInPlace ? inputPath : freshBrepPath(`xform-${outputBodyId ?? bodyId}`);
 
-  const req: Record<string, unknown> = { inputBrep: inputPath, outputPath };
-  if (translate !== undefined) req.translate = translate;
-  if (rotateAxisAngle !== undefined) req.rotateAxisAngle = rotateAxisAngle;
-  if (rotateEulerXyz !== undefined) req.rotateEulerXyz = rotateEulerXyz;
-  if (scale !== undefined) req.scale = scale;
+  const params: Record<string, unknown> = {};
+  if (translate !== undefined) params.translate = translate;
+  if (rotateAxisAngle !== undefined) params.rotateAxisAngle = rotateAxisAngle;
+  if (rotateEulerXyz !== undefined) params.rotateEulerXyz = rotateEulerXyz;
+  if (scale !== undefined) params.scale = scale;
 
-  await snapshotScene();
-  const r = await runVerbJSON("transform", req);
-  if (!r.ok) return text(`occtkit transform failed.\n\n${r.error}\n${r.stderr}`);
-
-  if (!isInPlace && outputBodyId) {
-    m.bodies.push({
-      id: outputBodyId,
-      file: basename(outputPath),
-      format: "brep",
-      color: body.color,
-      name: body.name,
-    });
-    await writeManifest(m);
-  } else {
-    await writeManifest(m);
-  }
+  const edit = await editBody({
+    verb: "transform",
+    bodyId,
+    body,
+    params,
+    inPlace: isInPlace,
+    outputBodyId,
+    newFileStem: `xform-${outputBodyId ?? bodyId}`,
+  });
+  if ("refused" in edit) return edit.refused;
 
   return text(
-    `Transformed "${bodyId}" → ${isInPlace ? `(in place) ${body.file}` : `new body "${outputBodyId}" → ${basename(outputPath)}`}\n\n${r.stdout}`
+    `Transformed "${bodyId}" → ${isInPlace ? `(in place) ${edit.file}` : `new body "${outputBodyId}" → ${edit.file}`}\n\n${edit.report}`
   );
 }
 
@@ -379,40 +442,58 @@ export async function booleanOp(
   if (!b) return text(`Body not found: ${bBodyId}`);
 
   const outId = outputBodyId ?? `${op}-${aBodyId}-${bBodyId}`;
-  if (m.bodies.some((x) => x.id === outId && x.id !== aBodyId && x.id !== bBodyId)) {
+  // An input's id is free for the result only when that input is removed.
+  const freed = removeInputs ? [aBodyId, bBodyId] : [];
+  if (m.bodies.some((x) => x.id === outId && !freed.includes(outId))) {
     return text(`Output body id "${outId}" already exists. Pass a different outputBodyId.`);
   }
 
   const outputPath = freshBrepPath(outId);
   const req = { op, a: bodyPath(a), b: bodyPath(b), outputPath };
+  const inputs = [
+    [aBodyId, a],
+    [bBodyId, b],
+  ] as const;
+  // Read only for inputs the call will delete.
+  const madeFrom = removeInputs
+    ? await Promise.all(inputs.map(([, body]) => readFile(bodyPath(body)).catch(() => null)))
+    : [];
 
-  await snapshotScene();
-  const r = await runVerbJSON("boolean", req);
-  if (!r.ok) return text(`occtkit boolean failed.\n\n${r.error}\n${r.stderr}`);
+  let kept = false;
+  try {
+    const r = await runVerbJSON("boolean", req);
+    if (!r.ok) return text(`occtkit boolean failed.\n\n${r.error}\n${r.stderr}`);
 
-  m.bodies.push({
-    id: outId,
-    file: basename(outputPath),
-    format: "brep",
-    color: a.color,
-    name: a.name ? `${op} ${a.name}` : undefined,
-  });
-
-  if (removeInputs) {
-    for (const id of [aBodyId, bBodyId]) {
-      const idx = m.bodies.findIndex((x) => x.id === id);
-      if (idx >= 0) {
-        const b2 = m.bodies[idx]!;
-        await unlink(bodyPath(b2)).catch(() => {});
-        m.bodies.splice(idx, 1);
+    const removed: Body[] = [];
+    const refusal = await updateManifest<Manifest>((now) => {
+      // Every input is checked. The result takes its appearance from the first.
+      const [first] = inputs.map(([id, body], n) =>
+        removeInputs ? requireUnchanged(now, id, body.file, madeFrom[n] ?? null) : requireBody(now, id)
+      );
+      for (const id of freed) {
+        const idx = now.bodies.findIndex((x) => x.id === id);
+        if (idx >= 0) removed.push(...now.bodies.splice(idx, 1));
       }
-    }
-  }
+      requireFreeId(now, outId);
+      now.bodies.push({
+        id: outId,
+        file: basename(outputPath),
+        format: "brep",
+        color: first!.color,
+        name: first!.name ? `${op} ${first!.name}` : undefined,
+      });
+    });
+    if (refusal !== undefined) return text(refusal);
+    kept = true;
+    // After the write: until the manifest drops them, these files are the scene's.
+    for (const gone of removed) await unlink(bodyPath(gone)).catch(() => {});
 
-  await writeManifest(m);
-  return text(
-    `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.\n\n${r.stdout}`
-  );
+    return text(
+      `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.\n\n${r.stdout}`
+    );
+  } finally {
+    if (!kept) await unlink(outputPath).catch(() => {});
+  }
 }
 
 // ── mirror_or_pattern ──────────────────────────────────────────────────────
@@ -441,8 +522,17 @@ export async function mirrorOrPattern(
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
+  const prefix = outputBodyIdPrefix ?? `${kind}-${bodyId}`;
+  // Instances are numbered from 0, so a prefix already used is known before the run.
+  if (findBody(m, `${prefix}-0`)) {
+    return text(`Output body id "${prefix}-0" already exists. Pass a different outputBodyIdPrefix.`);
+  }
+
   const stagingDir = join(tmpdir(), `occtmcp-pattern-${randomUUID()}`);
   mkdirSync(stagingDir, { recursive: true });
+  const sceneDir = outputDir();
+  const made: Array<{ id: string; file: string }> = [];
+  let kept = false;
 
   try {
     const req: Record<string, unknown> = {
@@ -452,7 +542,6 @@ export async function mirrorOrPattern(
       ...params,
     };
 
-    await snapshotScene();
     const r = await runVerbJSON("pattern", req);
     if (!r.ok) return text(`occtkit pattern failed.\n\n${r.error}\n${r.stderr}`);
 
@@ -464,9 +553,6 @@ export async function mirrorOrPattern(
     }
     const outputs = parsed.outputPaths ?? [];
 
-    const prefix = outputBodyIdPrefix ?? `${kind}-${bodyId}`;
-    const sceneDir = outputDir();
-    const newIds: string[] = [];
     for (let i = 0; i < outputs.length; i++) {
       const stagedPath = outputs[i]!;
       const finalName = `${prefix}-${i}-${randomUUID().slice(0, 4)}.brep`;
@@ -476,17 +562,24 @@ export async function mirrorOrPattern(
         await writeFile(finalPath, data);
         await unlink(stagedPath).catch(() => {});
       });
-      const newId = `${prefix}-${i}`;
-      newIds.push(newId);
-      m.bodies.push({
-        id: newId,
-        file: finalName,
-        format: "brep",
-        color: body.color,
-        name: body.name ? `${body.name} (${kind} ${i})` : undefined,
-      });
+      made.push({ id: `${prefix}-${i}`, file: finalName });
     }
-    await writeManifest(m);
+    // All of them or, when the source has gone or one of the ids is taken, none.
+    const refusal = await updateManifest<Manifest>((now) => {
+      const source = requireBody(now, bodyId);
+      made.forEach((instance, i) => {
+        requireFreeId(now, instance.id);
+        now.bodies.push({
+          ...instance,
+          format: "brep",
+          color: source.color,
+          name: source.name ? `${source.name} (${kind} ${i})` : undefined,
+        });
+      });
+    });
+    if (refusal !== undefined) return text(refusal);
+    kept = true;
+    const newIds = made.map((instance) => instance.id);
 
     return text(
       `Pattern ${kind} on "${bodyId}" → ${newIds.length} bodies: ${newIds.join(", ")}\n\n${r.stdout}`
@@ -495,6 +588,7 @@ export async function mirrorOrPattern(
     // finally, not a tail call: an occtkit failure or malformed-JSON return above must
     // still remove stagingDir. rm (not unlink) since it's a directory (EPERM/EISDIR).
     await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    if (!kept) await Promise.all(made.map((b) => unlink(join(sceneDir, b.file)).catch(() => {})));
   }
 }
 
@@ -520,32 +614,25 @@ export async function healShape(
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
-  const inputPath = bodyPath(body);
   const isInPlace = !outputBodyId || outputBodyId === bodyId;
   if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
-  const outputPath = isInPlace ? inputPath : freshBrepPath(`heal-${outputBodyId}`);
 
-  const req: Record<string, unknown> = { inputBrep: inputPath, outputPath, ...(options ?? {}) };
-
-  await snapshotScene();
-  const r = await runVerbJSON("heal", req, 240_000);
-  if (!r.ok) return text(`occtkit heal failed.\n\n${r.error}\n${r.stderr}`);
-
-  if (!isInPlace && outputBodyId) {
-    m.bodies.push({
-      id: outputBodyId,
-      file: basename(outputPath),
-      format: "brep",
-      color: body.color,
-      name: body.name,
-    });
-  }
-  await writeManifest(m);
+  const edit = await editBody({
+    verb: "heal",
+    bodyId,
+    body,
+    params: { ...(options ?? {}) },
+    inPlace: isInPlace,
+    outputBodyId,
+    newFileStem: `heal-${outputBodyId}`,
+    timeoutMs: 240_000,
+  });
+  if ("refused" in edit) return edit.refused;
 
   return text(
-    `Healed "${bodyId}" → ${isInPlace ? `(in place) ${body.file}` : `new body "${outputBodyId}"`}\n\n${r.stdout}`
+    `Healed "${bodyId}" → ${isInPlace ? `(in place) ${edit.file}` : `new body "${outputBodyId}"`}\n\n${edit.report}`
   );
 }
 

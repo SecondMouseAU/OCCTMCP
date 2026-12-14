@@ -32,15 +32,16 @@ type Manifest = {
 const MAX_SNAPSHOTS = 10;
 const history: Manifest[] = [];
 
-function pushSnapshot(m: Manifest): void {
+export function pushSnapshot(m: Manifest): void {
   history.push(structuredClone(m));
   if (history.length > MAX_SNAPSHOTS) history.shift();
 }
 
 /**
  * Snapshot the current manifest into the history ring. No-op if the manifest
- * doesn't exist. Called pre-mutation by every scene-mutating tool, and by
- * `executeScript` so each run leaves a checkpoint.
+ * doesn't exist. Called pre-mutation by the scene tools and the imports, and by
+ * `executeScript` so each run leaves a checkpoint. A tool that runs a verb before
+ * it writes records the scene its change is made to, in `updateManifest`.
  */
 export async function snapshotScene(): Promise<void> {
   const mp = manifestPath();

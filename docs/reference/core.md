@@ -633,3 +633,25 @@ let written = try store.update(willWrite: { bytes in
   waits `lockTimeout` (30 s by default) and throws `ManifestError.lockTimeout`.
 - The guarantee holds between processes that know the lock. An OCCTMCP or `occtkit` that does not
   can still lose updates.
+
+### Changes made while a tool runs
+
+A tool can take minutes, and the scene can change meanwhile. `transform_body`, `boolean_op`,
+`mirror_or_pattern`, `heal_shape` and `apply_feature` make their change to the manifest as it is
+when they write it, under `manifest.lock`, in both servers. When what the change depends on has
+gone, the call answers so and leaves the manifest alone: `Body not found: <id>` for a source or
+input, `A body with id "<id>" already exists.` for the new body's id.
+
+The Node server ([#355](https://github.com/SecondMouseAU/OCCTMCP/issues/355)) also:
+
+- replaces or deletes a body's file only if the file is as it was when the tool read it. An in-place
+  `transform_body`, `heal_shape` or `apply_feature`, or a `boolean_op` with `removeInputs`, on a body
+  that changed during the run answers `Body "<id>" changed while the tool ran. Nothing was written:
+  run it again.`;
+- adds all of a pattern's bodies or none of them;
+- gives a new body the colour and name its source has when it is written, not those it had when the
+  tool started.
+
+Its other writers (`remove_body`, `clear_scene`, `rename_body`, `set_appearance`, `read_brep` and
+`import_file`) do not take `manifest.lock` yet. Where there is no `flock(1)` (off macOS), none of its
+tools take it.
