@@ -91,8 +91,8 @@ function collect(
   { cwd, env, timeout, maxBuffer }: LimitedExecOptions,
   guard: RunGuard | undefined
 ): Promise<Output> {
-  // A run gets a session of its own. A verb starts nothing of its own and stays in the server's, where
-  // a signal to the server's group still reaches it.
+  // A run gets a session of its own. A verb writes no scene and stays in the server's, where a signal to
+  // the server's group still reaches it.
   const ownsGroup = guard !== undefined && process.platform !== "win32";
   return new Promise<Output>((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: ownsGroup });

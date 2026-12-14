@@ -101,9 +101,17 @@ run at a time, across all Node servers of the account (SecondMouseAU/OCCTMCP#343
 on `~/.occtswift-scripts/runner-cache/occtmcp-run.lock` for each run, `export_scene`'s included.
 Calls to one server take their turns in the order made; between servers there is no order. The wait
 is not counted in a call's own time limit, and after 15 minutes behind another server the call fails
-with an error naming the lock. The operating system drops the lock when its holder's process ends, so
-there is no stale lock to delete. The lock does not cover an `occtkit run` started by anything other
-than the Node server, nor what a killed server or a run past its limit leaves running.
+with an error naming the lock. The operating system drops the lock when the processes holding it end,
+so there is no stale lock to delete. The lock does not cover an `occtkit run` started by anything other
+than the Node server.
+
+In the Node server a limit ends everything the call started (SecondMouseAU/OCCTMCP#350): `occtkit`,
+`swift build`, `swift run`, the script and what the script started are killed, and the call answers
+only once they are gone, so the lock is held until then. This goes for the verbs too. If the server
+itself is killed during a run, a guard process kills the run and holds the lock until it has. A process
+whose parent had already ended, such as one a script leaves behind a shell that has exited, may not be
+found. So may the processes that an `occtkit` which crashed, or was killed by something else, leaves
+behind. On Windows there is no guard: a killed server leaves what its run started.
 
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 

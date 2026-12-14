@@ -45,8 +45,15 @@ const state = process.env.FAKE_OCCTKIT_STATE;
 const [role, kind] = process.argv.slice(2);
 appendFileSync(join(state, "pids.log"), JSON.stringify({ role, kind, pid: process.pid }) + "\\n");
 
+const { busy } = JSON.parse(readFileSync(join(state, "config.json"), "utf-8"));
 if (role === "build") {
   spawn(process.execPath, [__filename, "frontend", kind], { detached: true, stdio: "inherit" });
+  // A build that is still starting compilers when its limit comes: "sleep", found by its argument.
+  let started = 0;
+  const more = busy && setInterval(() => {
+    spawn("sleep", [busy], { detached: true, stdio: "ignore" });
+    if (++started === 400) clearInterval(more);
+  }, 10);
 } else if (role === "daemon") {
   setTimeout(() => {}, ${DELAY_MS});
 } else {
@@ -211,7 +218,11 @@ beforeEach(() => {
 
 /** The kinds of run that start a tree and wait for it. */
 function hang(...kinds) {
-  writeFileSync(join(stateDir, "config.json"), JSON.stringify({ hang: kinds }));
+  configure({ hang: kinds });
+}
+
+function configure(config) {
+  writeFileSync(join(stateDir, "config.json"), JSON.stringify(config));
 }
 
 const logged = (name) =>
@@ -302,6 +313,18 @@ describe("a run past its limit leaves nothing running (#350)", () => {
     });
   }
 
+  it("a build still starting compilers, none of which slips away", async () => {
+    const seconds = `20.${process.pid}`; // how this run's compilers are told from any other sleep
+    configure({ hang: ["metrics"], busy: seconds });
+    verbLimitMs = LIMIT_MS;
+    await verbTools.computeMetrics("b");
+    const compilers = spawnSync("ps", ["-A", "-o", "stat=,command="], { encoding: "utf-8" })
+      .stdout.split("\n")
+      .filter((line) => line.endsWith(`sleep ${seconds}`) && !line.trim().startsWith("Z"));
+    assert.deepEqual(compilers, []);
+    assertNothingLeft();
+  });
+
   it("leaves the server's other processes alone", async () => {
     // Started here, so in this process's group, as a verb is.
     const sibling = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
@@ -316,7 +339,7 @@ describe("a run past its limit leaves nothing running (#350)", () => {
     }
   });
 
-  it("keeps no hold on the lock for what a finished run left running", async () => {
+  it("lets go of the lock when a run finishes, whatever the run left running", async () => {
     setEnv("OCCTMCP_OCCTKIT_NO_SERVE", "1");
     const r = await tools.executeScript("// daemon");
     assert.match(text(r), /^Script executed successfully\./);
