@@ -63,6 +63,36 @@ public enum FeatureTools {
         }
     }
 
+    /// Refuse a point or direction of the wrong length before the reconstructor reads it.
+    ///
+    /// The kernel's JSON decoder indexes these arrays without checking their length, so a short
+    /// one ends the process (SecondMouseAU/OCCTMCP#354, SecondMouseAU/OCCTSwift#3593). Only the
+    /// fields it reads for this `kind` are checked. An absent one is left for it to report.
+    private static func checkArrays(of feature: ToolArguments, kind: String) throws {
+        let vectors: [String]
+        switch kind {
+        case "hole": vectors = ["axis_point", "axis_direction"]
+        case "extrude": vectors = ["plane_origin", "plane_normal"]
+        case "revolve": vectors = ["axis_origin", "axis_direction"]
+        default: return
+        }
+        for key in vectors {
+            _ = try feature.vector3(key)
+        }
+        guard kind != "hole" else { return }
+        let point = "a point [x, y]"
+        _ = try feature.items("profile_points_2d", expected: "an array of [x, y] points") {
+            item, position in
+            guard
+                let pair = try DrawingReadTools.optionalNumbers(
+                    item, name: position, counts: 2...2, expected: point)
+            else {
+                throw DrawingReadTools.mismatch(position, point, got: "null")
+            }
+            return pair
+        }
+    }
+
     public static func applyFeature(
         bodyId: String,
         feature: Value,
@@ -94,6 +124,11 @@ public enum FeatureTools {
         guard var fields = feature.objectValue, let kind = fields["kind"]?.stringValue else {
             return .init(
                 "`feature.kind` is required: one of \(featureKindList).", isError: true)
+        }
+        do {
+            try checkArrays(of: ToolArguments(fields, in: "feature"), kind: kind)
+        } catch {
+            return .init("apply_feature: \(error)", isError: true)
         }
         if fields["id"]?.isNull ?? true { fields["id"] = .string(anonymousFeatureID) }
         let envelope: Value = .object([

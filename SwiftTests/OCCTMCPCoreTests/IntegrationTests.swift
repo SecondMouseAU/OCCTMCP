@@ -606,6 +606,57 @@ struct IntegrationTests {
         #expect(conf == 0, "history path should report confidenceMm=0, got \(conf)")
     }
 
+    // Before the check this ended the server process (SecondMouseAU/OCCTMCP#354).
+    @Test("apply_feature with a short array is an error, and the server keeps running")
+    func shortArrayKeepsServing() async throws {
+        guard let binary = Self.binaryURL else {
+            Issue.record("Binary not built; run `swift build` first.")
+            return
+        }
+        let scene = NSTemporaryDirectory() + "occtmcp-it-short-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: scene, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: scene) }
+        let box = try #require(Shape.box(width: 40, height: 40, depth: 40))
+        try Exporter.writeBREP(shape: box, to: URL(fileURLWithPath: "\(scene)/part.brep"))
+        try ManifestStore(path: "\(scene)/manifest.json").write(
+            ScriptManifest(
+                description: "short array",
+                bodies: [BodyDescriptor(id: "part", file: "part.brep", color: [1, 0, 0, 1])]))
+
+        let harness = try Harness(binary: binary, extraEnv: ["OCCTMCP_OUTPUT_DIR": scene])
+        defer { harness.terminate() }
+        try harness.handshake()
+
+        try harness.send(
+            .init(
+                id: 70, method: "tools/call",
+                params: .object([
+                    "name": .string("apply_feature"),
+                    "arguments": .object([
+                        "bodyId": .string("part"),
+                        "feature": .object([
+                            "kind": .string("hole"),
+                            "axis_point": .array([.double(0), .double(0)]),
+                            "axis_direction": .array([.double(0), .double(0), .double(1)]),
+                            "diameter": .double(4),
+                        ]),
+                    ]),
+                ])))
+        let refused = try harness.recv(timeout: 30)
+        let result = try #require(refused["result"]?.objectValue, "\(refused)")
+        #expect(result["isError"] == .bool(true), "\(refused)")
+        let text = result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue
+        #expect(text?.contains("`feature.axis_point`") == true, "\(refused)")
+
+        try harness.send(
+            .init(
+                id: 71, method: "tools/call",
+                params: .object(["name": .string("ping"), "arguments": .object([:])])))
+        let pong = try harness.recv(timeout: 10)
+        #expect(pong["id"]?.intValue == 71)
+        expectToolOK(pong, "ping after the refusal")
+    }
+
     @Test("history-based remap survives apply_feature via FeatureReconstructor.histories")
     func historyRemapAcrossApplyFeature() async throws {
         guard let binary = Self.binaryURL else {

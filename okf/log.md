@@ -1,5 +1,9 @@
 # Knowledge Log
 
+## 2026-12-14 (fix/354-apply-feature-short-arrays)
+
+* **Update**: SecondMouseAU/OCCTMCP#354. One `apply_feature` call with a point or direction that was too short ended the Swift server: the kernel's JSON decoder indexes these arrays without checking their length (SecondMouseAU/OCCTSwift#3593). `FeatureTools` now reads them through `ToolArguments` first, for the kinds that use them, so the answer is an error that names the field. **Behaviour change**: an array that is too long is an error too, as for the other tools' vectors; the kernel used the first values and ignored the rest, so a profile given as `[x, y, z]` points lost its `z` without a word. The Node server is unchanged: the decoder runs in `occtkit` there, so only that call fails.
+
 ## 2026-12-14 (fix/351-apply-feature-and-scripts-1.7.4)
 
 * **Update**: SecondMouseAU/OCCTMCP#351. **Behaviour change** in both servers: `apply_feature` answers with an error when it did not apply the feature, and writes nothing. The kernel's reconstructor records neither success nor failure for a feature with no `id`, so it was wider than an unknown kind: a fillet too large for the body, or a boolean naming a body that is not there, also answered as applied. Both servers now give such a feature the id `@feature`, which `fulfilled` reports, and treat a `skipped` entry as a failure, with or without an `id`. The Node server has `occtkit reconstruct` write to one side and moves the file into place on success, because the verb writes its result even when it skipped the feature; it also refuses an `outputBodyId` the scene already has, where it added a second body of that id. The tool descriptions name `hole` where they said `drill`. The reference page's `thread` field was `spec` and is `thread_spec`, and its `boolean` operands were said to be body ids.
