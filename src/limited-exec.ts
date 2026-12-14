@@ -112,9 +112,9 @@ function collect(
   { cwd, env, timeout, maxBuffer }: LimitedExecOptions,
   guard: RunGuard | undefined
 ): Promise<Output> {
-  // A run gets a session of its own. A verb takes no lock and writes no manifest, and stays in the
-  // server's, where a signal to the server's group still reaches it. One rewriting a body in place,
-  // whose server alone is killed, finishes that write.
+  // A run gets a session of its own. A verb takes no lock and stays in the server's, where a signal to
+  // the server's group still reaches it. One whose server alone is killed runs to its end, writing only
+  // files of its own: the manifest, and a body edited in place, are the server's to write (#355).
   const ownsGroup = guard !== undefined && process.platform !== "win32";
   return new Promise<Output>((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: ownsGroup });

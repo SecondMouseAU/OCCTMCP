@@ -78,6 +78,8 @@ if (source.includes("SIMULATE-FAIL")) {
 
 let binDir;
 let originalPath;
+let originalTmpdir;
+let ownTmpdir;
 let verbTools;
 const sceneDirs = [];
 
@@ -102,6 +104,11 @@ function freshSceneWithBody(bodyFile = "alpha.brep") {
 }
 
 before(async () => {
+  // Test files run side by side, and others stage under the same prefixes: what is scanned for is
+  // looked for in a temp directory of this file's own.
+  originalTmpdir = process.env.TMPDIR;
+  ownTmpdir = mkdtempSync(join(tmpdir(), "occtmcp-cleanup-tmp-"));
+  process.env.TMPDIR = ownTmpdir;
   originalPath = process.env.PATH;
   binDir = mkdtempSync(join(tmpdir(), "occtmcp-fake-occtkit-verbtools-"));
   const shimPath = join(binDir, "occtkit");
@@ -118,6 +125,9 @@ after(() => {
   for (const dir of sceneDirs) {
     rmSync(dir, { recursive: true, force: true });
   }
+  if (originalTmpdir === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = originalTmpdir;
+  rmSync(ownTmpdir, { recursive: true, force: true });
 });
 
 describe("mirror_or_pattern staging dir cleanup (#133)", () => {

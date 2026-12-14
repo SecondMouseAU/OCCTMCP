@@ -116,8 +116,9 @@ Some processes may not be found: one whose parent had already ended, such as one
 a shell that has exited, and what an `occtkit` that crashed, or was killed by something else, had
 started. Where processes cannot be listed at all, with neither `ps` nor `pgrep`, only `occtkit` and its
 own process group are ended, and the server's stderr says so. The guard covers runs only. A verb whose
-server alone is killed runs to its end, which for an in-place `transform_body` or `heal_shape` means it
-still rewrites that body. On Windows there is no guard: a killed server leaves what its run started.
+server alone is killed runs to its end and may leave behind the file it was writing, but it changes
+neither the scene nor a body in it: only the server does that (SecondMouseAU/OCCTMCP#355). On Windows
+there is no guard: a killed server leaves what its run started.
 
 **Drives**: `occtkit run <tempfile>` (Node); the cached SPM workspace and `ScriptHarness` (Swift).
 
