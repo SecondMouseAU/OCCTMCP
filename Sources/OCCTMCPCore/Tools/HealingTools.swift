@@ -101,6 +101,7 @@ public enum HealingTools {
         await history.snapshot(store: store)
 
         var published: HistoryRegistry.FileFingerprint?
+        var unrecorded: Error?
         do {
             try store.update { current in
                 let current = try current.requiringScene()
@@ -130,7 +131,9 @@ public enum HealingTools {
                     ])
             }
         } catch {
-            return .manifestFailure(error)
+            // The file is replaced before the manifest is written, so history still follows it.
+            guard published != nil else { return .manifestFailure(error) }
+            unrecorded = error
         }
 
         let recordedBodyId = isInPlace ? bodyId : (outputBodyId ?? bodyId)
@@ -142,6 +145,7 @@ public enum HealingTools {
             from: (lineage.graph, lineage.root),
             operationName: "heal_shape"
         )
+        if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
 
         var warnings: [String] = []
         if before.faceCount == after.faceCount && before.edgeCount == after.edgeCount

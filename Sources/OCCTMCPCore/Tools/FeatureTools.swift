@@ -220,6 +220,7 @@ public enum FeatureTools {
         await history.snapshot(store: store)
 
         var published: HistoryRegistry.FileFingerprint?
+        var unrecorded: Error?
         do {
             try store.update { current in
                 let current = try current.requiringScene()
@@ -249,7 +250,9 @@ public enum FeatureTools {
                     ])
             }
         } catch {
-            return .manifestFailure(error)
+            // The file is replaced before the manifest is written, so history still follows it.
+            guard published != nil else { return .manifestFailure(error) }
+            unrecorded = error
         }
 
         // Per-feature history (#90/#93): absorb into the source body's
@@ -294,6 +297,7 @@ public enum FeatureTools {
                 ref: refs.last, from: chain, operationName: "apply_feature"
             )
         }
+        if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
 
         return IntrospectionTools.encode(
             ApplyReport(

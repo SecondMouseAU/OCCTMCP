@@ -104,16 +104,18 @@ struct BodyFileEdit {
     /// no longer has the body or the body's file is not what it was.
     ///
     /// - Returns: the fingerprint of the file as this edit left it, for `HistoryRegistry.commit`.
-    func publish(into current: ScriptManifest) throws -> HistoryRegistry.FileFingerprint? {
+    func publish(into current: ScriptManifest) throws -> HistoryRegistry.FileFingerprint {
         guard let body = current.body(withId: bodyId) else {
             throw ManifestError.bodyNotFound(bodyId)
         }
         guard body.file == file,
             (try? Data(contentsOf: URL(fileURLWithPath: target))) == madeFrom
         else {
-            throw BodyFileChanged(bodyId: bodyId)
+            throw BodyFileError.changed(bodyId: bodyId)
         }
-        let fingerprint = HistoryRegistry.fingerprint(atPath: staged)
+        guard let fingerprint = HistoryRegistry.fingerprint(atPath: staged) else {
+            throw BodyFileError.notReplaced(path: target, reason: "the staged result is gone")
+        }
         try Self.rename(staged, over: target)
         return fingerprint
     }
@@ -143,17 +145,28 @@ struct BodyFileEdit {
 
     private static func rename(_ staged: String, over path: String) throws {
         guard Foundation.rename(staged, path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            throw BodyFileError.notReplaced(path: path, reason: String(cString: strerror(errno)))
         }
     }
 }
 
-/// A body's file is not what an edit of it was made from, so nothing was written.
-struct BodyFileChanged: LocalizedError, CustomStringConvertible {
-    let bodyId: String
+/// Why an edit did not replace a file.
+///
+/// Nothing was written.
+enum BodyFileError: LocalizedError, CustomStringConvertible {
+    /// A body's file is not what an edit of it was made from.
+    case changed(bodyId: String)
+    /// The staged result could not take the file's place.
+    case notReplaced(path: String, reason: String)
 
     var description: String {
-        "Body \"\(bodyId)\" changed while the tool ran. Nothing was written: run it again."
+        switch self {
+        case .changed(let bodyId):
+            return "Body \"\(bodyId)\" changed while the tool ran. "
+                + "Nothing was written: run it again."
+        case .notReplaced(let path, let reason):
+            return "Failed to write BREP at \(path): \(reason)"
+        }
     }
 
     var errorDescription: String? { description }

@@ -18,13 +18,22 @@ public struct ToolText: Sendable {
     }
     /// Result for a failed manifest load or `ManifestStore.update`.
     ///
-    /// A `ManifestError`, or a body file that changed under an in-place edit, keeps its own message;
-    /// any other error is a failed write.
+    /// A `ManifestError`, or a body file an edit could not replace, keeps its own message; any
+    /// other error is a failed write.
     public static func manifestFailure(_ error: Error) -> ToolText {
-        if error is ManifestError || error is BodyFileChanged {
+        if error is ManifestError || error is BodyFileError {
             return .init(error.localizedDescription, isError: true)
         }
         return .init("Failed to write manifest: \(error.localizedDescription)", isError: true)
+    }
+
+    /// The manifest write failed after an edit had replaced the body's file.
+    static func manifestFailure(_ error: Error, afterRewriting bodyId: String) -> ToolText {
+        .init(
+            "\(manifestFailure(error).text). The body file for '\(bodyId)' was already rewritten "
+                + "on disk, so the viewport is stale. Do not run the call again: the change is in "
+                + "the file.",
+            isError: true)
     }
 
     public func asCallToolResult() -> CallTool.Result {

@@ -110,6 +110,8 @@ public actor HistoryRegistry {
     }
 
     static func fingerprint(atPath path: String) -> FileFingerprint? {
+        // `attributesOfItem` reports a symlink itself, which does not change when its target does.
+        let path = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else {
             return nil
         }

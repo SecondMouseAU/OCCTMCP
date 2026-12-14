@@ -224,6 +224,7 @@ public enum AlignTools {
             // timestamp so OCCTSwiftViewport's ScriptWatcher reloads, same as transform_body's
             // in-place branch.
             var published: HistoryRegistry.FileFingerprint?
+            var unrecorded: Error?
             do {
                 try store.update { current in
                     let current = try current.requiringScene()
@@ -231,15 +232,9 @@ public enum AlignTools {
                     return current
                 }
             } catch {
+                // The file is replaced before the manifest is written, so history still follows it.
                 guard published != nil else { return .manifestFailure(error) }
-                let reason =
-                    (error as? ManifestError)?.localizedDescription
-                    ?? "Failed to write manifest: \(error.localizedDescription)"
-                return .init(
-                    "\(reason). The body file for "
-                        + "'\(bodyId)' was already rewritten on disk, so the viewport is stale.",
-                    isError: true
-                )
+                unrecorded = error
             }
             // Generation reset, exactly transform_body's convention (see this file's header):
             // no *WithFullHistory primitive exists for an arbitrary general matrix.
@@ -247,6 +242,7 @@ public enum AlignTools {
                 bodyId: bodyId, fingerprint: published, output: transformedShape,
                 ref: nil, from: nil, operationName: "align_bodies"
             )
+            if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
             applied = true
         }
 

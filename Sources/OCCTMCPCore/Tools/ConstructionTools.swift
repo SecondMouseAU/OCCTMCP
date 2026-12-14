@@ -169,6 +169,7 @@ public enum ConstructionTools {
         await history.snapshot(store: store)
 
         var published: HistoryRegistry.FileFingerprint?
+        var unrecorded: Error?
         do {
             try store.update { current in
                 let current = try current.requiringScene()
@@ -198,7 +199,9 @@ public enum ConstructionTools {
                     ])
             }
         } catch {
-            return .manifestFailure(error)
+            // The file is replaced before the manifest is written, so history still follows it.
+            guard published != nil else { return .manifestFailure(error) }
+            unrecorded = error
         }
 
         // *WithFullHistory variants for transforms shipped in OCCTSwift
@@ -215,6 +218,7 @@ public enum ConstructionTools {
             from: nil,
             operationName: "transform_body"
         )
+        if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
 
         let summary =
             isInPlace

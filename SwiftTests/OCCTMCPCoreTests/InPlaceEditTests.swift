@@ -317,19 +317,23 @@ struct InPlaceEditTests {
 
     @Test(
         "a graph tool that cannot write names output_path",
-        arguments: ["graph_compact", "graph_dedup"])
-    func graphWriteFailureNamesTheOutput(tool: String) async throws {
+        arguments: ["graph_compact", "graph_dedup"], ["no-such-directory/out.brep", "taken.brep"])
+    func graphWriteFailureNamesTheOutput(tool: String, output: String) async throws {
         let store = try scene(["in"], shape: try Self.part())
         defer { remove(store) }
-        let out = "\(directory(store))/no-such-directory/out.brep"
+        // A directory where a file should go: the result is written, and cannot take its place.
+        try FileManager.default.createDirectory(
+            atPath: "\(directory(store))/taken.brep/inside", withIntermediateDirectories: true)
+        let out = "\(directory(store))/\(output)"
         let result =
             tool == "graph_compact"
             ? await AnalysisTools.graphCompact(brepPath: path("in", store), outputPath: out)
             : await AnalysisTools.graphDedup(brepPath: path("in", store), outputPath: out)
         #expect(result.isError)
         #expect(result.text.contains("Failed to write BREP at"), "\(result.text)")
-        #expect(result.text.contains("no-such-directory/out.brep"), "\(result.text)")
+        #expect(result.text.contains(output), "\(result.text)")
         #expect(!result.text.contains(".partial"), "\(result.text)")
+        #expect(try staged(store).isEmpty)
     }
 
     @Test("a body file that is a symlink keeps the link and replaces what it points at")
@@ -347,6 +351,107 @@ struct InPlaceEditTests {
         #expect(
             try FileManager.default.destinationOfSymbolicLink(atPath: path(id, store)) == real)
         #expect(abs(try low(id, store).y - start.y - 1000) < 1)
+    }
+
+    // MARK: - A symlinked body file
+
+    /// Moves the file of body `id` aside, and leaves a symlink to it in its place.
+    private func link(_ id: String, _ store: ManifestStore) throws {
+        let real = "\(directory(store))/real-\(id).brep"
+        try FileManager.default.moveItem(atPath: path(id, store), toPath: real)
+        try FileManager.default.createSymbolicLink(
+            atPath: path(id, store), withDestinationPath: real)
+    }
+
+    /// Whether the history registry still holds what the last edit of `id` committed.
+    private func holdsHistory(_ id: String, _ store: ManifestStore) async throws -> Bool {
+        try await !HistoryRegistry.shared.currentEditInput(bodyId: id, path: path(id, store))
+            .isFreshLoad
+    }
+
+    @Test(
+        "an edit of a symlinked body file keeps its history",
+        arguments: [InPlaceEditor.heal, InPlaceEditor.feature])
+    func symlinkedBodyKeepsHistory(editor: InPlaceEditor) async throws {
+        let id = ids(1)[0]
+        let store = try scene([id], shape: try Self.part())
+        defer { remove(store) }
+        try link(id, store)
+        let result = await editor.run(on: id, reference: "", store: store)
+        #expect(!result.isError, "\(result.text)")
+        #expect(try await holdsHistory(id, store))
+    }
+
+    @Test("an edit of a symlinked body file starts from what the file holds now")
+    func symlinkedBodyRewrittenElsewhere() async throws {
+        let id = ids(1)[0]
+        let part = try Self.part()
+        let store = try scene([id], shape: part)
+        defer { remove(store) }
+        try link(id, store)
+        // The registry holds the body as it was read here.
+        _ = try await holdsHistory(id, store)
+        let away = try #require(part.translated(by: SIMD3(0, 0, 500)))
+        let real = URL(fileURLWithPath: "\(directory(store))/real-\(id).brep")
+        try Exporter.writeBREP(shape: away, to: real)
+        let start = try low(id, store)
+
+        let result = await move(id, store)
+
+        #expect(!result.isError, "\(result.text)")
+        let moved = try low(id, store) - start
+        #expect(simd_distance(moved, SIMD3(0, 1000, 0)) < 0.01, "moved by \(moved)")
+    }
+
+    // MARK: - A write that fails
+
+    private struct Veto: Error {}
+
+    @Test(
+        "a manifest write that fails after the file was replaced says so, and keeps the history",
+        arguments: InPlaceEditor.allCases)
+    func manifestWriteFailsAfterReplacing(editor: InPlaceEditor) async throws {
+        let bodies = ids(2)
+        let part = try Self.part()
+        let store = try scene(bodies, shape: part)
+        defer { remove(store) }
+        let file = path(bodies[0], store)
+        let away = try #require(part.translated(by: SIMD3(0, 0, 40)))
+        try Exporter.writeBREP(shape: away, to: URL(fileURLWithPath: file))
+        try mark(file)
+        let before = try bytes(file)
+
+        let veto: ManifestWriteObserver = { _, _ in throw Veto() }
+        let result = await OCCTMCPContext.$manifestWriteObserver.withValue(veto) {
+            await editor.run(on: bodies[0], reference: bodies[1], store: store)
+        }
+
+        #expect(result.isError)
+        #expect(result.text.hasPrefix("Failed to write manifest: "), "\(result.text)")
+        #expect(result.text.contains("already rewritten on disk"), "\(result.text)")
+        #expect(try bytes(file) != before)
+        #expect(try await holdsHistory(bodies[0], store))
+    }
+
+    @Test("a body file that cannot be replaced is named in the answer")
+    func bodyFileCannotBeReplaced() async throws {
+        let id = ids(1)[0]
+        let store = try scene([id], shape: try Self.part())
+        let file = path(id, store)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file)
+            remove(store)
+        }
+        let before = try bytes(file)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file)
+
+        let result = await move(id, store)
+
+        #expect(result.isError)
+        #expect(result.text.hasPrefix("Failed to write BREP at "), "\(result.text)")
+        #expect(result.text.contains("\(id).brep"), "\(result.text)")
+        #expect(try bytes(file) == before)
+        #expect(try staged(store).isEmpty)
     }
 
     // MARK: - Another writer

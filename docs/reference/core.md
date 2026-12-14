@@ -649,10 +649,15 @@ Both servers replace a body's file only if the file is as it was when the tool r
 `heal_shape` or `apply_feature`, or an `align_bodies` with `apply` (Swift only), on a body that
 changed during the run answers `Body "<id>" changed while the tool ran. Nothing was written: run it
 again.` The result is written beside the file and renamed over it under `manifest.lock`, so a reader
-never sees part of a body.
+never sees part of a body. The manifest is written after the file: if that write then fails, the
+Swift server's error says the body file was already rewritten, so the call is not one to run again.
 
-The Swift server also runs the calls that edit one file one at a time, in the order they arrive, so
-overlapping calls in one server each take effect: two `transform_body` calls on one body move it
+The Swift server's `graph_compact` and `graph_dedup` also replace `output_path` whole, but do not
+check what it held: aimed at a body's file, they write over a change another process made during the
+run.
+
+The Swift server also runs the calls that edit one file one at a time, so overlapping calls in one
+server each take effect: two `transform_body` calls on one body move it
 twice. This covers `transform_body`, `heal_shape` and `apply_feature` on a source body (to a new
 body too), `align_bodies` with `apply`, and `graph_compact` and `graph_dedup` on their
 `output_path`. It does not reach another process: a second Swift server or a Node server editing the
