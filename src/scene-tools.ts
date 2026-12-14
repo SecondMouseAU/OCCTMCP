@@ -22,7 +22,7 @@ type Body = {
   metallic?: number;
 };
 
-type Manifest = {
+export type Manifest = {
   version: number;
   timestamp: string;
   description?: string;
@@ -232,7 +232,7 @@ export async function compareVersions(since: number): Promise<ToolResult> {
         `Make at least ${since} state changes (execute_script or scene-mutation tools) before comparing.`
     );
   }
-  const prev = history[idx] as Manifest;
+  const prev = history[idx];
   const diff = diffManifests(prev, current, since);
   diff.available = history.length;
   return text(JSON.stringify(diff, null, 2));
