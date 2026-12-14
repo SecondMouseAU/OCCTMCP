@@ -208,6 +208,14 @@ struct InPlaceEditTests {
 
     // MARK: - Replaced, never written into
 
+    /// Adds a blank line, which a rewrite drops. Healing a sound shape changes nothing else.
+    private func mark(_ file: String) throws {
+        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: file))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("\n".utf8))
+        try handle.close()
+    }
+
     /// A second name for the file's contents shows whether the file was written into or replaced.
     private func expectReplaced(
         _ file: String, _ edit: () async -> ToolText,
@@ -232,13 +240,7 @@ struct InPlaceEditTests {
         defer { remove(store) }
         let away = try #require(part.translated(by: SIMD3(0, 0, 40)))
         try Exporter.writeBREP(shape: away, to: URL(fileURLWithPath: path(bodies[0], store)))
-        // Heal changes nothing in a sound shape, so mark the file for it to rewrite.
-        if editor == .heal {
-            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path(bodies[0], store)))
-            try handle.seekToEnd()
-            try handle.write(contentsOf: Data("\n".utf8))
-            try handle.close()
-        }
+        try mark(path(bodies[0], store))
         try await expectReplaced(path(bodies[0], store)) {
             await editor.run(on: bodies[0], reference: bodies[1], store: store)
         }
@@ -262,6 +264,23 @@ struct InPlaceEditTests {
                     brepPath: path("in", store), outputPath: path("out", store))
         }
         #expect(try staged(store).isEmpty)
+    }
+
+    @Test(
+        "a graph tool that cannot write names output_path",
+        arguments: ["graph_compact", "graph_dedup"])
+    func graphWriteFailureNamesTheOutput(tool: String) async throws {
+        let store = try scene(["in"], shape: try Self.part())
+        defer { remove(store) }
+        let out = "\(directory(store))/no-such-directory/out.brep"
+        let result =
+            tool == "graph_compact"
+            ? await AnalysisTools.graphCompact(brepPath: path("in", store), outputPath: out)
+            : await AnalysisTools.graphDedup(brepPath: path("in", store), outputPath: out)
+        #expect(result.isError)
+        #expect(result.text.contains("Failed to write BREP at"), "\(result.text)")
+        #expect(result.text.contains("no-such-directory/out.brep"), "\(result.text)")
+        #expect(!result.text.contains(".partial"), "\(result.text)")
     }
 
     @Test("a body file that is a symlink keeps the link and replaces what it points at")
@@ -350,6 +369,7 @@ struct InPlaceEditTests {
         let store = try scene(bodies, shape: try Self.part())
         defer { remove(store) }
         let file = path(bodies[0], store)
+        try mark(file)
         let before = try bytes(file)
 
         let result = try await runWhileLocked(

@@ -263,6 +263,22 @@ public enum AnalysisTools {
         }
     }
 
+    /// Writes `shape` over `path` whole, and names `path`, not the staged file, when it cannot.
+    private static func replaceBREP(atPath path: String, with shape: Shape) throws {
+        try BodyFileEdit.replaceFile(atPath: path) { staged in
+            do {
+                try GraphIO.writeBREP(shape, to: staged)
+            } catch {
+                // The exporter's part of the message names the file alone.
+                let name = (path as NSString).lastPathComponent
+                throw ScriptError.message(
+                    error.localizedDescription
+                        .replacingOccurrences(of: staged, with: path)
+                        .replacingOccurrences(of: (staged as NSString).lastPathComponent, with: name))
+            }
+        }
+    }
+
     public struct GraphCompactPayload: Encodable {
         public let nodesBefore: Int
         public let nodesAfter: Int
@@ -290,9 +306,7 @@ public enum AnalysisTools {
             guard let rebuilt = GraphIO.rebuildShape(from: graph, root: shape) else {
                 return .init("graph_compact failed: rebuild produced nil shape.", isError: true)
             }
-            try BodyFileEdit.replaceFile(atPath: outputPath) {
-                try GraphIO.writeBREP(rebuilt, to: $0)
-            }
+            try replaceBREP(atPath: outputPath, with: rebuilt)
             return IntrospectionTools.encode(
                 GraphCompactPayload(
                     nodesBefore: nodesBefore,
@@ -331,9 +345,7 @@ public enum AnalysisTools {
             guard let rebuilt = GraphIO.rebuildShape(from: graph, root: shape) else {
                 return .init("graph_dedup failed: rebuild produced nil shape.", isError: true)
             }
-            try BodyFileEdit.replaceFile(atPath: outputPath) {
-                try GraphIO.writeBREP(rebuilt, to: $0)
-            }
+            try replaceBREP(atPath: outputPath, with: rebuilt)
             return IntrospectionTools.encode(
                 GraphDedupPayload(
                     canonicalSurfaces: r.canonicalSurfaces,

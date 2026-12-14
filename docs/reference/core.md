@@ -643,12 +643,26 @@ when they write it, under `manifest.lock`, in both servers. When what the change
 gone, the call answers so and leaves the manifest alone: `Body not found: <id>` for a source or
 input, `A body with id "<id>" already exists.` for the new body's id.
 
-The Node server ([#355](https://github.com/SecondMouseAU/OCCTMCP/issues/355)) also:
+Both servers replace a body's file only if the file is as it was when the tool read it
+([#355](https://github.com/SecondMouseAU/OCCTMCP/issues/355),
+[#362](https://github.com/SecondMouseAU/OCCTMCP/issues/362)). An in-place `transform_body`,
+`heal_shape` or `apply_feature`, or an `align_bodies` with `apply` (Swift only), on a body that
+changed during the run answers `Body "<id>" changed while the tool ran. Nothing was written: run it
+again.` The result is written beside the file and renamed over it under `manifest.lock`, so a reader
+never sees part of a body.
 
-- replaces or deletes a body's file only if the file is as it was when the tool read it. An in-place
-  `transform_body`, `heal_shape` or `apply_feature`, or a `boolean_op` with `removeInputs`, on a body
-  that changed during the run answers `Body "<id>" changed while the tool ran. Nothing was written:
-  run it again.`;
+The Swift server also runs the calls that edit one file one at a time, in the order they arrive, so
+overlapping calls in one server each take effect: two `transform_body` calls on one body move it
+twice. This covers `transform_body`, `heal_shape` and `apply_feature` on a source body (to a new
+body too), `align_bodies` with `apply`, and `graph_compact` and `graph_dedup` on their
+`output_path`. It does not reach another process: a second Swift server or a Node server editing the
+same body at the same moment gets one of the two calls refused, as above. A call that is queued
+still runs if the client cancels it, as a running one does.
+
+The Node server also:
+
+- refuses a `boolean_op` with `removeInputs`, in the same words, when an input changed during the
+  run (the Swift server does not: it removes the input with whatever another call did to it);
 - adds all of a pattern's bodies or none of them;
 - gives a new body the colour and name its source has when it is written, not those it had when the
   tool started.

@@ -115,7 +115,8 @@ Heal imported or non-watertight geometry via OCCT ShapeFix; returns before/after
 **Returns**: JSON object with `before` and `after` sections each containing validity flags and face/edge/vertex counts, plus a `topologyPreserved` boolean. Returns an error string if the body is not found or healing fails.
 
 The result is written to the scene as it is when the heal finishes, so a change made meanwhile is
-kept: see [Changes made while a tool runs](core.md#changes-made-while-a-tool-runs).
+kept, and an in-place heal of a body whose file changed meanwhile is refused: see
+[Changes made while a tool runs](core.md#changes-made-while-a-tool-runs).
 
 **Example**
 

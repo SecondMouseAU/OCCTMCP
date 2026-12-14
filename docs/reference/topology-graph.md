@@ -58,6 +58,10 @@ Compact a BREP's topology graph (drops unreferenced nodes); writes the rebuilt s
 
 **Returns** — Confirmation that the compacted shape was written to `output_path`, plus node counts before and after.
 
+On the Swift server `output_path` may be `brep_path`, or a scene body's file: it is replaced whole,
+in turn with the other edits of that file (see
+[Changes made while a tool runs](core.md#changes-made-while-a-tool-runs)).
+
 **Example**
 
 ```json
@@ -88,6 +92,9 @@ Deduplicate shared surface/curve geometry in a BREP's topology graph; writes the
 | `output_path` | string | yes | Absolute path where the deduplicated BREP will be written. |
 
 **Returns** — Confirmation that the deduplicated shape was written to `output_path`.
+
+As for `graph_compact`, the Swift server replaces `output_path` whole, in turn with the other edits
+of that file.
 
 **Example**
 
