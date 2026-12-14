@@ -26,8 +26,11 @@ type Scene = { timestamp: string; bodies: Array<{ id?: string; file: string }> }
 /** A change that was not made. The message is the tool's answer. */
 class SceneRefusal extends Error {}
 
-/** The body `bodyId` of the scene being changed. */
-export function requireBody(scene: Scene, bodyId: string): Scene["bodies"][number] {
+/**
+ * The body `bodyId` of the scene being changed. A change takes what it copies from a source, such as
+ * its colour and name, from this entry and not from the one read before the run.
+ */
+export function requireBody<S extends Scene>(scene: S, bodyId: string): S["bodies"][number] {
   const body = scene.bodies.find((b) => b.id === bodyId);
   if (!body) throw new SceneRefusal(`Body not found: ${bodyId}`);
   return body;
@@ -44,16 +47,23 @@ export function requireFreeId(scene: Scene, bodyId: string): void {
  * must still hold `madeFrom`, the bytes the result was made from. Otherwise what another call did to
  * the body would be lost.
  */
-export function requireUnchanged(scene: Scene, bodyId: string, file: string, madeFrom: Buffer | null): void {
+export function requireUnchanged<S extends Scene>(
+  scene: S,
+  bodyId: string,
+  file: string,
+  madeFrom: Buffer | null
+): S["bodies"][number] {
+  const body = requireBody(scene, bodyId);
   const path = join(outputDir(), file);
   const same =
-    requireBody(scene, bodyId).file === file &&
+    body.file === file &&
     madeFrom !== null &&
     existsSync(path) &&
     readFileSync(path).equals(madeFrom);
   if (!same) {
     throw new SceneRefusal(`Body "${bodyId}" changed while the tool ran. Nothing was written: run it again.`);
   }
+  return body;
 }
 
 /** Takes `manifest.lock`, or answers undefined where there is no flock(1) to take it with. */
@@ -69,6 +79,24 @@ async function lockManifest(path: string, waitMs: number): Promise<FileHandle | 
     }
     if (Date.now() >= deadline) throw new SceneRefusal(`Timed out waiting for the manifest lock ${path}.`);
     await sleep(20);
+  }
+}
+
+/**
+ * The manifest's text and what it holds, or why it cannot be parsed.
+ *
+ * The writers that do not take the lock write into the file, so a read can catch one of them half
+ * done. It is read again for a while before it is called malformed.
+ */
+async function readScene<M extends Scene>(path: string): Promise<{ raw: string; scene: M } | { reason: string }> {
+  for (let attempt = 0; ; attempt++) {
+    const raw = readFileSync(path, "utf-8");
+    try {
+      return { raw, scene: JSON.parse(raw) as M };
+    } catch (err) {
+      if (attempt === 5) return { reason: (err as Error).message };
+      await sleep(20);
+    }
   }
 }
 
@@ -100,18 +128,14 @@ export async function updateManifest<M extends Scene>(
   try {
     lock = await lockManifest(join(dirname(path), "manifest.lock"), lockWaitMs);
     if (!existsSync(path)) return NO_SCENE;
-    const raw = readFileSync(path, "utf-8");
-    let scene: M;
-    try {
-      scene = JSON.parse(raw) as M;
-    } catch (err) {
-      const reason = (err as Error).message;
-      return `Manifest ${path} exists but could not be parsed (${reason}). It was not modified.`;
+    const read = await readScene<M>(path);
+    if ("reason" in read) {
+      return `Manifest ${path} exists but could not be parsed (${read.reason}). It was not modified.`;
     }
-    change(scene);
-    scene.timestamp = new Date().toISOString();
-    replaceFile(path, JSON.stringify(scene, null, 2));
-    pushSnapshot(JSON.parse(raw));
+    change(read.scene);
+    read.scene.timestamp = new Date().toISOString();
+    replaceFile(path, JSON.stringify(read.scene, null, 2));
+    pushSnapshot(JSON.parse(read.raw));
     return undefined;
   } catch (err) {
     if (err instanceof SceneRefusal) return err.message;

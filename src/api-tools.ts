@@ -288,14 +288,14 @@ export async function applyFeature(
       if (inPlace) {
         requireUnchanged(now, bodyId, body.file, madeFrom);
       } else {
-        requireBody(now, bodyId);
+        const source = requireBody(now, bodyId);
         requireFreeId(now, outputBodyId);
         now.bodies.push({
           id: outputBodyId,
           file: targetFile,
           format: "brep",
-          color: body.color,
-          name: body.name,
+          color: source.color,
+          name: source.name,
         });
       }
       renameSync(stagedPath, targetPath);

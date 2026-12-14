@@ -221,6 +221,25 @@ describe("a scene change made during a tool's run (#355)", () => {
   });
 });
 
+describe("what a new body takes from its source (#355)", () => {
+  const restyle = () => sceneTools.setAppearance("alpha", [0, 0, 1], undefined, undefined, undefined, "bracket");
+  const NAMES = { boolean_op: "union bracket", mirror_or_pattern: "bracket (mirror 0)" };
+
+  for (const [tool, run] of Object.entries(TOOLS)) {
+    it(`${tool} gives it the colour and name the source has when it is written`, async () => {
+      await during([() => run("made")], restyle);
+      const body = manifest().bodies.find((b) => b.id === added(tool, "made"));
+      assert.deepEqual([body.color, body.name], [[0, 0, 1, 1], NAMES[tool] ?? "bracket"]);
+    });
+  }
+
+  it("boolean_op does so for a source it removes", async () => {
+    await during([() => verb.booleanOp("union", "alpha", "beta", "made", true)], restyle);
+    const body = manifest().bodies.find((b) => b.id === "made");
+    assert.deepEqual([body.color, body.name], [[0, 0, 1, 1], "union bracket"]);
+  });
+});
+
 describe("a tool that replaces the body's own file (#355)", () => {
   for (const [tool, ran] of Object.entries(IN_PLACE)) {
     it(`${tool} replaces it, keeping what changed meanwhile`, async () => {
@@ -317,6 +336,14 @@ describe("boolean_op and its inputs (#355)", () => {
 });
 
 describe("mirror_or_pattern adds all of its bodies or none (#355)", () => {
+  it("refuses a prefix already used before running anything", async () => {
+    edit((m) => m.bodies.push({ id: "mirror-alpha-0", file: "gamma.brep" }));
+    writeFileSync(join(gate, "release"), "");
+    const reply = text(await verb.mirrorOrPattern("alpha", "mirror", { planeNormal: [1, 0, 0] }));
+    assert.equal(reply, 'Output body id "mirror-alpha-0" already exists. Pass a different outputBodyIdPrefix.');
+    assert.equal(marked("started-"), 0, "occtkit was not run");
+  });
+
   it("adds none when one of the ids was taken during the run", async () => {
     let left;
     const linear = () => verb.mirrorOrPattern("alpha", "linear", { direction: [1, 0, 0], spacing: 1, count: 3 });
@@ -380,6 +407,16 @@ describe("the manifest write (#355)", () => {
     }
   });
 
+  it("reads again a manifest another writer is part way through", async () => {
+    const { updateManifest } = await import("../../dist/manifest-store.js");
+    const whole = readFileSync(manifestFile(), "utf-8");
+    writeFileSync(manifestFile(), whole.slice(0, 20));
+    const finished = sleep(30).then(() => writeFileSync(manifestFile(), whole));
+    assert.equal(await updateManifest((m) => m.bodies.push({ id: "made", file: "made.brep" })), undefined);
+    await finished;
+    assert.deepEqual(ids(), ["alpha", "beta", "gamma", "made"]);
+  });
+
   it("still writes where there is no flock(1) to lock with", async () => {
     const { updateManifest } = await import("../../dist/manifest-store.js");
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
@@ -405,6 +442,9 @@ describe("the manifest write (#355)", () => {
 
   it("keeps manifest.lock out of get_scene's listing", async () => {
     await during([() => TOOLS.transform_body("made")]);
-    assert.doesNotMatch(text(await serverTools.getScene()), /manifest\.lock/);
+    assert.ok(existsSync(join(scene, "manifest.lock")), "the write left its lock file");
+    const listing = text(await serverTools.getScene());
+    assert.match(listing, /Output directory contents [^\n]*alpha\.brep/);
+    assert.doesNotMatch(listing, /manifest\.lock/);
   });
 });

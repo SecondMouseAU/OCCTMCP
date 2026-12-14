@@ -361,15 +361,15 @@ async function editBody(edit: {
         renameSync(outputPath, inputPath);
         return;
       }
-      requireBody(now, bodyId);
+      const source = requireBody(now, bodyId);
       if (!outputBodyId) return;
       requireFreeId(now, outputBodyId);
       now.bodies.push({
         id: outputBodyId,
         file: basename(outputPath),
         format: "brep",
-        color: body.color,
-        name: body.name,
+        color: source.color,
+        name: source.name,
       });
     });
     if (refusal !== undefined) return { refused: text(refusal) };
@@ -465,10 +465,9 @@ export async function booleanOp(
 
     const removed: Body[] = [];
     const refusal = await updateManifest<Manifest>((now) => {
-      inputs.forEach(([id, body], n) => {
-        if (removeInputs) requireUnchanged(now, id, body.file, madeFrom[n] ?? null);
-        else requireBody(now, id);
-      });
+      const [first] = inputs.map(([id, body], n) =>
+        removeInputs ? requireUnchanged(now, id, body.file, madeFrom[n] ?? null) : requireBody(now, id)
+      );
       for (const id of freed) {
         const idx = now.bodies.findIndex((x) => x.id === id);
         if (idx >= 0) removed.push(...now.bodies.splice(idx, 1));
@@ -478,8 +477,8 @@ export async function booleanOp(
         id: outId,
         file: basename(outputPath),
         format: "brep",
-        color: a.color,
-        name: a.name ? `${op} ${a.name}` : undefined,
+        color: first!.color,
+        name: first!.name ? `${op} ${first!.name}` : undefined,
       });
     });
     if (refusal !== undefined) return text(refusal);
@@ -521,10 +520,16 @@ export async function mirrorOrPattern(
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
+  const prefix = outputBodyIdPrefix ?? `${kind}-${bodyId}`;
+  // Instances are numbered from 0, so a prefix already used is known before the run.
+  if (findBody(m, `${prefix}-0`)) {
+    return text(`Output body id "${prefix}-0" already exists. Pass a different outputBodyIdPrefix.`);
+  }
+
   const stagingDir = join(tmpdir(), `occtmcp-pattern-${randomUUID()}`);
   mkdirSync(stagingDir, { recursive: true });
   const sceneDir = outputDir();
-  const made: Array<Body & { id: string }> = [];
+  const made: Array<{ id: string; file: string }> = [];
   let kept = false;
 
   try {
@@ -546,7 +551,6 @@ export async function mirrorOrPattern(
     }
     const outputs = parsed.outputPaths ?? [];
 
-    const prefix = outputBodyIdPrefix ?? `${kind}-${bodyId}`;
     for (let i = 0; i < outputs.length; i++) {
       const stagedPath = outputs[i]!;
       const finalName = `${prefix}-${i}-${randomUUID().slice(0, 4)}.brep`;
@@ -556,21 +560,20 @@ export async function mirrorOrPattern(
         await writeFile(finalPath, data);
         await unlink(stagedPath).catch(() => {});
       });
-      made.push({
-        id: `${prefix}-${i}`,
-        file: finalName,
-        format: "brep",
-        color: body.color,
-        name: body.name ? `${body.name} (${kind} ${i})` : undefined,
-      });
+      made.push({ id: `${prefix}-${i}`, file: finalName });
     }
     // All of them or, when the source has gone or one of the ids is taken, none.
     const refusal = await updateManifest<Manifest>((now) => {
-      requireBody(now, bodyId);
-      for (const instance of made) {
+      const source = requireBody(now, bodyId);
+      made.forEach((instance, i) => {
         requireFreeId(now, instance.id);
-        now.bodies.push(instance);
-      }
+        now.bodies.push({
+          ...instance,
+          format: "brep",
+          color: source.color,
+          name: source.name ? `${source.name} (${kind} ${i})` : undefined,
+        });
+      });
     });
     if (refusal !== undefined) return text(refusal);
     kept = true;

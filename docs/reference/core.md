@@ -634,7 +634,9 @@ The Node server ([#355](https://github.com/SecondMouseAU/OCCTMCP/issues/355)) al
   `transform_body`, `heal_shape` or `apply_feature`, or a `boolean_op` with `removeInputs`, on a body
   that changed during the run answers `Body "<id>" changed while the tool ran. Nothing was written:
   run it again.`;
-- adds all of a pattern's bodies or none of them.
+- adds all of a pattern's bodies or none of them;
+- gives a new body the colour and name its source has when it is written, not those it had when the
+  tool started.
 
 Its other writers (`remove_body`, `clear_scene`, `rename_body`, `set_appearance`, `read_brep` and
 `import_file`) do not take `manifest.lock` yet. Where there is no `flock(1)` (off macOS), none of its
