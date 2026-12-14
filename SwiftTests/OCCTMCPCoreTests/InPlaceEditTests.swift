@@ -41,6 +41,16 @@ enum InPlaceEditor: String, CaseIterable, Sendable, CustomTestStringConvertible 
     }
 }
 
+extension HistoryRegistry {
+    /// Occupies the actor until `release` is signalled, so that calls which need it pile up.
+    fileprivate func hold(
+        resuming held: CheckedContinuation<Void, Never>, until release: DispatchSemaphore
+    ) {
+        held.resume()
+        _ = release.wait(timeout: .now() + 20)
+    }
+}
+
 @Suite("Overlapping in-place edits of one body", .serialized)
 struct InPlaceEditTests {
 
@@ -48,7 +58,7 @@ struct InPlaceEditTests {
         "kind": .string("fillet"), "radius": .double(0.5), "edge_selector": .string("all"),
     ])
 
-    /// Pairs run per test. One pair loses a change most of the time without the fix, not every time.
+    /// Pairs run where the overlap is left to timing. One alone need not overlap.
     static let pairs = 8
 
     // MARK: - Scene
@@ -124,20 +134,41 @@ struct InPlaceEditTests {
 
     // MARK: - Both take effect
 
+    /// Start `first`, then `second`, while the history registry is busy.
+    ///
+    /// Neither can read the body until both have started, so they overlap however the tasks are
+    /// scheduled.
+    private func overlapped(
+        _ first: @escaping @Sendable () async -> ToolText,
+        _ second: @escaping @Sendable () async -> ToolText
+    ) async throws -> [ToolText] {
+        let release = DispatchSemaphore(value: 0)
+        await withCheckedContinuation { held in
+            _ = Task(executorPreference: SingleThreadExecutor()) {
+                await HistoryRegistry.shared.hold(resuming: held, until: release)
+            }
+        }
+        defer { release.signal() }
+        let firstCall = Task { await first() }
+        try await Task.sleep(for: .milliseconds(100))
+        let secondCall = Task { await second() }
+        try await Task.sleep(for: .milliseconds(200))
+        release.signal()
+        return [await firstCall.value, await secondCall.value]
+    }
+
     @Test("two transform_body calls both move the body")
     func twoTransforms() async throws {
-        let bodies = ids(Self.pairs)
-        let store = try scene(bodies, shape: try Self.part())
+        let id = ids(1)[0]
+        let store = try scene([id], shape: try Self.part())
         defer { remove(store) }
-        let start = try low(bodies[0], store)
-        for id in bodies {
-            async let first = InPlaceEditor.transform.run(on: id, reference: "", store: store)
-            async let second = move(id, store)
-            let results = await [first, second]
-            #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
-            let moved = try low(id, store) - start
-            #expect(simd_distance(moved, SIMD3(1000, 1000, 0)) < 0.01, "moved by \(moved)")
-        }
+        let start = try low(id, store)
+        let results = try await overlapped(
+            { await InPlaceEditor.transform.run(on: id, reference: "", store: store) },
+            { await move(id, store) })
+        #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
+        let moved = try low(id, store) - start
+        #expect(simd_distance(moved, SIMD3(1000, 1000, 0)) < 0.01, "moved by \(moved)")
         #expect(try staged(store).isEmpty)
     }
 
@@ -145,21 +176,19 @@ struct InPlaceEditTests {
         "an edit keeps a move that overlaps it",
         arguments: [InPlaceEditor.heal, InPlaceEditor.feature])
     func editKeepsAMove(editor: InPlaceEditor) async throws {
-        let bodies = ids(Self.pairs)
+        let id = ids(1)[0]
         let part = try Self.part()
-        let store = try scene(bodies, shape: part)
+        let store = try scene([id], shape: part)
         defer { remove(store) }
-        let start = try low(bodies[0], store)
-        for id in bodies {
-            async let first = editor.run(on: id, reference: "", store: store)
-            async let second = move(id, store)
-            let results = await [first, second]
-            #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
-            let moved = try low(id, store) - start
-            #expect(abs(moved.y - 1000) < 1, "the move was lost: moved by \(moved)")
-            if editor == .feature {
-                #expect(try shape(id, store).faces().count > part.faces().count, "no fillet")
-            }
+        let start = try low(id, store)
+        let results = try await overlapped(
+            { await editor.run(on: id, reference: "", store: store) },
+            { await move(id, store) })
+        #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
+        let moved = try low(id, store) - start
+        #expect(abs(moved.y - 1000) < 1, "the move was lost: moved by \(moved)")
+        if editor == .feature {
+            #expect(try shape(id, store).faces().count > part.faces().count, "no fillet")
         }
     }
 
@@ -188,22 +217,38 @@ struct InPlaceEditTests {
         "graph_compact and graph_dedup onto a body's file keep a move that overlaps them",
         arguments: ["graph_compact", "graph_dedup"])
     func graphToolKeepsAMove(tool: String) async throws {
-        let bodies = ids(Self.pairs)
-        let store = try scene(bodies, shape: try Self.part())
+        let id = ids(1)[0]
+        let store = try scene([id], shape: try Self.part())
         defer { remove(store) }
-        let start = try low(bodies[0], store)
-        for id in bodies {
-            let file = path(id, store)
-            async let first =
-                tool == "graph_compact"
-                ? AnalysisTools.graphCompact(brepPath: file, outputPath: file)
-                : AnalysisTools.graphDedup(brepPath: file, outputPath: file)
-            async let second = move(id, store)
-            let results = await [first, second]
-            #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
-            let moved = try low(id, store) - start
-            #expect(abs(moved.y - 1000) < 1, "the move was lost: moved by \(moved)")
+        let start = try low(id, store)
+        let file = path(id, store)
+        let original = try bytes(file)
+        // The tool reads its input from a pipe, so it is in mid-run until the test writes to it.
+        let pipe = "\(directory(store))/input.brep"
+        try #require(mkfifo(pipe, 0o644) == 0)
+
+        let graph = Task(executorPreference: SingleThreadExecutor()) {
+            tool == "graph_compact"
+                ? await AnalysisTools.graphCompact(brepPath: pipe, outputPath: file)
+                : await AnalysisTools.graphDedup(brepPath: pipe, outputPath: file)
         }
+        // Opening for writing succeeds only once the tool has the pipe open.
+        var writer: Int32 = -1
+        let deadline = Date().addingTimeInterval(20)
+        while writer < 0, Date() < deadline {
+            writer = open(pipe, O_WRONLY | O_NONBLOCK)
+            if writer < 0 { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        try #require(writer >= 0, "the tool never opened its input")
+        let moving = Task { await move(id, store) }
+        try await Task.sleep(for: .milliseconds(300))
+        _ = fcntl(writer, F_SETFL, 0)
+        try FileHandle(fileDescriptor: writer, closeOnDealloc: true).write(contentsOf: original)
+
+        let results = [await graph.value, await moving.value]
+        #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
+        let moved = try low(id, store) - start
+        #expect(abs(moved.y - 1000) < 1, "the move was lost: moved by \(moved)")
     }
 
     // MARK: - Replaced, never written into
