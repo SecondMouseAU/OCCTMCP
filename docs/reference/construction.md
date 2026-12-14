@@ -180,7 +180,7 @@ Boolean set operation (union / subtract / intersect / split) between two scene b
 
 **Notes**: A call that is refused changes nothing and leaves no BREP file behind.
 
-`boolean_op` records per-input topology history (via OCCTSwift `*WithFullHistory` variants). [`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on, so with `removeInputs` a selection on an input is `lost` unless the result takes that input's id. A selection on that input is then carried onto the result: by the input's history, or by position where the kernel records none (a union of disjoint bodies).
+`boolean_op` records per-input topology history (via OCCTSwift `*WithFullHistory` variants). [`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on, so with `removeInputs` a selection on an input is `lost` unless the result takes that input's id. A selection on that input is then carried onto the result, including after a union of disjoint bodies, where the kernel records no history because nothing changed.
 
 Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
 

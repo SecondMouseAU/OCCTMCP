@@ -328,9 +328,25 @@ public actor HistoryRegistry {
         return false
     }
 
-    /// Drop the retained lineage of `bodyId`, when its graph cannot answer for the body's selections.
-    func forget(bodyId: String) {
-        entries[bodyId] = nil
+    /// Carry `graph` to `bodyId`, whose file at `path` now holds `output`, when `output` has every
+    /// face of `input`.
+    ///
+    /// For a `commit` that returned false only because nothing changed, as the input's faces after
+    /// a union of disjoint bodies: the history count does not grow, but the graph, to which that
+    /// `commit` added `output`, still answers for them.
+    @discardableResult
+    func continueUnchanged(
+        bodyId: String, path: String, input: Shape, output: Shape, graph: BRepGraph
+    ) -> Bool {
+        let faces = output.subShapes(ofType: .face)
+        let survive = input.subShapes(ofType: .face).allSatisfy { face in
+            faces.contains { $0.isSame(as: face) }
+        }
+        guard survive, let root = Self.trackableRoot(for: output, in: graph) else { return false }
+        entries[bodyId] = LineageEntry(
+            graph: graph, liveShape: output, root: root,
+            fingerprint: Self.fingerprint(atPath: path) ?? FileFingerprint(mtime: 0, size: 0))
+        return true
     }
 
     /// Re-key a retained lineage across a rename so it survives `rename_body`. selectionIds embed

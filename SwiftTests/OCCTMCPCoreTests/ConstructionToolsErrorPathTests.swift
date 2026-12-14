@@ -488,7 +488,11 @@ struct ConstructionToolsErrorPathTests {
                 return current.replacing(bodies: bodies)
             }
         }
-        while !events.all.contains("locked") { try await Task.sleep(for: .milliseconds(2)) }
+        let lockDeadline = Date().addingTimeInterval(20)
+        while !events.all.contains("locked"), Date() < lockDeadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(events.all.contains("locked"), "the other writer never took the lock")
 
         let result = await ConstructionTools.booleanOp(
             op: .union, aBodyId: "a", bBodyId: "b", outputBodyId: "merged",

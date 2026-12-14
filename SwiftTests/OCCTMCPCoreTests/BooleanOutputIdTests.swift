@@ -71,8 +71,69 @@ struct BooleanOutputIdTests {
         #expect(breps.sorted() == bodies.map(\.file).sorted())
     }
 
+    /// The entries `remap_selection` answers for `ids`.
+    private func remapped(
+        _ ids: [String], in store: ManifestStore
+    ) async throws -> [[String: Any]] {
+        let remap = await RemapTools.remapSelection(selectionIds: ids, store: store)
+        let object = try #require(
+            try JSONSerialization.jsonObject(with: Data(remap.text.utf8)) as? [String: Any],
+            "\(remap.text)")
+        return try #require(object["remapped"] as? [[String: Any]], "\(remap.text)")
+    }
+
+    @Test(
+        "a boolean_op that fails at the write leaves the inputs' history alone",
+        arguments: ["a", "b"])
+    func failedWriteRecordsNoHistory(taken: String) async throws {
+        let a = TopologyToolHarness.freshId("a")
+        let b = TopologyToolHarness.freshId("b")
+        let store = try scene(a, b, offset: 5)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: store.path)
+            try? FileManager.default.removeItem(atPath: directory(of: store))
+        }
+        let takenId = taken == "a" ? a : b
+        let selected = try await faces(of: takenId, in: store).keys.sorted()
+        #expect(selected.count == 6)
+        // The manifest stays readable, but the atomic replace of it fails.
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: store.path)
+
+        let result = await ConstructionTools.booleanOp(
+            op: .union, aBodyId: a, bBodyId: b, outputBodyId: takenId, removeInputs: true,
+            store: store, history: SceneHistory())
+        #expect(result.isError, "\(result.text)")
+
+        let entries = try await remapped(selected, in: store)
+        #expect(entries.count == 6)
+        for entry in entries {
+            let old = try #require(entry["originalSelectionId"] as? String)
+            #expect(entry["fate"] as? String == "preserved", "\(old)")
+            #expect(entry["newSelectionIds"] as? [String] == [old])
+        }
+    }
+
+    @Test("an input's graph is not carried to a shape that lacks its faces")
+    func graphNotCarriedWithoutFaces() async throws {
+        let box = try #require(Shape.box(width: 10, height: 10, depth: 10))
+        let other = try #require(box.translated(by: SIMD3(20, 0, 0)))
+        let graph = try #require(BRepGraph(shape: box))
+        let registry = HistoryRegistry()
+
+        let carried = await registry.continueUnchanged(
+            bodyId: "a", path: "/nowhere", input: other, output: box, graph: graph)
+        #expect(!carried)
+        #expect(await registry.graph(for: "a") == nil)
+        // The same graph is carried to a shape that has every face of the input.
+        let kept = await registry.continueUnchanged(
+            bodyId: "a", path: "/nowhere", input: box, output: box, graph: graph)
+        #expect(kept)
+        #expect(await registry.graph(for: "a")?.instanceID == graph.instanceID)
+    }
+
     // Overlapping boxes have history to carry a selection. Disjoint ones have none, since a union
-    // leaves their faces as they were.
+    // leaves their faces as they were. A read of the result between the two calls builds a graph
+    // of it when none was kept.
     @Test(
         "a selection on the input whose id the result takes still names its face",
         arguments: [
@@ -80,8 +141,11 @@ struct BooleanOutputIdTests {
             (taken: "b", offset: 5.0, outer: 10.0),
             (taken: "a", offset: 20.0, outer: -5.0),
             (taken: "b", offset: 20.0, outer: 25.0),
-        ])
-    func selectionFollows(taken: String, offset: Double, outer: Double) async throws {
+        ], [false, true])
+    func selectionFollows(
+        input: (taken: String, offset: Double, outer: Double), readFirst: Bool
+    ) async throws {
+        let (taken, offset, outer) = input
         // The selection and history registries are process wide, so the ids must be new.
         let a = TopologyToolHarness.freshId("a")
         let b = TopologyToolHarness.freshId("b")
@@ -98,12 +162,13 @@ struct BooleanOutputIdTests {
             op: .union, aBodyId: a, bBodyId: b, outputBodyId: takenId, removeInputs: true,
             store: store, history: SceneHistory())
         #expect(!result.isError, "\(result.text)")
+        if readFirst {
+            let listed = try await faces(of: takenId, in: store)
+            #expect(!listed.isEmpty)
+        }
 
-        let remap = await RemapTools.remapSelection(selectionIds: [selected], store: store)
-        let object = try #require(
-            try JSONSerialization.jsonObject(with: Data(remap.text.utf8)) as? [String: Any])
-        let entry = try #require((object["remapped"] as? [[String: Any]])?.first)
-        #expect(entry["fate"] as? String == "preserved", "\(remap.text)")
+        let entry = try #require(try await remapped([selected], in: store).first)
+        #expect(entry["fate"] as? String == "preserved", "\(entry)")
         let renamed = try #require((entry["newSelectionIds"] as? [String])?.first)
         let after = try await faces(of: takenId, in: store)
         let center = try #require(after[renamed], "\(renamed) is not a face of the result")

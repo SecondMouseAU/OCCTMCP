@@ -342,46 +342,6 @@ public enum ConstructionTools {
 
         await history.snapshot(store: store)
 
-        // Per-input history (#90/#93): absorb into both input sides'
-        // retained graphs so remap_selection resolves selections on either
-        // input body via findDerived rather than the centroid heuristic.
-        // outId shares the a-side graph (arbitrary but consistent "primary"
-        // choice); see HistoryRegistry.recordBooleanHistory. No-history
-        // fallback still registers a fresh generation for outId so it has
-        // a lineage to build on for a later mutation.
-        var continued = false
-        if let hist = historyRef {
-            // A result that takes the second input's id takes its graph too, so that a selection
-            // made on that input still resolves against its own lineage (#364).
-            let a = (graph: aLineage.graph, root: aLineage.root)
-            let b = (graph: bLineage.graph, root: bLineage.root)
-            let (primary, other) = outId == bBodyId && outId != aBodyId ? (b, a) : (a, b)
-            continued = await HistoryRegistry.shared.recordBooleanHistory(
-                outId: outId,
-                outputPath: outputPath,
-                aLineage: primary,
-                bLineage: other,
-                output: output,
-                ref: hist,
-                operationName: "boolean_\(op.rawValue)"
-            )
-        } else {
-            await HistoryRegistry.shared.commit(
-                bodyId: outId,
-                path: outputPath,
-                output: output,
-                ref: nil,
-                from: nil,
-                operationName: "boolean_\(op.rawValue)"
-            )
-        }
-        // The result took a removed input's id, so selections made on that input now name it. With
-        // no history to carry them, a new graph would answer by index, with another body's face
-        // after a union of disjoint bodies. With no graph, remap_selection matches by position.
-        if !continued, freed.contains(outId) {
-            await HistoryRegistry.shared.forget(bodyId: outId)
-        }
-
         var removedFiles: [String] = []
         do {
             try store.update { current in
@@ -421,6 +381,50 @@ public enum ConstructionTools {
         kept = true
         for file in removedFiles {
             try? FileManager.default.removeItem(atPath: "\(outputDir)/\(file)")
+        }
+
+        // Only a write that succeeded is history: a refused call leaves the inputs' graphs alone.
+        //
+        // Per-input history (#90/#93): absorb into both input sides'
+        // retained graphs so remap_selection resolves selections on either
+        // input body via findDerived rather than the centroid heuristic.
+        // outId shares the a-side graph (arbitrary but consistent "primary"
+        // choice); see HistoryRegistry.recordBooleanHistory. No-history
+        // fallback still registers a fresh generation for outId so it has
+        // a lineage to build on for a later mutation.
+        if let hist = historyRef {
+            // A result that takes the second input's id takes its graph too, so that a selection
+            // made on that input still resolves against its own lineage (#364).
+            let takesB = outId == bBodyId && outId != aBodyId
+            let a = (graph: aLineage.graph, root: aLineage.root)
+            let b = (graph: bLineage.graph, root: bLineage.root)
+            let (primary, other) = takesB ? (b, a) : (a, b)
+            let continued = await HistoryRegistry.shared.recordBooleanHistory(
+                outId: outId,
+                outputPath: outputPath,
+                aLineage: primary,
+                bLineage: other,
+                output: output,
+                ref: hist,
+                operationName: "boolean_\(op.rawValue)"
+            )
+            // Selections made on the input whose id the result takes now name the result. A union
+            // of disjoint bodies records nothing for them, and a new graph would answer by index,
+            // with another body's face.
+            if !continued, freed.contains(outId) {
+                await HistoryRegistry.shared.continueUnchanged(
+                    bodyId: outId, path: outputPath, input: takesB ? bShape : aShape,
+                    output: output, graph: primary.graph)
+            }
+        } else {
+            await HistoryRegistry.shared.commit(
+                bodyId: outId,
+                path: outputPath,
+                output: output,
+                ref: nil,
+                from: nil,
+                operationName: "boolean_\(op.rawValue)"
+            )
         }
 
         let extra = removeInputs ? "; inputs removed" : ""
