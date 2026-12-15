@@ -8,7 +8,7 @@ kernel's decoder and `tests/unit/apply-feature.test.mjs` holds the Node server's
 `cylinder.brep` is the starter body of the Node end-to-end suite
 (`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
 its base at the origin, as OCCT BREP text (three faces). The suite copies it into a
-fresh scene directory as the body `cyl`.
+fresh scene directory as the body `cyl`. `tests/integration/import-file.test.mjs` imports it too.
 
 The suite prefers a `body-0.brep` in the owner's iCloud Drive when there is one, which a developer
 machine may have. A CI runner has none, so this file is what the nightly `integration` job runs on
