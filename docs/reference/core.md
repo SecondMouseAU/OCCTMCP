@@ -668,8 +668,9 @@ Both servers refuse a `boolean_op` with `removeInputs`, in the same words, when 
 changed during the run, since removing the input would drop the change
 ([#371](https://github.com/SecondMouseAU/OCCTMCP/issues/371)). The Swift server also has that call
 take its turn at both inputs' files, so an in-place edit of an input in the same server either runs
-first and is in the result, or runs afterwards and is refused because its body is gone. The result
-of a `boolean_op` takes the first input's colour and name as they are when it is written.
+first and is in the result, or runs afterwards. Afterwards its body is gone and it is refused,
+unless the result took that input's id, in which case it edits the result. The result of a
+`boolean_op` takes the first input's colour and name as they are when it is written.
 
 A call that fails or is refused leaves no body file and no `compare_versions` snapshot behind. The
 one file that stays changed is a body file rewritten in place before a manifest write that then

@@ -52,11 +52,27 @@ struct BooleanInputEditTests {
             history: SceneHistory())
     }
 
-    /// The highest y of the body `id`.
-    private func top(_ id: String, _ store: ManifestStore) throws -> Double {
+    private func bounds(
+        _ id: String, _ store: ManifestStore
+    ) throws -> (min: SIMD3<Double>, max: SIMD3<Double>) {
         let body = try #require(try store.requireScene().body(withId: id))
         let shape = try Shape.loadBREP(fromPath: "\(directory(store))/\(body.file)")
-        return try #require(shape.bounds).max.y
+        let bounds = try #require(shape.bounds)
+        return (bounds.min, bounds.max)
+    }
+
+    /// The highest y of the body `id`.
+    private func top(_ id: String, _ store: ManifestStore) throws -> Double {
+        try bounds(id, store).max.y
+    }
+
+    /// The extent of the body `id` in x.
+    private func bottomX(_ id: String, _ store: ManifestStore) throws -> Double {
+        try bounds(id, store).min.x
+    }
+
+    private func topX(_ id: String, _ store: ManifestStore) throws -> Double {
+        try bounds(id, store).max.x
     }
 
     // MARK: - Calls in this process
@@ -86,6 +102,68 @@ struct BooleanInputEditTests {
         #expect(results[1].isError, "the edit reported success and is not in the result")
         #expect(results[1].text == "Body not found: \(target)")
         #expect(abs(try top("out", store) - 5) < 1)
+    }
+
+    @Test("an edit that starts during a boolean_op that takes its input's id edits the result")
+    func editOfTheTakenId() async throws {
+        let (store, a, b) = try scene()
+        defer { remove(store) }
+        let results = try await InPlaceEditTests().overlapped(
+            { await union(a, b, output: a, store: store) },
+            { await move(a, store) })
+        #expect(results.allSatisfy { !$0.isError }, "\(results.map(\.text))")
+        #expect(abs(try top(a, store) - 1005) < 1, "the edit was lost")
+        #expect(abs(try bottomX(a, store) + 5) < 1, "the union was lost")
+        #expect(abs(try topX(a, store) - 10) < 1, "the union was lost")
+    }
+
+    @Test("a turn waited for is at the file the body names when it is had")
+    func turnFollowsTheBody() async throws {
+        let (store, a, _) = try scene()
+        defer { remove(store) }
+        let dir = directory(store)
+        try FileManager.default.copyItem(atPath: "\(dir)/\(a).brep", toPath: "\(dir)/new.brep")
+
+        let first = await BodyFileTurn.take(path: "\(dir)/\(a).brep")
+        let waiting = Task { await BodyFileTurn.take(bodyId: a, store: store) }
+        try await Task.sleep(for: .milliseconds(200))
+        // What the call ahead does: the body keeps its id and gets another file.
+        try store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(
+                bodies: current.bodies.map {
+                    $0.id == a ? BodyDescriptor(id: a, file: "new.brep") : $0
+                })
+        }
+        first.end()
+        let held = await waiting.value
+
+        let had = TurnFlag()
+        let other = Task {
+            let turn = await BodyFileTurn.take(path: "\(dir)/new.brep")
+            await had.set()
+            turn.end()
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await !had.value, "the new file is not held")
+
+        // The old one has been let go.
+        let hadOld = TurnFlag()
+        let old = Task {
+            let turn = await BodyFileTurn.take(path: "\(dir)/\(a).brep")
+            await hadOld.set()
+            turn.end()
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while await !hadOld.value, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await hadOld.value, "the old file is still held")
+
+        // In this order, so that a turn wrongly held is let go and the test ends.
+        held.end()
+        await other.value
+        await old.value
     }
 
     @Test("a turn at two files is taken in the order of the files, not of the call")

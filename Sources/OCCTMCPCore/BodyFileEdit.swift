@@ -21,11 +21,7 @@ struct BodyFileTurn: Sendable {
     /// A body that cannot be resolved has no file to wait for: the turn is had at once, and the tool
     /// goes on to say why.
     static func take(bodyId: String, store: ManifestStore) async -> BodyFileTurn {
-        guard let file = (try? store.requireScene())?.body(withId: bodyId)?.file else {
-            return BodyFileTurn(key: nil)
-        }
-        let outputDir = (store.path as NSString).deletingLastPathComponent
-        return await take(path: "\(outputDir)/\(file)")
+        await take(bodyIds: [bodyId], store: store).first ?? BodyFileTurn(key: nil)
     }
 
     /// Waits for the turns at the files that the bodies `bodyIds` name.
@@ -34,16 +30,28 @@ struct BodyFileTurn: Sendable {
     /// keys, so two calls that want the same files never wait for each other. A body that cannot
     /// be resolved has no file to wait for.
     static func take(bodyIds: [String], store: ManifestStore) async -> [BodyFileTurn] {
+        var keys = fileKeys(of: bodyIds, store: store)
+        while true {
+            var turns: [BodyFileTurn] = []
+            for key in keys {
+                await Queue.shared.enter(key)
+                turns.append(BodyFileTurn(key: key))
+            }
+            // The call waited for may have given a body another file under the same id, as a
+            // `boolean_op` that takes an input's id does. A turn at the old one holds nobody back.
+            let now = fileKeys(of: bodyIds, store: store)
+            if now == keys { return turns }
+            for turn in turns { turn.end() }
+            keys = now
+        }
+    }
+
+    /// The keys of the files the bodies name now, each once, in order.
+    private static func fileKeys(of bodyIds: [String], store: ManifestStore) -> [String] {
         let manifest = try? store.requireScene()
         let outputDir = (store.path as NSString).deletingLastPathComponent
-        let keys = bodyIds.compactMap { manifest?.body(withId: $0)?.file }
-            .map { fileKey("\(outputDir)/\($0)") }
-        var turns: [BodyFileTurn] = []
-        for key in Set(keys).sorted() {
-            await Queue.shared.enter(key)
-            turns.append(BodyFileTurn(key: key))
-        }
-        return turns
+        let files = bodyIds.compactMap { manifest?.body(withId: $0)?.file }
+        return Set(files.map { fileKey("\(outputDir)/\($0)") }).sorted()
     }
 
     /// Waits for the turn at the file at `path`.
