@@ -58,7 +58,8 @@ body file a new name when the name is taken, and creates the output directory wh
 Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shape as a single body.
 
 **Server:** Swift + Node. The Node server runs `occtkit import`, which skips the validity check only
-with `allowInvalid: true`; the Swift server skips it for every STL and OBJ.
+with `allowInvalid: true`; the Swift server skips it for every STL and OBJ. So an OBJ mesh the Swift
+server takes can fail in the Node server with `Shape is invalid or empty` until `allowInvalid` is set.
 
 **Parameters**
 

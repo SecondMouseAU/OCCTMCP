@@ -65,7 +65,10 @@ it("import_file adds a body every time, under the next free number", async () =>
     ["cylinder.brep", "cylinder_1"],
   ];
   for (const [file, id] of imports) {
-    const reply = (await verb.importFile(join(dir, file))).content[0].text;
+    // `occtkit import` keeps its validity check for a mesh, which the OBJ's shell does not pass.
+    const allowInvalid = file.endsWith(".obj") ? true : undefined;
+    const reply = (await verb.importFile(join(dir, file), "auto", undefined, undefined, undefined, allowInvalid))
+      .content[0].text;
     assert.match(reply, new RegExp(`^Imported 1 bodies via (import|load-brep): ${id}\\.\n`), `${file}: ${reply}`);
     // The verb's report names the body as the scene does.
     const report = JSON.parse(reply.slice(reply.indexOf("\n\n") + 2));
