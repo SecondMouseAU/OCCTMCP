@@ -94,7 +94,7 @@ const IDENTIFIERS = {
   apply_feature: ["outputBodyId"],
   boolean_op: ["outputBodyId"],
   heal_shape: ["outputBodyId"],
-  mirror_or_pattern: ["outputBodyIdPrefix"],
+  mirror_or_pattern: ["outputBodyId", "outputBodyIdPrefix"],
   transform_body: ["outputBodyId"],
 };
 
@@ -249,7 +249,9 @@ const SIDECARS = [
   "annotations.json",
   "annotations.lock",
   "zones.json",
+  "zones.lock",
   "provenance.json",
+  "provenance.lock",
   "selection.json",
   "host.lock",
   "host.json",
