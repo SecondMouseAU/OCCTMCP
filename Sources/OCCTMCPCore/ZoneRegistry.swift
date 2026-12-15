@@ -4,6 +4,10 @@
 // back stable `zone:<bodyId>#<n>` ids, then refers to one from a later call
 // without re-segmenting.
 //
+// A change is read, made and written under `zones.lock` beside the sidecar (`ZonesStore.update`),
+// so overlapping calls, in this process or another, each take effect, and a sidecar that cannot be
+// read is reported and left as it is (SecondMouseAU/OCCTMCP#383).
+//
 // File layout: <output_dir>/zones.json
 //
 // {
@@ -239,46 +243,73 @@ public struct ZonesSidecar: Codable, Sendable {
 
 public struct ZonesStore: Sendable {
     public let path: String
-    public init(outputDir: String) {
+
+    /// How long `update` and `write` wait for another writer's lock before throwing.
+    public let lockTimeout: TimeInterval
+
+    public init(outputDir: String, lockTimeout: TimeInterval = 30) {
         self.path = "\(outputDir)/zones.json"
+        self.lockTimeout = lockTimeout
     }
-    public init(path: String) {
+    public init(path: String, lockTimeout: TimeInterval = 30) {
         self.path = path
+        self.lockTimeout = lockTimeout
     }
 
+    /// Path of the advisory lock file, next to the sidecar.
+    public var lockPath: String {
+        file.lockPath
+    }
+
+    private var file: SidecarFile<ZonesSidecar> {
+        SidecarFile(name: "zones", path: path, lockTimeout: lockTimeout, empty: ZonesSidecar())
+    }
+
+    /// The sidecar, empty when the file is absent or cannot be read.
+    ///
+    /// Use `load()` to tell those two apart, and `update(_:)` to change it.
     public func read() -> ZonesSidecar {
-        guard FileManager.default.fileExists(atPath: path),
-            let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-            let decoded = try? JSONDecoder().decode(ZonesSidecar.self, from: data)
-        else {
-            return ZonesSidecar()
-        }
-        return decoded
+        (try? load()) ?? ZonesSidecar()
     }
 
+    /// The sidecar, empty when the file is absent.
+    ///
+    /// Throws `SidecarError.unreadable` when the file is there and cannot be read or decoded.
+    public func load() throws -> ZonesSidecar {
+        try file.load()
+    }
+
+    /// Replaces the sidecar, under the zones lock.
+    ///
+    /// A file that cannot be read is not replaced: it throws `SidecarError.unreadable`.
     public func write(_ sidecar: ZonesSidecar) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(sidecar)
-        let url = URL(fileURLWithPath: path)
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try data.write(to: url, options: .atomic)
+        try file.write(sidecar)
+    }
+
+    /// Reads the sidecar, has `change` alter it and writes it back, all under the zones lock.
+    ///
+    /// Nothing is written when `change` leaves the sidecar as it was, or when it throws. A file
+    /// that cannot be read throws `SidecarError.unreadable` and is left as it is. `change` must not
+    /// write the manifest or this sidecar.
+    @discardableResult
+    public func update<T>(_ change: (inout ZonesSidecar) throws -> T) throws -> T {
+        try file.update(change)
     }
 }
 
-/// In-memory zone cache, write-through to `<output_dir>/zones.json` on every
-/// mutation. `records` and the sidecar are kept in sync by every mutating
-/// call, so the ONLY case a fresh actor instance needs to catch up from disk
-/// is its very first touch of a given output dir (a process restart, or the
-/// first call in a session): `loadSidecarIfNeeded` handles exactly that,
-/// gated on a one-shot `hasSynced` flag. This mirrors
-/// SelectionRegistry's shape (actor cache + parseable ids) plus Annotations'
-/// disk-sidecar persistence, one level up: SelectionRegistry never persists
-/// (a session's picks are meant to be ephemeral); zones are meant to survive
-/// a restart so a later `zone_continuity_sweep` call can resolve one minted
-/// in an earlier process.
+/// In-memory zone cache over `<output_dir>/zones.json`, which is what survives a restart.
+///
+/// A fresh actor instance catches up from the sidecar once, on its first touch of a given output
+/// dir (a process restart, or the first call in a session): `loadSidecarIfNeeded` handles exactly
+/// that, gated on a one-shot `hasSynced` flag. Reads are answered from the cache after that, so a
+/// zone another server records later is not seen until this one writes. Every mutation is read,
+/// made and written to the sidecar under `zones.lock` (SecondMouseAU/OCCTMCP#383), so what another
+/// server wrote since is kept, and the cache then holds the whole table as written. A sidecar that exists and cannot be
+/// read is `SidecarError.unreadable`: it is not replaced, the cache is not changed, and the next
+/// call tries it again. This mirrors SelectionRegistry's shape (actor cache + parseable ids) plus
+/// Annotations' disk-sidecar persistence, one level up: SelectionRegistry never persists (a
+/// session's picks are meant to be ephemeral); zones are meant to survive a restart so a later
+/// `zone_continuity_sweep` call can resolve one minted in an earlier process.
 public actor ZoneRegistry {
     private static let scope = DirectoryScoped<ZoneRegistry> { ZoneRegistry() }
     public static var shared: ZoneRegistry { scope.current }
@@ -288,15 +319,14 @@ public actor ZoneRegistry {
 
     public init() {}
 
-    /// Pull in whatever the sidecar for `store` already has, once per actor
-    /// instance.
+    /// Pull in whatever the sidecar for `store` already has, once per actor instance.
     ///
-    /// Safe to call before every operation; only does work the
-    /// first time.
-    public func loadSidecarIfNeeded(store: ZonesStore) {
+    /// Safe to call before every operation; only does work the first time. Throws
+    /// `SidecarError.unreadable` for a file that is there and cannot be read, and then does the
+    /// work again on the next call.
+    public func loadSidecarIfNeeded(store: ZonesStore) throws {
         guard !hasSynced else { return }
-        hasSynced = true
-        for z in store.read().zones { records[z.zoneId] = z }
+        adopt(try store.load().zones)
     }
 
     public func nextIndex(bodyId: String) -> Int {
@@ -329,35 +359,39 @@ public actor ZoneRegistry {
     /// Superseding first (remove every record whose `bodyId` is in the
     /// batch, THEN insert the batch) guarantees a body's zones always come
     /// from a single `segment_mesh_zones` call. Other bodies' zones are
-    /// untouched.
+    /// untouched, including those another server wrote since this one last read the sidecar.
+    ///
+    /// Throws, with nothing recorded, when the sidecar cannot be read or written.
     public func recordBatch(_ recs: [ZoneRecord], store: ZonesStore) throws {
         let bodyIds = Set(recs.map(\.bodyId))
-        let stale = records.values.filter { bodyIds.contains($0.bodyId) }.map(\.zoneId)
-        for k in stale { records.removeValue(forKey: k) }
-        for r in recs { records[r.zoneId] = r }
-        try persist(store: store)
+        let zones = try store.update { sidecar -> [ZoneRecord] in
+            sidecar.zones.removeAll { bodyIds.contains($0.bodyId) }
+            sidecar.zones.append(contentsOf: recs)
+            sidecar.zones.sort { $0.zoneId < $1.zoneId }
+            return sidecar.zones
+        }
+        adopt(zones)
     }
 
     /// Drop zones for `bodyId`, or every zone when `bodyId` is nil.
     ///
-    /// Returns
-    /// the count cleared.
+    /// Returns the count cleared from the sidecar. Throws, with nothing cleared, when the sidecar
+    /// cannot be read or written.
     @discardableResult
     public func clear(bodyId: String?, store: ZonesStore) throws -> Int {
-        let toRemove =
-            bodyId == nil
-            ? Array(records.keys)
-            : records.values.filter { $0.bodyId == bodyId }.map(\.zoneId)
-        for k in toRemove { records.removeValue(forKey: k) }
-        try persist(store: store)
-        return toRemove.count
+        let (cleared, zones) = try store.update { sidecar -> (Int, [ZoneRecord]) in
+            let before = sidecar.zones.count
+            sidecar.zones.removeAll { bodyId == nil || $0.bodyId == bodyId }
+            return (before - sidecar.zones.count, sidecar.zones)
+        }
+        adopt(zones)
+        return cleared
     }
 
-    /// Write the in-memory zones through to `zones.json`.
-    ///
-    /// Throws so the calling tool can fail: a zone id handed to the caller must survive a restart.
-    /// The in-memory table keeps the change either way, so it stays usable for the session.
-    private func persist(store: ZonesStore) throws {
-        try store.write(ZonesSidecar(zones: all()))
+    /// Make the cache hold exactly `zones`, which the sidecar now holds.
+    private func adopt(_ zones: [ZoneRecord]) {
+        records = [:]
+        for zone in zones { records[zone.zoneId] = zone }
+        hasSynced = true
     }
 }

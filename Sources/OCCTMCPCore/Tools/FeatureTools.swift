@@ -232,7 +232,9 @@ public enum FeatureTools {
         do {
             try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
-                if current.body(withId: bodyId) == nil {
+                // The source as it is now: the new body takes its name and appearance from this
+                // (#386), and a source that has gone leaves nothing written.
+                guard let source = current.body(withId: bodyId) else {
                     throw ManifestError.bodyNotFound(bodyId)
                 }
                 // In place, the manifest's content is unchanged: the write bumps the timestamp so
@@ -246,15 +248,9 @@ public enum FeatureTools {
                 }
                 return current.replacing(
                     bodies: current.bodies + [
-                        BodyDescriptor(
-                            id: newId,
-                            file: (outputPath as NSString).lastPathComponent,
-                            format: body.format,
-                            name: body.name,
-                            color: body.color,
-                            roughness: body.roughness,
-                            metallic: body.metallic
-                        )
+                        source.derived(
+                            id: newId, file: (outputPath as NSString).lastPathComponent,
+                            format: body.format)
                     ])
             }
             kept = true

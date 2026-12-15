@@ -35,7 +35,11 @@ from the output directory, unless another body names that file too, in which cas
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | The id of the body to remove. |
 
-**Returns**: Confirmation text, or an error if the body id is not found in the manifest.
+**Returns**: Confirmation text, or an error if the body id is not found in the manifest. The Swift
+server also drops the body's record from `provenance.json`, under `provenance.lock`; that is best
+effort, since the body is already gone: a `provenance.json` that cannot be read is left as it is and
+the text ends `Warning: failed to update provenance.json: ...`
+([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
 
 **Example**
 
@@ -63,7 +67,9 @@ buffer so diffs against earlier states remain available after the reset.
 |------|------|:--------:|-------------|
 | `keepHistory` | boolean | no | If true, keep the compare_versions history ring. Default false. |
 
-**Returns**: Confirmation text listing how many bodies were removed.
+**Returns**: Confirmation text listing how many bodies were removed. The Swift server also deletes
+`provenance.json`, unless it cannot be read: then it is left as it is and the text ends `Warning:
+failed to clear provenance.json: ...` ([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
 
 **Example**
 

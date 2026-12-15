@@ -172,8 +172,15 @@ public enum MeshFeatureTools {
         // ── zone interplay (#108), see the file header for the guard chain.
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let zonesStore = ZonesStore(outputDir: outputDir)
-        await registry.loadSidecarIfNeeded(store: zonesStore)
-        let zones = await registry.zones(forBody: bodyId)
+        // The zones are optional context: a sidecar that cannot be read costs the rings their
+        // `containingZones`, and the report says so (#383).
+        var zones: [ZoneRecord] = []
+        do {
+            try await registry.loadSidecarIfNeeded(store: zonesStore)
+            zones = await registry.zones(forBody: bodyId)
+        } catch {
+            warnings.append("containingZones omitted: \(error.localizedDescription)")
+        }
 
         var vertexZones: [UInt32: Set<String>]? = nil
         if !zones.isEmpty, let bb = shape.bounds {

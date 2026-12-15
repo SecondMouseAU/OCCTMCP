@@ -21,6 +21,11 @@ public actor ScriptHistoryStore {
 
 public enum CoreTools {
 
+    /// The lock files of the scene directory, which `get_scene` leaves out of its listing.
+    static let sidecarLocks: Set<String> = [
+        "manifest.lock", "annotations.lock", "zones.lock", "provenance.lock",
+    ]
+
     // ── get_scene ──────────────────────────────────────────────────────
 
     public static func getScene(
@@ -36,7 +41,7 @@ public enum CoreTools {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let files =
             ((try? FileManager.default.contentsOfDirectory(atPath: outputDir)) ?? [])
-            .filter { $0 != "manifest.lock" && $0 != "annotations.lock" }
+            .filter { !sidecarLocks.contains($0) }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

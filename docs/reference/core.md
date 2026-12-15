@@ -89,7 +89,8 @@ meant "the scene as this script built it"): the new bodies' files are copied in 
 earlier file has, `manifest.json` is swapped under the manifest lock, and the files the previous
 manifest listed are then removed, so a failure before the swap leaves the old scene whole. Other
 files in the scene directory, `annotations.json` among them, are not touched; `provenance.json` is
-cleared, as `clear_scene` clears it. The stage is removed afterwards. The SPM workspace is
+cleared, as `clear_scene` clears it, unless it cannot be read: then it is left as it is and the run
+warns. The stage is removed afterwards. The SPM workspace is
 `~/.occtmcp-cache/workspace`, or the directory in `OCCTMCP_SCRIPT_WORKSPACE` when that is set. Cold
 start is ~60 s on the first call (full SPM build of OCCTSwift); subsequent calls
 are ~1–2 s incremental. On a clean machine the first build takes minutes. The Node server does it first, under a 10 minute limit of its own, and then gives each script run 2 minutes; a failed build is reported as the workspace's and the next call tries again. The Swift server sets no limit. Fallible OCCTSwift factories return optionals: unwrap with `guard let`,
@@ -688,11 +689,17 @@ failed, as above. `remove_body`, `clear_scene` and `boolean_op` with `removeInpu
 file only when no body of the manifest they write names it, and before they let go of
 `manifest.lock`.
 
-The Node server also:
+Both servers give every new body the colour and name its source has when the body is written, so a
+`set_appearance` made while the call ran is in it
+([#386](https://github.com/SecondMouseAU/OCCTMCP/issues/386)). In the Swift server that is
+`transform_body`, `heal_shape` and `apply_feature` to a new body, `mirror_or_pattern`, `boolean_op`
+and the zone bodies `segment_mesh_zones` registers (named `<source name> zone <n>`); it carries the
+roughness and metallic too, which the Node server's new bodies do not have. A source that has gone,
+or has another id because of a `rename_body`, leaves nothing written, as above: the call answers
+`Body not found: <id>` (`segment_mesh_zones` adds `No zone bodies were registered.`, and drops the
+body's zones from `zones.json` again).
 
-- adds all of a pattern's bodies or none of them;
-- gives every new body the colour and name its source has when it is written. The Swift server does
-  so for `boolean_op`, and otherwise copies what the source had when the tool started.
+The Node server also adds all of a pattern's bodies or none of them.
 
 Apart from `execute_script`, whose script writes the manifest itself, every tool of either server
 that writes `manifest.json` takes `manifest.lock`. Where there is no `flock(1)` (off macOS), none of

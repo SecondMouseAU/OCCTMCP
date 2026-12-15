@@ -118,7 +118,7 @@ struct FailedCallLeftoverTests {
     /// The scene directory's files, apart from the lock and the zone table that a call keeps.
     private func files(_ store: ManifestStore) throws -> Set<String> {
         Set(try FileManager.default.contentsOfDirectory(atPath: directory(store)))
-            .subtracting(["manifest.lock", "zones.json"])
+            .subtracting(["manifest.lock", "zones.json", "zones.lock"])
     }
 
     /// Run `writer`, and return its answer with the history it recorded into.

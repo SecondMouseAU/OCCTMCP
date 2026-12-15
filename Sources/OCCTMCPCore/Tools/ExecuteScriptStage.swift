@@ -118,8 +118,9 @@ extension ExecuteScriptTool {
     /// directory is not heard. The match ignores case because the scene may sit on a volume that
     /// does, where `Annotations.json` is `annotations.json`.
     static let sceneSidecars: Set<String> = [
-        "annotations.json", "annotations.lock", "zones.json", "provenance.json", "selection.json",
-        "host.lock", "host.json", "manifest.json", "manifest.lock",
+        "annotations.json", "annotations.lock", "zones.json", "zones.lock", "provenance.json",
+        "provenance.lock", "selection.json", "host.lock", "host.json", "manifest.json",
+        "manifest.lock",
     ]
 
     /// A name with no directory part, not hidden, and not one of the stage's own bookkeeping files.
