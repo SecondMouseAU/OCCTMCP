@@ -48,10 +48,26 @@ type Sidecar = {
   deletedWhenCleared: boolean;
 };
 
+const INT64_MIN = -(2n ** 63n);
+const INT64_MAX = 2n ** 63n - 1n;
+
+/** Whether `text` is an integer as Swift's `Int(_:)` reads it: an optional sign, ASCII digits, 64 bits. */
+function readsAsInt(text: string): boolean {
+  if (!/^[+-]?\d+$/.test(text)) return false;
+  const value = BigInt(text);
+  return value >= INT64_MIN && value <= INT64_MAX;
+}
+
 /** Whether `anchor` is a selection or a picked point of the body `bodyId`, as the Swift server reads it. */
 export function anchorNamesBody(anchor: string, bodyId: string): boolean {
   const sel = `sel:${bodyId}#`;
-  if (anchor.startsWith(sel)) return /^(body|(face|edge|vertex)\[\d+\])$/.test(anchor.slice(sel.length));
+  if (anchor.startsWith(sel)) {
+    // What `TopologyAnchor.parse` accepts after the `#`: `body`, or `face[n]`, `edge[n]`, `vertex[n]`.
+    const rest = anchor.slice(sel.length);
+    if (rest === "body") return true;
+    const match = /^(face|edge|vertex)\[(.*)\]$/s.exec(rest);
+    return match !== null && readsAsInt(match[2]);
+  }
   const pick = `pick:${bodyId}#`;
   if (anchor.startsWith(pick)) {
     const rest = anchor.slice(pick.length);
