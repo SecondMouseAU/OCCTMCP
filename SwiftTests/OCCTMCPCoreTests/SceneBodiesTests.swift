@@ -191,13 +191,13 @@ struct SceneBodiesTests {
             let read = await IOTools.readBrep(
                 inputPath: brep.path, bodyId: bad, store: store, history: SceneHistory())
             #expect(
-                read.isError && read.text.contains("Invalid body id")
+                read.isError && read.text.contains("cannot be used as an id")
                     && !read.text.contains("manifest"),
                 "read_brep \(bad): \(read.text)")
             let imported = await IOTools.importFile(
                 inputPath: step.path, idPrefix: bad, store: store, history: SceneHistory())
             #expect(
-                imported.isError && imported.text.contains("Invalid body id")
+                imported.isError && imported.text.contains("cannot be used as an id")
                     && !imported.text.contains("manifest"),
                 "import_file \(bad): \(imported.text)")
         }
@@ -303,7 +303,9 @@ struct SceneBodiesTests {
     func invalidIds() async throws {
         let (dir, store) = try makeStore()
         defer { cleanUp(dir) }
-        for bad in ["", ".hidden", "a/b", "../escape"] {
+        // The same rule as the tools' arguments (tests/fixtures/body-ids.json, BodyIDRuleTests).
+        let tooLong = String(repeating: "a", count: 201)
+        for bad in ["", " ", ".hidden", "a/b", "../escape", "a\\b", "C:x", "a\u{0}b", tooLong] {
             await #expect(throws: SceneBodiesError.invalidBodyId(bad), "id \"\(bad)\"") {
                 _ = try await SceneBodies.add(
                     shape: try box(), bodyId: bad, store: store, history: SceneHistory())

@@ -1,11 +1,18 @@
 /**
- * The ids `import_file` gives what it imports (SecondMouseAU/OCCTMCP#378).
+ * The ids `import_file` and `read_brep` give what they import (SecondMouseAU/OCCTMCP#378,
+ * SecondMouseAU/OCCTMCP#387).
  *
  * `occtkit import` names its bodies `<idPrefix>_0`, `_1` and so on, and `occtkit load-brep` names
  * its one body after the file or the prefix, whatever the scene already holds, so a second import of
- * a thing had the first one's ids. The Swift server numbers a second import past the first
- * (`SceneBodies.add`), and these do the same for the verbs' names.
+ * a thing had the first one's ids. The Swift server names a body `<idPrefix>`, then `<idPrefix>_1`,
+ * `<idPrefix>_2` (`SceneBodies.add`), and these do the same for the verbs' names. A STEP assembly
+ * read with `preserveAssembly`, which only this server offers, keeps the verb's numbers.
  */
+
+import { basename, extname } from "path";
+
+/** The prefix of an import's ids when `idPrefix` is left out, the Swift server's too. */
+export const DEFAULT_PREFIX = "imported";
 
 /** Gives the id that a staged id goes into the scene under. */
 export type Renaming = (id: string) => string;
@@ -66,13 +73,49 @@ export function shiftedNumbers(
   return (id) => move(id, by);
 }
 
-/** For `occtkit load-brep`, whose one id is a whole name: `<id>`, then `<id>_1`, `<id>_2`. */
-export function nextFreeName(sceneIds: ReadonlySet<string>): Renaming {
+/**
+ * A whole name, as the Swift server gives one: `<name>`, then `<name>_1`, `<name>_2`, the first that
+ * is not taken. A name is taken by a body's id, and by a body's file, which a name would be written
+ * over (compared without regard to case, as a volume may).
+ */
+export function nextFreeName(isTaken: (name: string) => boolean): Renaming {
   return (id) => {
     let name = id;
-    for (let n = 1; sceneIds.has(name); n++) name = `${id}_${n}`;
+    for (let n = 1; isTaken(name); n++) name = `${id}_${n}`;
     return name;
   };
+}
+
+/**
+ * The names a scene gives what `occtkit import` made, for an import with `prefix`. A single body is
+ * `<prefix>_0` to the verb and `<prefix>` to the Swift server, so it takes the name the Swift server
+ * would; a STEP assembly's tree keeps the verb's numbers, moved up together. Without
+ * `preserveAssembly` the verb makes exactly one body, `<prefix>_0` (`Commands/Import.swift`), so no
+ * other id needs a new name.
+ */
+export function importedNames(
+  isTaken: (name: string) => boolean,
+  sceneIds: ReadonlySet<string>,
+  prefix: string,
+  bodyIds: string[],
+  stdout: string
+): Renaming {
+  if (found(stdout)?.report.assembly) return shiftedNumbers(sceneIds, bodyIds, stdout);
+  const free = nextFreeName(isTaken);
+  return (id) => (id === `${prefix}_0` ? free(prefix) : id);
+}
+
+/**
+ * The id `read_brep` gives a BREP when no `bodyId` is sent: the file's name without its extension, or
+ * `imported` when that is empty. `occtkit load-brep` cuts the name at its first dot instead, so a
+ * file called `plate.v2.brep` was `plate` here and is `plate.v2` in the Swift server.
+ */
+export function defaultBodyId(path: string): string {
+  const name = basename(path);
+  const ext = extname(name);
+  // A name that ends in a dot has no extension to remove.
+  const stem = ext === "." ? name : basename(name, ext);
+  return stem === "" ? DEFAULT_PREFIX : stem;
 }
 
 /** What the verb printed, with each id in its report as the scene got it. */

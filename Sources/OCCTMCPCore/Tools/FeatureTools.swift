@@ -135,7 +135,7 @@ public enum FeatureTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             outputBodyId, tool: "apply_feature", argument: "outputBodyId",
             instead: IDArguments.replaceOrAdd)
         {

@@ -26,7 +26,7 @@ public enum HealingTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             outputBodyId, tool: "heal_shape", argument: "outputBodyId",
             instead: IDArguments.replaceOrAdd)
         {

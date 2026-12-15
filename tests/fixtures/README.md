@@ -5,6 +5,11 @@
 kernel's decoder and `tests/unit/apply-feature.test.mjs` holds the Node server's check to it
 (SecondMouseAU/OCCTMCP#357).
 
+`body-ids.json` is the ids a body may and may not have, with the reason each refused id is given. Both
+servers are held to it: `SwiftTests/OCCTMCPCoreTests/BodyIDRuleTests.swift` and
+`tests/unit/body-ids.test.mjs` (SecondMouseAU/OCCTMCP#382). Add an id to it when a rule changes, and
+change `IDArguments.swift` and `src/id-arguments.ts` together.
+
 `cylinder.brep` is the starter body of the Node end-to-end suite
 (`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
 its base at the origin, as OCCT BREP text (three faces). The suite copies it into a

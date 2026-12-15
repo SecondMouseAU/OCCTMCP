@@ -146,7 +146,7 @@ public enum SceneTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             newBodyId, tool: "rename_body", argument: "newBodyId",
             instead: "Give the body's new id.")
         {
