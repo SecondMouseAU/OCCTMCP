@@ -10,6 +10,13 @@ servers are held to it: `SwiftTests/OCCTMCPCoreTests/BodyIDRuleTests.swift` and
 `tests/unit/body-ids.test.mjs` (SecondMouseAU/OCCTMCP#382). Add an id to it when a rule changes, and
 change `IDArguments.swift` and `src/id-arguments.ts` together.
 
+`scene-delete-notes.json` is the sentence a tool adds to its answer for a file of a removed body that
+stayed (outside the scene directory, a file the scene keeps, or a delete the system refused), with the
+two reasons the servers give themselves. Both servers are held to it:
+`SwiftTests/OCCTMCPCoreTests/OutsideSceneDeleteTests.swift` and
+`tests/unit/body-file-outside-scene.test.mjs` (SecondMouseAU/OCCTMCP#391). Change `SceneFiles.swift`
+and `src/scene-files.ts` together.
+
 `removed-body-sidecars.json` is what `remove_body` and `clear_scene` leave in `zones.json`,
 `provenance.json` and `annotations.json`: the sidecars before, after removing one body and after
 clearing the scene, and which anchors name which body. Both servers are held to it:

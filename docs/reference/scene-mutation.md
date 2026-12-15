@@ -25,7 +25,9 @@ writes without the lock on a system with no `flock(1)`.
 
 Delete a single body from the scene by id. Re-emits the manifest and removes the body's BREP file
 from the output directory, unless another body names that file too, in which case it is kept.
-`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule.
+`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule. A file that is not
+inside the scene directory, or is one the scene keeps, is never deleted, whatever the manifest says
+(`"file": "../x.brep"`), and nor is one that the system will not let go.
 
 **Server:** Swift + Node
 
@@ -52,6 +54,10 @@ record goes. That is best effort, since the body is already gone: a file that is
 be read is left as it is, byte for byte, the other files are cleaned all the same, and the text
 ends `Warning: failed to update <name>.json: ...` for each file that was not cleaned. The viewport
 reloads on the manifest, not on these files.
+A file of the body that stayed is named after the confirmation, before these warnings, in both servers, as
+`Could not remove ../x.brep, a file of a removed body: it is not inside the scene directory, so it was left
+alone.` or with the system's reason, such as `Permission denied`
+([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
 
 **Example**
 
@@ -88,7 +94,8 @@ left as it is and the text ends `Warning: failed to clear <name>.json: ...` for 
 `remove_body`'s does. What cannot be read is what the Swift server's decoders refuse. The Node server
 checks each record for the fields a decoder needs and their types, not what is inside them (a zone's
 `fit`, a primitive's `params`), so it can edit a file the Swift server would refuse for something
-deeper; it writes back what it read, so it loses nothing it does not understand.
+deeper; it writes back what it read, so it loses nothing it does not understand. Each file that stayed is named after the confirmation, before these warnings, in the same way as for
+`remove_body` ([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
 
 **Example**
 
