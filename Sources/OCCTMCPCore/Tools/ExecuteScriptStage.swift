@@ -131,12 +131,14 @@ extension ExecuteScriptTool {
     /// Replace the scene with the stage's output, the default promotion.
     ///
     /// A script's manifest has always meant "the scene as this script built it", so the stage's
-    /// bodies and graphs become the scene's, and the files the previous manifest listed are removed
-    /// once the new manifest is in place. Files the new manifest lists are copied in under names
-    /// that no earlier file has, before the manifest is swapped under `ManifestStore.update`, so
-    /// the scene the old manifest describes is whole until the swap and a failure before it leaves
-    /// the scene as it was. Unlisted artefacts of the run (`output.step`, a graph's `.sqlite`)
-    /// replace their namesakes. Other files in the scene, sidecars included, are not touched.
+    /// bodies and graphs become the scene's. Files the new manifest lists are copied in under
+    /// names that no earlier file has, before the manifest is swapped under
+    /// `ManifestStore.update`, so the scene the old manifest describes is whole until the swap and
+    /// a failure before it leaves the scene as it was. The files the previous manifest listed are
+    /// removed under the same lock hold as the swap, except one that a body or graph of the new
+    /// manifest reads, through a link or not (SecondMouseAU/OCCTMCP#385). Unlisted artefacts of the
+    /// run (`output.step`, a graph's `.sqlite`) replace their namesakes in the same hold. Other
+    /// files in the scene, sidecars included, are not touched.
     ///
     /// - Returns: the manifest the swap replaced, and warnings for the parts that are best effort.
     static func promoteReplacing(
