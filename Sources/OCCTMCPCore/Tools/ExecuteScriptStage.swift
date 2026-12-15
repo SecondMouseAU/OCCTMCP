@@ -239,11 +239,10 @@ extension ExecuteScriptTool {
                                 ((graph.file as NSString).deletingPathExtension) + ".sqlite",
                             ]
                         }
-                    let files = Set(previousFiles).sorted().filter { isPlainFileName($0) }
-                    for stuck in store.deleteUnnamed(files, in: written) {
-                        warnings.append(
-                            "Could not remove \(stuck.file), a file of the previous scene: "
-                                + stuck.reason)
+                    // Every one: `deleteUnnamed` leaves alone and names a file that is not inside the
+                    // scene directory, or is one the scene keeps (SecondMouseAU/OCCTMCP#391).
+                    for stuck in store.deleteUnnamed(Set(previousFiles).sorted(), in: written) {
+                        warnings.append(SceneFiles.sentence(stuck, of: "the previous scene"))
                     }
                     for artefact in artefacts {
                         let destination = "\(sceneDirectory)/\(artefact.name)"

@@ -95,22 +95,29 @@ public struct ManifestStore: Sendable {
     /// it takes out. Those are deleted after the write and before the lock is let go, so that no
     /// writer has taken one of the names meanwhile, and a file a body of the written manifest
     /// still names is kept (SecondMouseAU/OCCTMCP#375).
+    ///
+    /// A file that is not inside the scene directory is never deleted, and one that cannot be
+    /// deleted stays. `left` says which and why, so that the tool can say so
+    /// (SecondMouseAU/OCCTMCP#391).
+    ///
+    /// - Returns: the manifest that was written, and the files that stayed.
     @discardableResult
     func change(
         recordingIn history: SceneHistory,
         isolation: isolated (any Actor)? = #isolation,
         _ transform: (_ current: ScriptManifest?, _ drop: (String) -> Void) throws -> ScriptManifest
-    ) async throws -> ScriptManifest {
+    ) async throws -> (manifest: ScriptManifest, left: [SceneFiles.Leftover]) {
         var replaced: ScriptManifest?
         var dropped: [String] = []
+        var left: [SceneFiles.Leftover] = []
         let written = try update(
-            willWrite: nil, written: { deleteUnnamed(dropped, in: $0) },
+            willWrite: nil, written: { left = deleteUnnamed(dropped, in: $0) },
             { current in
                 replaced = current
                 return try transform(current) { dropped.append($0) }
             })
         if let replaced { await history.record(replaced) }
-        return written
+        return (written, left)
     }
 
     /// `update`, calling `written` once the manifest is written and before the lock is let go.
@@ -143,23 +150,28 @@ public struct ManifestStore: Sendable {
     /// leaves what it points at. `unlink` and not a recursive remove: a body with an empty file
     /// name would name the scene directory.
     ///
+    /// A file that is not inside the scene directory, or is one the scene keeps, is left alone,
+    /// though a manifest names it (SecondMouseAU/OCCTMCP#391). The entry that is checked is the one
+    /// that is unlinked: the directory it is in with its links followed, and its own name.
+    ///
     /// - Returns: the files that stay though no body reads through them, with why. A file that is
     ///   already gone is what was wanted, and is not one.
     @discardableResult
-    func deleteUnnamed(_ files: [String], in manifest: ScriptManifest) -> [(
-        file: String, reason: String
-    )] {
+    func deleteUnnamed(_ files: [String], in manifest: ScriptManifest) -> [SceneFiles.Leftover] {
         let directory = (path as NSString).deletingLastPathComponent
         let read = SceneFiles.readLocations(of: manifest, outputDir: directory)
-        var stayed: [(file: String, reason: String)] = []
+        let scene = BodyFileEdit.storedPath(directory)
+        var left: [SceneFiles.Leftover] = []
         for file in files {
-            let target = "\(directory)/\(file)"
-            if read.contains(SceneFiles.entry(target).lowercased()) { continue }
-            if unlink(target) != 0, errno != ENOENT {
-                stayed.append((file, String(cString: strerror(errno))))
+            let place = SceneFiles.entry("\(directory)/\(file)")
+            guard SceneFiles.isThere(place), !read.contains(place.lowercased()) else { continue }
+            if let reason = SceneFiles.whyKept(place, inScene: scene) {
+                left.append((file, reason))
+            } else if unlink(place) != 0, errno != ENOENT {
+                left.append((file, String(cString: strerror(errno))))
             }
         }
-        return stayed
+        return left
     }
 
     /// Runs `body` under the manifest lock with the manifest as it is, and writes nothing.

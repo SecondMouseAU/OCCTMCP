@@ -11,7 +11,9 @@
 //
 // May the file `f` be deleted? Not if a body reads through it: `f` is the body's file, or a link on
 // the way to it, or the file it ends at (`readLocations(of:outputDir:)`). A link that no body reads
-// through can go, and leaves what it points at.
+// through can go, and leaves what it points at. Nor if it is not inside the scene directory, or is
+// one of the files the scene keeps (`whyKept(_:inScene:)`, SecondMouseAU/OCCTMCP#391): a manifest
+// another program wrote can name either as a body's file.
 
 import Foundation
 import ScriptHarness
@@ -144,6 +146,54 @@ enum SceneFiles {
                 ).standardized.path
         }
         return places
+    }
+
+    /// A file that `ManifestStore.deleteUnnamed` did not delete, and why.
+    typealias Leftover = (file: String, reason: String)
+
+    /// Why a file outside the scene directory is not deleted.
+    ///
+    /// The Node server's `LEFT_OUTSIDE`, which a test holds equal.
+    static let outsideReason = "it is not inside the scene directory, so it was left alone"
+
+    /// Why a file the scene keeps is not deleted.
+    ///
+    /// The Node server's `LEFT_SIDECAR`, which a test holds equal.
+    static let sidecarReason = "it is a file the scene keeps, so it was left alone"
+
+    /// The sentence that says a file stayed, for a tool to put in its answer.
+    ///
+    /// `owner` says whose file it is: "a removed body". The Node server's `leftoverNote`, which says
+    /// the same.
+    static func sentence(_ left: Leftover, of owner: String) -> String {
+        "Could not remove \(left.file.isEmpty ? "\"\"" : left.file), a file of \(owner): \(left.reason)."
+    }
+
+    /// The sentences of `left`, each led by a space so that they follow a tool's answer.
+    static func leftoverNote(_ left: [Leftover], of owner: String) -> String {
+        left.map { " " + sentence($0, of: owner) }.joined()
+    }
+
+    /// Whether anything is at the directory entry `place`, a link counting as what it is.
+    static func isThere(_ place: String) -> Bool {
+        var status = stat()
+        if lstat(place, &status) == 0 { return true }
+        return errno != ENOENT && errno != ENOTDIR
+    }
+
+    /// Why the entry at `place` (as `entry(_:)` gives it) is not to be deleted, nil when it may be.
+    ///
+    /// It is kept if it is not inside `scene` (the scene directory, as `BodyFileEdit.storedPath` gives
+    /// it), by the directory it is in with its links followed and not by its name: a link in the scene
+    /// to a file outside is an entry of the scene, and goes. A name that is the directory itself, or
+    /// its parent, is not a file inside it. It is also kept if it is a file the scene keeps.
+    static func whyKept(_ place: String, inScene scene: String) -> String? {
+        let name = (place as NSString).lastPathComponent
+        let directory = (place as NSString).deletingLastPathComponent
+        let inside = directory == scene || directory.hasPrefix(scene + "/")
+        if ["", ".", ".."].contains(name) || !inside { return outsideReason }
+        if directory == scene, sidecars.contains(name.lowercased()) { return sidecarReason }
+        return nil
     }
 
     /// Every place that a body or graph of `manifest` reads through, in lower case.

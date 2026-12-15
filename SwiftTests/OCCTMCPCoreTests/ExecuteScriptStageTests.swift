@@ -508,6 +508,33 @@ struct ExecuteScriptStageTests {
         #expect(try manifest(scene).bodies.map(\.id) == ["new"])
     }
 
+    @Test("a previous file outside the scene directory is left alone, and named (#391)")
+    func previousFileOutsideTheScene() async throws {
+        let scene = try makeScene(bodies: ["old"])
+        defer { cleanUp(scene) }
+        let outside = scene.root.appendingPathComponent("x.brep")
+        try Data("OUTSIDE".utf8).write(to: outside)
+        try scene.store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(
+                bodies: current.bodies + [BodyDescriptor(id: "far", file: "../x.brep")])
+        }
+        let result = await run(scene) { stage in
+            try emit(["new"], to: stage)
+            return 0
+        }
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            try String(contentsOf: outside, encoding: .utf8) == "OUTSIDE",
+            "a file beside the scene went")
+        #expect(
+            result.text.contains(
+                "Could not remove ../x.brep, a file of the previous scene: "
+                    + "it is not inside the scene directory, so it was left alone."),
+            "\(result.text)")
+        #expect(try manifest(scene).bodies.map(\.id) == ["new"])
+    }
+
     // ── a file the new scene reads is not deleted (SecondMouseAU/OCCTMCP#385) ───
 
     @Test(

@@ -243,11 +243,11 @@ function isThere(place: string): boolean {
 }
 
 /**
- * Why the entry at `place` (as `entry` gives it) may not be deleted, undefined when it may. It is
- * kept if it is not inside `scene` (the scene directory, as `storedPath` gives it), by the directory
- * it is in with links followed, and
- * not by its name: a link in the scene to a file outside is an entry of the scene, and goes. It is
- * also kept if it is a file the scene keeps.
+ * Why the entry at `place` (as `entry` gives it) may not be deleted, undefined when it may.
+ *
+ * It is kept if it is not inside `scene` (the scene directory, as `storedPath` gives it), by the
+ * directory it is in with links followed and not by its name: a link in the scene to a file outside
+ * is an entry of the scene, and goes. It is also kept if it is a file the scene keeps.
  */
 function whyKept(place: string, scene: string): string | undefined {
   const directory = dirname(place);

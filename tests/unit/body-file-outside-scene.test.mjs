@@ -211,15 +211,14 @@ describe("a file that is inside the scene directory", () => {
 });
 
 describe("a file the scene keeps", () => {
-  for (const name of ["manifest.json", "Annotations.json", "zones.lock"]) {
+  // Named in another case too: a volume that ignores case holds one file for both spellings.
+  for (const name of ["manifest.json", "annotations.json", "Annotations.json", "zones.lock"]) {
     it(`is not deleted when a body names it (${name})`, async () => {
-      writeFileSync(file("annotations.json"), "KEPT");
-      writeFileSync(file("zones.lock"), "KEPT");
+      if (name !== "manifest.json") writeFileSync(file(name), "KEPT");
       sceneOf([["a", name]]);
       const reply = text(await sceneTools.removeBody("a"));
       assert.equal(existsSync(file("manifest.json")), true, "the manifest was deleted");
-      assert.equal(readFileSync(file("annotations.json"), "utf-8"), "KEPT");
-      assert.equal(readFileSync(file("zones.lock"), "utf-8"), "KEPT");
+      if (name !== "manifest.json") assert.equal(readFileSync(file(name), "utf-8"), "KEPT", `${name} was deleted`);
       assert.ok(reply.includes(note(name, notes.reasons.sidecar)), reply);
     });
   }
