@@ -35,11 +35,23 @@ from the output directory, unless another body names that file too, in which cas
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | The id of the body to remove. |
 
-**Returns**: Confirmation text, or an error if the body id is not found in the manifest. The Swift
-server also drops the body's record from `provenance.json`, under `provenance.lock`; that is best
-effort, since the body is already gone: a `provenance.json` that cannot be read is left as it is and
-the text ends `Warning: failed to update provenance.json: ...`
-([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
+**Returns**: Confirmation text, or an error if the body id is not found in the manifest. Both
+servers then drop what the body leaves in the sidecars of the output directory
+([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393),
+[#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)), by one rule:
+
+| File | Dropped | Kept |
+|------|---------|------|
+| `provenance.json` | the record kept under the body's id | the record of a body that was made from it, which is that body's |
+| `zones.json` | every zone of the body | the zones of other bodies |
+| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it |
+
+Each file is changed under its own lock (`provenance.lock`, `zones.lock`, `annotations.lock`, shared
+with the Swift server), a file that is not there is not made, and a file is written only when a
+record goes. That is best effort, since the body is already gone: a file that is there and cannot
+be read is left as it is, byte for byte, the other files are cleaned all the same, and the text
+ends `Warning: failed to update <name>.json: ...` for each file that was not cleaned. The viewport
+reloads on the manifest, not on these files.
 
 **Example**
 
@@ -67,9 +79,13 @@ buffer so diffs against earlier states remain available after the reset.
 |------|------|:--------:|-------------|
 | `keepHistory` | boolean | no | If true, keep the compare_versions history ring. Default false. |
 
-**Returns**: Confirmation text listing how many bodies were removed. The Swift server also deletes
-`provenance.json`, unless it cannot be read: then it is left as it is and the text ends `Warning:
-failed to clear provenance.json: ...` ([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
+**Returns**: Confirmation text listing how many bodies were removed. Both servers then drop what
+the bodies leave in the sidecars, by the rule of [`remove_body`](#remove_body) applied to every body
+([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393),
+[#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)): `provenance.json` is deleted, `zones.json`
+keeps no zone, `annotations.json` keeps no dimension and every primitive. A file that cannot be read is
+left as it is and the text ends `Warning: failed to clear <name>.json: ...` for each such file, as
+`remove_body`'s does.
 
 **Example**
 
