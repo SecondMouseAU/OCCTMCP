@@ -90,7 +90,11 @@ public enum RegistryIntrospectionTools {
     ) async -> ToolText {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let zonesStore = ZonesStore(outputDir: outputDir)
-        await registry.loadSidecarIfNeeded(store: zonesStore)
+        do {
+            try await registry.loadSidecarIfNeeded(store: zonesStore)
+        } catch {
+            return .zonesFailure(error)
+        }
         let zones: [ZoneRecord]
         if let id = bodyId {
             zones = await registry.zones(forBody: id)
@@ -120,13 +124,12 @@ public enum RegistryIntrospectionTools {
     ) async -> ToolText {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let zonesStore = ZonesStore(outputDir: outputDir)
-        await registry.loadSidecarIfNeeded(store: zonesStore)
         do {
+            try await registry.loadSidecarIfNeeded(store: zonesStore)
             let cleared = try await registry.clear(bodyId: bodyId, store: zonesStore)
             return IntrospectionTools.encode(ClearZonesResult(cleared: cleared))
         } catch {
-            return .init(
-                "Failed to write zones.json: \(error.localizedDescription)", isError: true)
+            return .zonesFailure(error)
         }
     }
 }

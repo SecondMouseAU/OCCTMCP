@@ -190,7 +190,9 @@ The response also includes a `warnings` array. It is populated whenever `transfo
 `sourceSelectionIds` cannot be correlated to a single source body for the provenance/bbox-inference
 fallbacks to run against: the ids span more than one body, the array is empty, or every id fails to
 parse as a `selectionId`. In each of those cases both fallbacks are skipped and `transformSource`
-reports `"identity-fallback"`.
+reports `"identity-fallback"`. The Swift server also warns `Provenance not consulted: ...` when
+`provenance.json` exists and cannot be read: the call still answers, from the bbox inference, and
+the file is left as it is ([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
 
 **Example**
 
