@@ -138,7 +138,8 @@ enum SceneFiles {
                 target.hasPrefix("/")
                 ? target
                 : URL(
-                    fileURLWithPath: target, relativeTo: URL(fileURLWithPath: directory, isDirectory: true)
+                    fileURLWithPath: target,
+                    relativeTo: URL(fileURLWithPath: directory, isDirectory: true)
                 ).standardized.path
         }
         return places

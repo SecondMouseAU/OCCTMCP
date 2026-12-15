@@ -232,7 +232,10 @@ extension ExecuteScriptTool {
                     let previousFiles =
                         (previous?.bodies.map(\.file) ?? [])
                         + (previous?.graphs ?? []).flatMap { graph in
-                            [graph.file, ((graph.file as NSString).deletingPathExtension) + ".sqlite"]
+                            [
+                                graph.file,
+                                ((graph.file as NSString).deletingPathExtension) + ".sqlite",
+                            ]
                         }
                     let files = Set(previousFiles).sorted().filter { isPlainFileName($0) }
                     for stuck in store.deleteUnnamed(files, in: written) {

@@ -125,6 +125,130 @@ struct SharedBodyFileTests {
         #expect(exists("link.brep", store), "c names the link")
     }
 
+    /// A scene of bodies `a` and `b`.
+    ///
+    /// `b`'s file is the end of a chain of `links` symlinks that leads to `a`'s file.
+    private func chained(links: Int, relative: Bool) throws -> ManifestStore {
+        let store = try scene([("a", "a.brep")])
+        let dir = directory(store)
+        var target = "a.brep"
+        for hop in 1...links {
+            let name = hop == links ? "b.brep" : "hop\(hop).link"
+            try FileManager.default.createSymbolicLink(
+                atPath: "\(dir)/\(name)",
+                withDestinationPath: relative ? target : "\(dir)/\(target)")
+            target = name
+        }
+        try store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(
+                bodies: current.bodies + [BodyDescriptor(id: "b", file: "b.brep")])
+        }
+        return store
+    }
+
+    @Test(
+        "remove_body keeps the file at the end of a chain of links, however long",
+        arguments: [(2, true), (2, false), (3, true), (3, false)])
+    func removeKeepsTheEndOfAChain(links: Int, relative: Bool) async throws {
+        let store = try chained(links: links, relative: relative)
+        defer { remove(store) }
+
+        let result = await removeBody("a", store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(exists("a.brep", store), "b reads a.brep through \(links) links")
+        let shape = try Shape.loadBREP(fromPath: "\(directory(store))/b.brep")
+        #expect(shape.volume != nil, "b's file no longer reads")
+    }
+
+    @Test("remove_body keeps a link on the way to another body's file")
+    func removeKeepsALinkOnTheWay() async throws {
+        let store = try scene([("real", "real.brep")])
+        defer { remove(store) }
+        let dir = directory(store)
+        // b reads `a.brep` (a link) to `real.brep`; a is the body that is removed.
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(dir)/a.brep", withDestinationPath: "real.brep")
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(dir)/b.brep", withDestinationPath: "a.brep")
+        try store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(
+                bodies: current.bodies + [
+                    BodyDescriptor(id: "a", file: "a.brep"),
+                    BodyDescriptor(id: "b", file: "b.brep"),
+                ])
+        }
+
+        let result = await removeBody("a", store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(exists("a.brep", store), "the link on b's way to its file was deleted")
+        #expect(exists("real.brep", store))
+        #expect((try? Shape.loadBREP(fromPath: "\(dir)/b.brep"))?.volume != nil)
+    }
+
+    @Test("clear_scene deletes every link and file when no body stays")
+    func clearDeletesChains() async throws {
+        let store = try chained(links: 2, relative: true)
+        defer { remove(store) }
+
+        let result = await SceneTools.clearScene(store: store, history: SceneHistory())
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(!exists("a.brep", store))
+        #expect(!exists("b.brep", store))
+        #expect(
+            (try? FileManager.default.destinationOfSymbolicLink(
+                atPath: "\(directory(store))/hop1.link")) != nil,
+            "a link that no body named is not the scene's to delete")
+    }
+
+    @Test("remove_body of a link that no body reads through leaves the file it points at")
+    func removeLinkLeavesTheTarget() async throws {
+        let store = try scene([("a", "a.brep")])
+        defer { remove(store) }
+        let dir = directory(store)
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(dir)/hop.link", withDestinationPath: "a.brep")
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(dir)/b.brep", withDestinationPath: "hop.link")
+        try store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(
+                bodies: current.bodies + [BodyDescriptor(id: "b", file: "b.brep")])
+        }
+
+        let result = await removeBody("b", store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(!exists("b.brep", store))
+        #expect(exists("a.brep", store))
+    }
+
+    @Test("a graph's file that is a link keeps the file it reads")
+    func graphReadsThroughALink() async throws {
+        let store = try scene([("a", "a.brep")])
+        defer { remove(store) }
+        let dir = directory(store)
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(dir)/graph-0.json", withDestinationPath: "a.brep")
+        try store.update { current in
+            let current = try current.requiringScene()
+            return ScriptManifest(
+                version: current.version, timestamp: current.timestamp,
+                description: current.description, bodies: current.bodies,
+                graphs: [GraphDescriptor(id: "g", file: "graph-0.json")],
+                metadata: current.metadata)
+        }
+
+        let result = await removeBody("a", store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(exists("a.brep", store), "the graph reads a.brep through its link")
+    }
+
     @Test("remove_body of a body with no file name leaves the scene directory")
     func removeWithNoFileName() async throws {
         let store = try scene([("a", "a.brep")])

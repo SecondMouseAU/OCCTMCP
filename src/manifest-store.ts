@@ -157,7 +157,9 @@ function replaceFile(path: string, contents: string): void {
  * also moves any file that goes into the scene with the change, and passes `drop` the file of any
  * body it takes out. Those are deleted once the manifest is written, so a failed write costs no
  * file, and before the lock is let go, so that no writer has taken the name meanwhile: the Swift
- * server's `SceneBodies.add` writes over a file that no body names.
+ * server's `SceneBodies.add` writes over a file that no body names. A file that a body or graph of
+ * the written manifest reads is kept, by where it really is, so a link to it, or a chain of links,
+ * counts (`deleteUnnamed`, SecondMouseAU/OCCTMCP#385).
  *
  * With `newScene` a manifest that is not there is made from it, as an import into an empty directory
  * needs. Without it that is a refusal.

@@ -439,7 +439,8 @@ public enum ZoneSweepTool {
             let sceneDirectory = (store.path as NSString).deletingLastPathComponent
             let zoneSuffix =
                 zoneId.map {
-                    "_" + $0.replacingOccurrences(of: ":", with: "_")
+                    "_"
+                        + $0.replacingOccurrences(of: ":", with: "_")
                         .replacingOccurrences(of: "#", with: "_")
                 } ?? ""
             renderOutput = try CallerOutput.picture(

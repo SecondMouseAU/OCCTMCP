@@ -485,6 +485,129 @@ struct ExecuteScriptStageTests {
         #expect(try manifest(scene).bodies.map(\.id) == ["new"])
     }
 
+    // ── a file the new scene reads is not deleted (SecondMouseAU/OCCTMCP#385) ───
+
+    @Test(
+        "a body of the new scene that reads a previous file through links keeps it",
+        arguments: [1, 2])
+    func newBodyReadsAPreviousFile(links: Int) async throws {
+        let scene = try makeScene(bodies: ["old"])
+        defer { cleanUp(scene) }
+        let result = await run(scene) { stage in
+            try emit(["new"], to: stage, step: false)
+            // The script keeps the old body's file by a link to it, as it can: `ctx` copies nothing.
+            let body = stage.appendingPathComponent("body-0.brep")
+            try FileManager.default.removeItem(at: body)
+            var target = scene.dir.appendingPathComponent("body-0.brep").path
+            for hop in 1..<links {
+                let name = scene.dir.appendingPathComponent("hop\(hop).link").path
+                try FileManager.default.createSymbolicLink(
+                    atPath: name, withDestinationPath: target)
+                target = name
+            }
+            try FileManager.default.createSymbolicLink(
+                atPath: body.path, withDestinationPath: target)
+            return 0
+        }
+        try #require(!result.isError, "\(result.text)")
+
+        let after = try manifest(scene)
+        let file = try #require(after.bodies.first?.file)
+        let shape = try Shape.loadBREP(fromPath: scene.dir.appendingPathComponent(file).path)
+        #expect(abs((shape.volume ?? 0) - 125) < 1e-6, "the new body's file does not read")
+        #expect(scene.files.contains("body-0.brep"), "the file the new body reads was deleted")
+    }
+
+    /// What a writer that was waiting for `manifest.lock` finds when it gets it.
+    private final class Found: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: (previous: Int, artefact: String?, copies: Int)?
+        func set(_ found: (previous: Int, artefact: String?, copies: Int)) {
+            lock.withLock { value = found }
+        }
+        var found: (previous: Int, artefact: String?, copies: Int)? { lock.withLock { value } }
+    }
+
+    @Test(
+        "the previous scene's files go, and an artefact is replaced, before manifest.lock is let go"
+    )
+    func housekeepingIsUnderTheLock() async throws {
+        // Enough files that deleting them takes far longer than a waiting writer takes to wake.
+        let count = 3000
+        let scene = try makeScene()
+        defer { cleanUp(scene) }
+        let names = (0..<count).map { "old\($0).brep" }
+        for name in names {
+            try #require(
+                FileManager.default.createFile(
+                    atPath: scene.dir.appendingPathComponent(name).path, contents: Data()))
+        }
+        try Data("PREVIOUS".utf8).write(to: scene.dir.appendingPathComponent("output.step"))
+        try scene.store.write(
+            ScriptManifest(
+                description: "many",
+                bodies: names.map { BodyDescriptor(id: $0, file: $0) }
+                    + [BodyDescriptor(id: "step", file: "output.step", format: "step")]))
+
+        let found = Found()
+        let lockPath = scene.store.lockPath
+        let directory = scene.dir
+        // Called under the lock, before the manifest is written: the other writer starts its wait
+        // for the lock here, and gets it the moment the call lets go.
+        let observer: ManifestWriteObserver = { _, _ in
+            Thread.detachNewThread {
+                let descriptor = open(lockPath, O_RDWR)
+                defer { close(descriptor) }
+                guard descriptor >= 0, flock(descriptor, LOCK_EX) == 0 else { return }
+                let present = names.filter {
+                    FileManager.default.fileExists(
+                        atPath: directory.appendingPathComponent($0).path)
+                }.count
+                let artefact = try? String(
+                    contentsOf: directory.appendingPathComponent("output.step"), encoding: .utf8)
+                let copies =
+                    ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+                    .filter { $0.hasSuffix(".partial") }.count
+                found.set((present, artefact, copies))
+                flock(descriptor, LOCK_UN)
+            }
+            usleep(200_000)
+        }
+        let result = await OCCTMCPContext.$manifestWriteObserver.withValue(observer) {
+            await run(scene) { stage in
+                try emit(["new"], to: stage)  // an unlisted output.step as well
+                return 0
+            }
+        }
+
+        try #require(!result.isError, "\(result.text)")
+        let deadline = Date().addingTimeInterval(30)
+        while found.found == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let seen = try #require(found.found, "the other writer never got the lock")
+        #expect(seen.previous == 0, "a writer got the lock while \(seen.previous) files stayed")
+        #expect(seen.artefact == "ISO-10303-21;", "the artefact was replaced after the lock")
+        #expect(seen.copies == 0, "a copy of an artefact was still waiting beside its place")
+    }
+
+    @Test("an artefact copy that is left over from a failed promotion does not stay in the scene")
+    func failedPromotionLeavesNoCopies() async throws {
+        struct Veto: Error {}
+        let scene = try makeScene(bodies: ["old"])
+        defer { cleanUp(scene) }
+        let veto: ManifestWriteObserver = { _, _ in throw Veto() }
+        let result = await OCCTMCPContext.$manifestWriteObserver.withValue(veto) {
+            await run(scene) { stage in
+                try emit(["new"], to: stage)
+                return 0
+            }
+        }
+        #expect(result.isError, "\(result.text)")
+        #expect(scene.files.filter { $0.hasSuffix(".partial") }.isEmpty, "\(scene.files)")
+        #expect(!scene.files.contains("output.step"))
+    }
+
     @Test("an existing manifest that cannot be parsed is not overwritten, and the run says so")
     func unparseableSceneManifest() async throws {
         let scene = try makeScene(bodies: ["old"])

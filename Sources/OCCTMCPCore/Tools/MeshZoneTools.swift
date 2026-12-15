@@ -117,7 +117,8 @@ public enum MeshZoneTools {
         do {
             renderOutput = try CallerOutput.picture(
                 wanted: render, path: renderPath,
-                default: "\((store.path as NSString).deletingLastPathComponent)/\(bodyId)_zones.png",
+                default:
+                    "\((store.path as NSString).deletingLastPathComponent)/\(bodyId)_zones.png",
                 tool: "segment_mesh_zones", argument: "renderPath", store: store)
         } catch {
             return .manifestFailure(error)

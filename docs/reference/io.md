@@ -121,7 +121,7 @@ Export the current scene (or a named subset of bodies) to STEP / IGES / BREP / S
 
 **Returns**: Confirmation with the written `outputPath` and the list of body IDs exported. Returns an error if no scene bodies exist or the path is not writable.
 
-An `outputPath` that is the file of a scene body, whether or not that body is exported, is refused and nothing is written ([#377](https://github.com/SecondMouseAU/OCCTMCP/issues/377)): an export is not an edit, and would write into the file a viewer is reading. A symlink or hard link to the file, and another spelling of its name on a volume that ignores case, are that file. The Node server resolves a relative `outputPath` against its own working directory.
+An `outputPath` that is a file of the scene (a body's file, whether or not that body is exported, a graph's file, `manifest.json` and the other files the scene keeps, anything inside `highlight_requests/`) is refused and nothing is written ([#377](https://github.com/SecondMouseAU/OCCTMCP/issues/377), [#384](https://github.com/SecondMouseAU/OCCTMCP/issues/384)): an export is not an edit, and would write into a file a viewer or a later call is reading. A symlink or hard link to such a file, and another spelling of its name on a volume that ignores case, are that file. The export is written to a file of its own beside `outputPath` and moved into place at the end, so no lock is held while it is written, and a path that becomes a file of the scene meanwhile is refused. Writing to another name in the scene directory (`out.step`) is allowed. The Node server resolves a relative `outputPath` against its own working directory.
 
 **Example**
 

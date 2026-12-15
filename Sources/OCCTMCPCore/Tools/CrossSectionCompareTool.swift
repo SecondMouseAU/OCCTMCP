@@ -154,13 +154,14 @@ public enum CrossSectionCompareTool {
         // Never over a file of the scene (#384): the pictures are named before anything is cut.
         let images: [CallerOutput]
         do {
-            images = try outputDir.map { directory in
-                try (0..<stations).map {
-                    try CallerOutput(
-                        path: "\(directory)/\(imagePrefix)_\(String(format: "%02d", $0)).png",
-                        tool: "cross_section_compare", argument: "outputDir", store: store)
-                }
-            } ?? []
+            images =
+                try outputDir.map { directory in
+                    try (0..<stations).map {
+                        try CallerOutput(
+                            path: "\(directory)/\(imagePrefix)_\(String(format: "%02d", $0)).png",
+                            tool: "cross_section_compare", argument: "outputDir", store: store)
+                    }
+                } ?? []
         } catch {
             return .manifestFailure(error)
         }

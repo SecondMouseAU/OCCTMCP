@@ -21,7 +21,7 @@ struct CallerOutput {
 
     private var outputDir: String { (store.path as NSString).deletingLastPathComponent }
 
-    /// Claims `path` for `tool`'s output.
+    /// Claims the path that a tool is to write.
     ///
     /// Make it before the tool's work, so that a call that cannot write is answered at once. Throws
     /// when `path` is a file of the scene, and for a path in the scene directory while the manifest
@@ -42,7 +42,9 @@ struct CallerOutput {
         do {
             manifest = try store.requireSceneOrAbsent()
         } catch {
-            guard !BodyFileEdit.isPath(path, inside: (store.path as NSString).deletingLastPathComponent)
+            guard
+                !BodyFileEdit.isPath(
+                    path, inside: (store.path as NSString).deletingLastPathComponent)
             else { throw error }
             manifest = nil
         }
@@ -80,7 +82,12 @@ struct CallerOutput {
     /// again, and the move made, under `manifest.lock`, so nothing waits for the write itself;
     /// elsewhere no lock is taken.
     ///
-    /// - Parameter createsDirectory: whether to make the path's directory when it is not there.
+    /// - Parameters:
+    ///   - createsDirectory: whether to make the path's directory when it is not there.
+    ///   - produce: writes the file, at the path it is given.
+    /// - Returns: what `produce` answered.
+    /// - Throws: `BodyFileError` when the path became a file of the scene, or the file could not be
+    ///   written or moved; what `produce` throws, with the caller's path where it named the staged one.
     func write<T>(createsDirectory: Bool = false, _ produce: (_ staged: String) throws -> T) throws
         -> T
     {
@@ -108,8 +115,10 @@ struct CallerOutput {
         }
 
         let moves = ((try? fm.contentsOfDirectory(atPath: area.path)) ?? []).map {
-            (from: area.appendingPathComponent($0).path,
-             to: $0 == name ? target.path : directory.appendingPathComponent($0).path)
+            (
+                from: area.appendingPathComponent($0).path,
+                to: $0 == name ? target.path : directory.appendingPathComponent($0).path
+            )
         }
         func moveIn(_ manifest: ScriptManifest?) throws {
             for move in moves {

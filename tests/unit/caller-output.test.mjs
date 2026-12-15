@@ -48,6 +48,8 @@ async function main() {
     // The workspace's build is no export, and does not wait.
     if (!wrote) return;
     writeFileSync(join(gate, "started-" + process.pid), "");
+    // A writer makes its file before it is done with it.
+    writeFileSync(wrote[1], "PARTIAL");
     for (let waited = 0; existsSync(join(gate, "hold")); waited += 10) {
       if (waited > 20000) process.exit(9);
       await new Promise((done) => setTimeout(done, 10));

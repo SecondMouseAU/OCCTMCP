@@ -87,7 +87,10 @@ which OCCTMCP sets to a new directory under the system temp directory, outside t
 run is promoted by replacing the scene with what the script emitted (a script's manifest has always
 meant "the scene as this script built it"): the new bodies' files are copied in under names that no
 earlier file has, `manifest.json` is swapped under the manifest lock, and the files the previous
-manifest listed are then removed, so a failure before the swap leaves the old scene whole. Other
+manifest listed are then removed, still under that lock, so a failure before the swap leaves the old
+scene whole and no other tool can take a freed name before the cleanup. A previous file that a body
+of the new manifest reads, through a symlink or a chain of them, stays. A file of the run that no body
+lists replaces the file of its name in the same lock hold. Other
 files in the scene directory, `annotations.json` among them, are not touched; `provenance.json` is
 cleared, as `clear_scene` clears it. The stage is removed afterwards. The SPM workspace is
 `~/.occtmcp-cache/workspace`, or the directory in `OCCTMCP_SCRIPT_WORKSPACE` when that is set. Cold
@@ -660,11 +663,41 @@ and another spelling of its name on a volume that ignores case, are that file. A
 a body takes while the tool runs is refused with `<path> became the file of body "<id>" while the
 tool ran. Nothing was written: run it again.`
 
-`export_scene` never writes over a body's file, by any name, a hard link included: it answers
-`export_scene: outputPath is the file of body "<id>". ...` and writes nothing. For a path in the
-scene directory the Swift server looks again and writes under `manifest.lock`, so other writers of
-the scene wait for that write, and give up after 30 seconds. The Node server looks before it runs the
-export, so there a path that becomes a body's file while the export runs is not caught.
+### A path the caller names
+
+A tool that writes to a path its caller names never writes over a file of the scene
+([#377](https://github.com/SecondMouseAU/OCCTMCP/issues/377),
+[#384](https://github.com/SecondMouseAU/OCCTMCP/issues/384)). The files are a body's file, a graph's
+file and the `.sqlite` beside it, `manifest.json`, `annotations.json`, `zones.json`,
+`provenance.json`, `selection.json` and the lock and host files beside them, and anything inside
+`highlight_requests/`. The path is compared by where it really is: through symlinks, in whatever
+case the volume stores the name, and, for every tool but the two that edit a body's file, by any
+hard link to one of them. The tool answers, before it does any work,
+`<tool>: <argument> is the file of body "<id>". A tool never writes over a file of the scene: give
+another <argument>. Nothing was written.` (the file of graph `<id>`, `<name>, a file the scene
+keeps`, or `inside highlight_requests/, which the viewport host reads`, for the others). Writing a
+new file into the scene directory is allowed (`out.step`, a render, a chart): only a name the scene
+uses is not.
+
+The tools are `export_scene`, `generate_drawing`, `generate_mesh` (with `outputPath`),
+`simplify_mesh`, `render_preview`, `set_assembly_metadata`, `graph_compact` and `graph_dedup` in both
+servers, and, in the Swift server, `signed_deviation_heatmap`, `overlay_render`,
+`deviation_histogram`, `cross_section_compare` (`outputDir` and `imagePrefix`),
+`segment_mesh_zones`, `zone_continuity_sweep`, `mesh_thickness`, `mesh_curvature`,
+`fit_primitives`, `detect_mesh_features` (`renderPath`, `chartPath`) and
+`reconstruct_export_session` (`path`). A picture a tool makes up a path for is claimed too.
+
+The tool writes to a hidden directory beside the path, `.<uuid>.partial/`, under the name the caller
+gave, and the result is moved into place at the end: `manifest.lock` is taken for that look and
+move only, and only for a path in the scene directory, never for the write. So a long export does not
+make other writers wait, a reader never sees half a file, and a path that becomes a file of the scene
+while the tool runs is caught: `<path> became the file of body "<id>" while the tool ran. Nothing was
+written: run it again.` The directory is removed whatever comes of the call. A relative path is
+resolved against the server's working directory, in the Node server too (the verbs it starts run in
+their own).
+
+`graph_compact` and `graph_dedup` are the two that may name a body's file, as an in-place edit,
+described above; they rename over the name given, so a hard link to a body's file is left as it was.
 
 The Swift server also runs the calls that edit one file one at a time, so overlapping calls in one
 server each take effect: two `transform_body` calls on one body move it
@@ -685,8 +718,13 @@ unless the result took that input's id, in which case it edits the result. The r
 A call that fails or is refused leaves no body file and no `compare_versions` snapshot behind. The
 one file that stays changed is a body file rewritten in place before a manifest write that then
 failed, as above. `remove_body`, `clear_scene` and `boolean_op` with `removeInputs` delete a body's
-file only when no body of the manifest they write names it, and before they let go of
-`manifest.lock`.
+file only when no body or graph of the manifest they write reads it, and before they let go of
+`manifest.lock` ([#375](https://github.com/SecondMouseAU/OCCTMCP/issues/375),
+[#385](https://github.com/SecondMouseAU/OCCTMCP/issues/385)). A body reads a file through its own
+name, through each symlink on the way and through the file the links end at, whatever the length of the
+chain, in whatever case the volume stores the names: all of those are kept, by where they really are,
+and a link that no body reads through is removed and leaves what it points at. `execute_script`'s
+cleanup of the previous scene follows the same rule, under the same lock hold as the manifest swap.
 
 The Node server also:
 
