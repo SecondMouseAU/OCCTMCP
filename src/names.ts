@@ -17,12 +17,21 @@ export function idKey(id: string): string {
 }
 
 /**
+ * What two file names have in common when they are the same name of a file, whatever the volume does
+ * with case: the same text up to canonical equivalence. For a name that is compared as it is spelled.
+ */
+export function nameKey(name: string): string {
+  return name.normalize("NFC");
+}
+
+/**
  * What two file names have in common when they are one file: the same text up to canonical
  * equivalence, ignoring case, because the scene may sit on a volume that does. The case is taken
- * first, as the Swift server's `lowercased()` is.
+ * first, a code point at a time as the Swift server's `lowercased()` does it: `toLowerCase()` on the
+ * whole text gives a capital sigma that ends a word the final form, `ς`, and Swift gives `σ`.
  */
 export function fileKey(name: string): string {
-  return name.toLowerCase().normalize("NFC");
+  return Array.from(name, (point) => point.toLowerCase()).join("").normalize("NFC");
 }
 
 /** Whether `a` and `b` are one id. An id that is not there is none. */
@@ -45,7 +54,7 @@ export function hasId(bodies: readonly { id?: string }[], id: string): boolean {
  * manifest another program wrote can hold a body with no file, and two of those are the same name.
  */
 export function sameName(a: string | undefined, b: string | undefined): boolean {
-  return a === b || (a !== undefined && b !== undefined && idKey(a) === idKey(b));
+  return a === b || (a !== undefined && b !== undefined && nameKey(a) === nameKey(b));
 }
 
 /** Whether `a` and `b` are one file of a volume that ignores case and the form of a name. */

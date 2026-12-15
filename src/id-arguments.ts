@@ -2,6 +2,8 @@
  * The argument that gives an id to the body a tool is to make. The Swift server's `IDArguments`.
  */
 
+import { sameId } from "./names.js";
+
 /** What to do instead, for the tools that replace the source body when `outputBodyId` is left out. */
 export const REPLACE_OR_ADD =
   "To replace the source body, leave `outputBodyId` out. To keep it and add the result as a new body, give it an id.";
@@ -109,7 +111,8 @@ export function oneSpelling(
   olderArgument: string,
   olderValue: string | undefined
 ): { value: string | undefined } | { refusal: string } {
-  if (value !== undefined && olderValue !== undefined && value !== olderValue) {
+  // Two spellings of one id agree, as the Swift server's `!=` on a String has it (#392).
+  if (value !== undefined && olderValue !== undefined && !sameId(value, olderValue)) {
     return {
       refusal:
         `${tool}: \`${argument}\` and \`${olderArgument}\` are two names for one argument, and the two differ. ` +

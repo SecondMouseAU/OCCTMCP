@@ -88,7 +88,7 @@ default before reading the scene or running anything, with the reasons above and
 answer with a message of this shape: ``<tool>: `outputBodyId` was left out, and the id made for the
 result instead, <what it is made of>, cannot be used as an id: <reason>. <the rule> Give the result an
 id with `outputBodyId`. Nothing was written.`` (`bodyId` for `read_brep`; for the zones, to rename the
-body with `rename_body` or leave `registerZones` out). An id is never
+body with `rename_body`, lower `registerCap` or leave `registerZones` out). An id is never
 cut short or hashed to fit: the caller gives one. The number a pattern's instances are numbered with
 (`<outputBodyId>-<n>` in the Node server) is not counted, so a given id of 200 bytes still makes them.
 `apply_feature`, `heal_shape` and `transform_body` make no default id: a call that leaves

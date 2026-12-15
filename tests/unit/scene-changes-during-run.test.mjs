@@ -250,15 +250,22 @@ describe("a tool that replaces the body's own file (#355)", () => {
       assert.match(reply, /\(in place\) alpha\.brep/);
     });
 
-    it(`${tool} replaces it when another writer only spelled its name the other way (#392)`, async () => {
-      // `café.brep` and `cafe` + a combining accent are one file, and the manifest is still the same body's.
+    it(`${tool} goes by the volume when another writer only spelled the body's file name the other way (#392)`, async () => {
+      // `café.brep` and `cafe` + a combining accent are one file on APFS and two on ext4. The edit goes
+      // into the file the body names now if it is the one it was made from, and is refused if not.
       const named = "caf\u00e9.brep";
+      const respelled = "cafe\u0301.brep";
       edit((m) => (m.bodies[0].file = named));
       writeFileSync(join(scene, named), "ALPHA");
-      const [reply] = await during([() => TOOLS[tool]()], () => edit((m) => (m.bodies[0].file = "cafe\u0301.brep")));
-      assert.match(reply, /\(in place\)/, reply);
-      assert.doesNotMatch(reply, /changed while the tool ran/);
-      assert.equal(content(named), `${ran} of ALPHA`);
+      const oneFile = existsSync(join(scene, respelled));
+      const [reply] = await during([() => TOOLS[tool]()], () => edit((m) => (m.bodies[0].file = respelled)));
+      if (oneFile) {
+        assert.match(reply, /\(in place\)/, reply);
+        assert.equal(content(named), `${ran} of ALPHA`);
+      } else {
+        assert.match(reply, /changed while the tool ran/, reply);
+        assert.equal(content(named), "ALPHA", "nothing was written");
+      }
     });
 
     it(`${tool} leaves no file behind when its source has gone`, async () => {

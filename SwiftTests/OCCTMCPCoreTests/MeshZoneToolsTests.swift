@@ -192,8 +192,8 @@ struct MeshZoneToolsTests {
             "\(refused.text)")
         #expect(
             refused.text.hasSuffix(
-                " Rename the body with `rename_body`, or leave `registerZones` out. "
-                    + "Nothing was written."),
+                " Rename the body with `rename_body`, lower `registerCap`, or leave "
+                    + "`registerZones` out. Nothing was written."),
             "\(refused.text)")
         #expect(!refused.text.contains(tooLong), "the id is not repeated")
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory).sorted() == before)

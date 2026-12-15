@@ -521,6 +521,25 @@ describe("ids that are canonically equal are one id, as in the Swift server (#39
     assert.ok(!names.sameName("CafÉ.brep", "café.brep"));
   });
 
+  it("a file name is lowercased a code point at a time, as the Swift server does", () => {
+    // `toLowerCase()` of a whole word ends it with the final sigma, `ς`; Swift's `lowercased()` does not.
+    assert.equal(names.fileKey("\u0391\u03a3-1.brep"), "\u03b1\u03c3-1.brep");
+    assert.ok(names.sameFile("\u0391\u03a3-1.brep", "\u03b1\u03c3-1.brep"));
+    assert.ok(!names.sameFile("\u0391\u03a3-1.brep", "\u03b1\u03c2-1.brep"));
+    assert.equal(names.fileKey("\u0130"), "i\u0307");
+  });
+
+  it("an argument sent under both of its names agrees when the two are one id", () => {
+    for (const [a, b] of fixture.canonical.same) {
+      const agreed = rule.oneSpelling("mirror_or_pattern", "outputBodyId", a, "outputBodyIdPrefix", b);
+      assert.deepEqual(agreed, { value: a }, `${spelled(a)} and ${spelled(b)}`);
+    }
+    for (const [a, b] of fixture.canonical.different) {
+      const refused = rule.oneSpelling("mirror_or_pattern", "outputBodyId", a, "outputBodyIdPrefix", b);
+      assert.match(refused.refusal, /are two names for one argument, and the two differ/);
+    }
+  });
+
   it("an id that is not there is no id", () => {
     assert.ok(!names.sameId(undefined, undefined));
     assert.ok(!names.hasId([{}], "a"));
@@ -700,15 +719,21 @@ describe("a file name is compared as the volume does (#392)", () => {
   });
 
   it("a file a body reads through its own name is kept when it is dropped under the other spelling", () => {
+    // On APFS the two spellings are one file, and the old compare deleted the file a body reads. On a
+    // volume that keeps them apart (ext4) they are two files, and the other one is kept too: whether a
+    // file is a body's is the volume's business, and one that might be is not removed, as in the Swift
+    // server. Both files are written, so the test tells the compare apart on either kind of volume.
     for (const [first, second] of sameSpellings) {
       useScene([]);
       const file = join(scene, `${first}.brep`);
+      const other = join(scene, `${second}.brep`);
       writeFileSync(file, "KEPT");
-      // On a volume that keeps the two spellings apart there is nothing to lose: it is another file.
-      const sameFileOnDisk = existsSync(join(scene, `${second}.brep`));
+      writeFileSync(other, "KEPT");
       sceneFiles.deleteUnnamed({ bodies: [{ id: "x", file: `${first}.brep` }] }, [`${second}.brep`]);
-      assert.equal(existsSync(file), true, `${spelled(first)} then ${spelled(second)} (one file: ${sameFileOnDisk})`);
+      assert.equal(existsSync(file), true, `${spelled(first)} then ${spelled(second)}: the body's file`);
+      assert.equal(existsSync(other), true, `${spelled(first)} then ${spelled(second)}: the file dropped`);
       rmSync(file, { force: true });
+      rmSync(other, { force: true });
     }
   });
 });

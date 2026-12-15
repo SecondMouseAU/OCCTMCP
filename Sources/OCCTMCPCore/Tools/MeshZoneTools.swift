@@ -120,7 +120,8 @@ public enum MeshZoneTools {
                 "\(bodyId)_zone\(mostZones - 1)", tool: "segment_mesh_zones",
                 made: "`registerZones` makes a body for each zone, and the id made for it, "
                     + "`<bodyId>_zone<n>`,",
-                instead: "Rename the body with `rename_body`, or leave `registerZones` out.")
+                instead: "Rename the body with `rename_body`, lower `registerCap`, or leave "
+                    + "`registerZones` out.")
         {
             return refusal
         }

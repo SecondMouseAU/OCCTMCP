@@ -32,6 +32,27 @@ struct CanonicalIDTests {
         "\(first.unicodeScalars.map(\.value)) then \(second.unicodeScalars.map(\.value))"
     }
 
+    @Test("an argument sent under both of its names agrees when the two are one id")
+    func oneSpellingAgrees() throws {
+        for (a, b) in try pairs("same") {
+            let agreed = try IDArguments.oneSpelling(
+                a, b, argument: "outputBodyId", olderArgument: "outputBodyIdPrefix")
+            #expect(agreed == a, "\(label(a, b))")
+        }
+        for (a, b) in try pairs("different") {
+            #expect(throws: (any Error).self, "\(label(a, b))") {
+                try IDArguments.oneSpelling(
+                    a, b, argument: "outputBodyId", olderArgument: "outputBodyIdPrefix")
+            }
+        }
+    }
+
+    @Test("a file name is lowercased a code point at a time, so a capital sigma ending a word is σ")
+    func lowercaseHasNoFinalSigma() {
+        // The Node server's fileKey does the same, where toLowerCase() of the whole name gives ς.
+        #expect("\u{391}\u{3A3}-1.brep".lowercased() == "\u{3B1}\u{3C3}-1.brep")
+    }
+
     @Test("the list is what Swift's own comparison says")
     func listAgreesWithSwift() throws {
         let same = try pairs("same")
