@@ -54,7 +54,8 @@ An id names the body's file (`<id>.brep`) and is the stem of the files and ids a
 (SecondMouseAU/OCCTMCP#382): `cannot be used as an id: <reason>`. The Node server took `../x` and moved
 the verb's file to `<scene>/../x.brep`, which a later `remove_body` deleted; both servers built the
 name of a new file from the id of `transform_body`, `heal_shape`, `apply_feature`, `boolean_op` and
-`mirror_or_pattern`, so `/../../x` wrote outside the scene directory. An id is refused when it:
+`mirror_or_pattern`, so in the Node server `/../../x` wrote outside the scene directory, and in the
+Swift server it failed after the work was done. An id is refused when it:
 
 | reason | why |
 |--------|-----|

@@ -206,7 +206,7 @@ struct BodyIDRuleTests {
             made: { _ in [] }),
     ]
 
-    @Test("every tool that takes an id refuses the ids the rule refuses, before anything is written")
+    @Test("every tool that takes an id refuses what the rule refuses, before anything is written")
     func refusals() async throws {
         let refused = try list().refused
         for tool in Self.tools {
@@ -262,7 +262,8 @@ struct BodyIDRuleTests {
                 let result = await tool.call(id, box, history)
                 #expect(result.isError, "\(tool.name) \(id): \(result.text)")
                 #expect(
-                    result.text.contains("cannot be used as an id"), "\(tool.name) \(id): \(result.text)")
+                    result.text.contains("cannot be used as an id"),
+                    "\(tool.name) \(id): \(result.text)")
             }
         }
         #expect(try box.contents() == before)
@@ -298,7 +299,8 @@ struct BodyIDRuleTests {
         return (text, result.isError == true)
     }
 
-    static let planeNormal = #""bodyId": "a", "kind": "mirror", "params": {"planeNormal": [1, 0, 0]}"#
+    static let planeNormal =
+        #""bodyId": "a", "kind": "mirror", "params": {"planeNormal": [1, 0, 0]}"#
 
     @Test("mirror_or_pattern takes outputBodyId, or the Node server's outputBodyIdPrefix")
     func eitherName() async throws {
@@ -307,7 +309,10 @@ struct BodyIDRuleTests {
         for (json, id) in [
             (#"{\#(Self.planeNormal), "outputBodyId": "one"}"#, "one"),
             (#"{\#(Self.planeNormal), "outputBodyIdPrefix": "two"}"#, "two"),
-            (#"{\#(Self.planeNormal), "outputBodyId": "three", "outputBodyIdPrefix": "three"}"#, "three"),
+            (
+                #"{\#(Self.planeNormal), "outputBodyId": "three", "outputBodyIdPrefix": "three"}"#,
+                "three"
+            ),
         ] {
             let result = try await mirror(json, in: box)
             #expect(!result.isError, "\(result.text)")
