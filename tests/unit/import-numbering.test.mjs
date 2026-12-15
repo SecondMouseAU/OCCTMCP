@@ -227,6 +227,17 @@ describe("import_file numbers past the ids the scene has (#378)", () => {
       ["one.stl", "two.stl"]);
   });
 
+  it("adds no body without an id, for a BREP whose name starts with a dot", async () => {
+    const hidden = source(".plate.brep");
+    for (const reply of [await verb.readBrep(hidden), await verb.importFile(hidden)]) {
+      assert.match(text(reply), /starts with a dot, so it gives the body no id/);
+    }
+    assert.deepEqual(readdirSync(scene), [], "nothing is written");
+
+    await verb.importFile(hidden, undefined, "plate");
+    assert.deepEqual(ids(), ["plate"]);
+  });
+
   it("leaves read_brep as it was: an id the scene has is skipped", async () => {
     await verb.readBrep(source("plate.brep"));
     const reply = text(await verb.readBrep(source("plate.brep")));

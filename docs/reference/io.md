@@ -83,6 +83,9 @@ server takes can fail in the Node server with `Shape is invalid or empty` until 
 { "added": [{ "bodyId": "bracket_0", "name": "bracket_0" }] }
 ```
 
+A BREP whose file name starts with a dot gives its body no id. The Node server refuses it without an
+`idPrefix` (or, on `read_brep`, a `bodyId`), and the Swift server refuses a leading dot in any id.
+
 **Ids.** Importing the same thing twice adds two sets of bodies. The Swift server calls its body
 `idPrefix` (`imported` when left out), then `idPrefix_1`, `idPrefix_2`. The Node server keeps the name
 `occtkit` gives: `<idPrefix>_0` for STEP, IGES, STL and OBJ (`imported_0` without an `idPrefix`), and

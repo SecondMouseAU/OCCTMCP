@@ -708,6 +708,13 @@ async function mergeStagedImport(
       return text(`${verb} did not emit a manifest at ${stagedManifestPath}.\n\n${r.stdout}`);
     }
     const staged = JSON.parse(await readFile(stagedManifestPath, "utf-8")) as Manifest;
+    // load-brep names a body by the file's name up to its first dot: nothing, when it starts with one.
+    if (staged.bodies.some((b) => b.id === "")) {
+      return text(
+        "The file's name starts with a dot, so it gives the body no id. Give one, with `bodyId` " +
+          "on read_brep or `idPrefix` on import_file."
+      );
+    }
 
     const importedIds: string[] = [];
     const conflicts: string[] = [];
