@@ -256,5 +256,8 @@ struct NewBodyAppearanceTests {
         #expect(try store.requireScene().bodies.compactMap(\.id) == ["moved"])
         let zoneFiles = try files(store).filter { $0.contains("_zone") }
         #expect(zoneFiles.isEmpty, "orphaned zone files: \(zoneFiles)")
+        // The zones of a body the scene no longer has are dropped again, not left pointing at it.
+        let recorded = ZonesStore(outputDir: directory(store)).read().zones
+        #expect(recorded.filter { $0.bodyId == source }.isEmpty, "zones left for \(source)")
     }
 }

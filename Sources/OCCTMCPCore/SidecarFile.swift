@@ -4,7 +4,7 @@
 // in this process or another, each take effect, and a file that is there and cannot be read is
 // reported and left as it is: a write never replaces what it could not read. The lock is only ever
 // taken last: nothing that holds it takes `manifest.lock`, so the two cannot wait for each other.
-// `annotations.json` has its own, older copy of this in `AnnotationsStore`.
+// `AnnotationsStore` keeps `annotations.json` the same way, through this type.
 
 import Foundation
 
@@ -21,7 +21,7 @@ public enum SidecarError: Error, LocalizedError, CustomStringConvertible, Equata
         switch self {
         case .unreadable(let sidecar, let path, let reason):
             return "The \(sidecar) file \(path) exists but could not be read (\(reason)). "
-                + "It was not modified."
+                + "It was not modified. Fix or delete the file to go on."
         case .lockTimeout(let sidecar, let path):
             return "Timed out waiting for the \(sidecar) lock \(path)."
         case .lockFailed(let path, let code):

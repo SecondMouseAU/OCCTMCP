@@ -161,7 +161,10 @@ struct SidecarLockTests {
             let call = Task(executorPreference: SingleThreadExecutor()) {
                 await runZoneWriter(writer, fixture)
             }
-            try await Task.sleep(for: .milliseconds(500))
+            // A segmentation computes before it comes to the lock, so it gets longer to be waiting
+            // there when the other writer's change lands: otherwise it could read that change
+            // without the lock and pass.
+            try await Task.sleep(for: writer == .segment ? .seconds(4) : .milliseconds(500))
             #expect(try bytes(fixture.zones.path) == before, "written while the lock was held")
             // What the other writer adds before it lets go.
             var theirs = try fixture.zones.load()
@@ -330,7 +333,9 @@ struct SidecarLockTests {
             result.text.hasPrefix(
                 "The zones file \(fixture.zones.path) exists but could not be read ("),
             "\(result.text)")
-        #expect(result.text.hasSuffix("It was not modified."), "\(result.text)")
+        #expect(
+            result.text.hasSuffix("It was not modified. Fix or delete the file to go on."),
+            "\(result.text)")
         #expect(try bytes(fixture.zones.path) == Data(content.utf8))
         // Nothing the refused call made: no zone bodies, no new files.
         #expect(try fixture.store.requireScene().bodies.compactMap(\.id).sorted() == ["box", "m"])
@@ -403,7 +408,9 @@ struct SidecarLockTests {
             message.hasPrefix(
                 "The provenance file \(fixture.provenancePath) exists but could not be read ("),
             "\(message)")
-        #expect(message.hasSuffix("It was not modified."), "\(message)")
+        #expect(
+            message.hasSuffix("It was not modified. Fix or delete the file to go on."),
+            "\(message)")
         #expect(try bytes(fixture.provenancePath) == Data(content.utf8))
         // `read` is for hosts: it answers empty and does not touch the file.
         #expect(await ProvenanceStore().read(outputDir: fixture.directory).isEmpty)

@@ -15,7 +15,7 @@ are kept, and a body's zones are replaced only by a `segment_mesh_zones` of that
 30 seconds answers `Timed out waiting for the zones lock <path>.` A `zones.json` that exists and cannot
 be read, because it does not decode or may not be opened, is left as it is, and the first read of it
 by a server fails the same way until it is mended or deleted: `The zones file <path> exists but could
-not be read (<reason>). It was not modified.` Which tools stop on it: `segment_mesh_zones` (before it
+not be read (<reason>). It was not modified. Fix or delete the file to go on.` Which tools stop on it: `segment_mesh_zones` (before it
 segments), `list_zones` and `clear_zones` always; `zone_continuity_sweep` and `fit_primitives` only
 with a `zoneId`, since without one they do not read the table; `detect_mesh_features` goes on, leaves
 out `containingZones` and says so in `warnings` (`containingZones omitted: The zones file ...`). A
@@ -44,7 +44,7 @@ Split a body's mesh into surface zones. Each zone gets a stable `zone:<bodyId>#<
 | `minRegionTriangles` | integer (≥ 1) | no | Regions smaller than this after growing + merging are dropped and counted in `truncatedTriangleCount`. Default 8. |
 | `maxZones` | integer (≥ 1) | no | Cap on returned zones; the largest are kept, the rest counted in `truncatedTriangleCount`. Default 64, tuned for simple parts: a many-featured/scanned mesh (e.g. a many-toothed gear) can leave 40%+ of the mesh uncovered at the default. If `truncatedTriangleCount` is non-trivial after a first call, raise this substantially (hundreds to low thousands for dense parts). |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the body's bbox diagonal. |
-| `registerZones` | boolean | no | If `true`, register each zone (up to `registerCap`, largest-first) as its own scene body `<bodyId>_zone<n>` (facet-shell BREP via `writeBREP(allowInvalid:)`, in a file `<bodyId>_zone<n>-<8 hex digits>.brep` of its own, so no other body's file is written over), named `<name> zone <n>` for the source's name as it is when the bodies are written (its id when it has none); a source removed or renamed meanwhile registers none (`Body not found: <id>. No zone bodies were registered.`). Default `false`. |
+| `registerZones` | boolean | no | If `true`, register each zone (up to `registerCap`, largest-first) as its own scene body `<bodyId>_zone<n>` (facet-shell BREP via `writeBREP(allowInvalid:)`, in a file `<bodyId>_zone<n>-<8 hex digits>.brep` of its own, so no other body's file is written over), named `<name> zone <n>` for the source's name as it is when the bodies are written (its id when it has none); a source removed or renamed meanwhile registers none, and its zones are dropped again (`Body not found: <id>. No zone bodies were registered.`). Default `false`. |
 | `registerCap` | integer (≥ 0) | no | Max zones to register as bodies when `registerZones` is `true`. Default 32. |
 | `render` | boolean | no | Render a categorical per-zone PNG with a legend. Default `true`. |
 | `renderPath` | string | no | Override the default render path (`<output_dir>/<bodyId>_zones.png`). |

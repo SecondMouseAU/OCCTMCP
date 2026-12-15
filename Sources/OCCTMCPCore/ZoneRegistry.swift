@@ -297,13 +297,14 @@ public struct ZonesStore: Sendable {
     }
 }
 
-/// In-memory zone cache over `<output_dir>/zones.json`, the source of truth.
+/// In-memory zone cache over `<output_dir>/zones.json`, which is what survives a restart.
 ///
 /// A fresh actor instance catches up from the sidecar once, on its first touch of a given output
 /// dir (a process restart, or the first call in a session): `loadSidecarIfNeeded` handles exactly
-/// that, gated on a one-shot `hasSynced` flag. Every mutation is read, made and written to the
-/// sidecar under `zones.lock` (SecondMouseAU/OCCTMCP#383), so what another server wrote since is
-/// kept, and the cache then holds the whole table as written. A sidecar that exists and cannot be
+/// that, gated on a one-shot `hasSynced` flag. Reads are answered from the cache after that, so a
+/// zone another server records later is not seen until this one writes. Every mutation is read,
+/// made and written to the sidecar under `zones.lock` (SecondMouseAU/OCCTMCP#383), so what another
+/// server wrote since is kept, and the cache then holds the whole table as written. A sidecar that exists and cannot be
 /// read is `SidecarError.unreadable`: it is not replaced, the cache is not changed, and the next
 /// call tries it again. This mirrors SelectionRegistry's shape (actor cache + parseable ids) plus
 /// Annotations' disk-sidecar persistence, one level up: SelectionRegistry never persists (a

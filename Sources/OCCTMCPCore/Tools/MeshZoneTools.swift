@@ -470,6 +470,10 @@ public enum MeshZoneTools {
                     for body in newBodies {
                         try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
                     }
+                    // A source that has gone leaves its zones pointing at nothing, so they go too.
+                    if case ManifestError.bodyNotFound = error {
+                        _ = try? await registry.clear(bodyId: bodyId, store: zonesStore)
+                    }
                     let reason = ToolText.manifestFailure(error).text
                     let stop = reason.hasSuffix(".") ? "" : "."
                     return .init(

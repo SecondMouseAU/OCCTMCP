@@ -696,8 +696,8 @@ Both servers give every new body the colour and name its source has when the bod
 and the zone bodies `segment_mesh_zones` registers (named `<source name> zone <n>`); it carries the
 roughness and metallic too, which the Node server's new bodies do not have. A source that has gone,
 or has another id because of a `rename_body`, leaves nothing written, as above: the call answers
-`Body not found: <id>` (`segment_mesh_zones` adds `No zone bodies were registered.`; its zones stay
-in `zones.json`).
+`Body not found: <id>` (`segment_mesh_zones` adds `No zone bodies were registered.`, and drops the
+body's zones from `zones.json` again).
 
 The Node server also adds all of a pattern's bodies or none of them.
 
