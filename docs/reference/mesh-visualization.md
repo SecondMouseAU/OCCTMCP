@@ -150,7 +150,7 @@ Headless Metal render of the current scene (or a named subset of bodies) to a PN
 }
 ```
 
-**Notes** — Pass the same `options.camera` / `width` / `height` values to `pick_surface_point` so pixel coordinates map to the same ray. Annotation overlays read from `annotations.json` in the output directory.
+**Notes**: Pass the same `options.camera` / `width` / `height` values to `pick_surface_point` so pixel coordinates map to the same ray. Annotation overlays read from `annotations.json` in the output directory. If that file exists and cannot be read, the bodies are rendered without overlays and the result ends with `Warning: no annotations drawn.` and the reason.
 
 **Drives** — `OCCTSwiftViewport` `OffscreenRenderer`; `OCCTSwiftTools` Shape → `ViewportBody` bridge; `AnnotationsRenderer` for sidecar overlays.
 

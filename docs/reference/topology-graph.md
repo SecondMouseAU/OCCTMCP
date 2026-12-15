@@ -58,9 +58,11 @@ Compact a BREP's topology graph (drops unreferenced nodes); writes the rebuilt s
 
 **Returns** — Confirmation that the compacted shape was written to `output_path`, plus node counts before and after.
 
-On the Swift server `output_path` may be `brep_path`, or a scene body's file: it is replaced whole,
-in turn with the other edits of that file (see
-[Changes made while a tool runs](core.md#changes-made-while-a-tool-runs)).
+`output_path` may be `brep_path`, or a scene body's file. A body's file is replaced as an in-place
+edit replaces it: whole, only if nothing changed it during the run, with the manifest written so that
+the viewport reloads, and only for a BREP body (see
+[Changes made while a tool runs](core.md#changes-made-while-a-tool-runs)). The Swift server also
+takes its turn with the other edits of that file, and replaces any other `output_path` whole.
 
 **Example**
 
@@ -93,8 +95,7 @@ Deduplicate shared surface/curve geometry in a BREP's topology graph; writes the
 
 **Returns** — Confirmation that the deduplicated shape was written to `output_path`.
 
-As for `graph_compact`, the Swift server replaces `output_path` whole, in turn with the other edits
-of that file.
+`output_path` is treated as for [`graph_compact`](#graph_compact).
 
 **Example**
 

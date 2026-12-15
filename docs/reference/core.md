@@ -652,9 +652,17 @@ again.` The result is written beside the file and renamed over it under `manifes
 never sees part of a body. The manifest is written after the file: if that write then fails, the
 Swift server's error says the body file was already rewritten, so the call is not one to run again.
 
-The Swift server's `graph_compact` and `graph_dedup` also replace `output_path` whole, but do not
-check what it held: aimed at a body's file, they write over a change another process made during the
-run.
+`graph_compact` and `graph_dedup` follow the same rules when `output_path` names a body's file, in
+both servers ([#377](https://github.com/SecondMouseAU/OCCTMCP/issues/377)): the file is replaced
+only while the body still has it and it holds what it held when the call began, the manifest is
+written so that the viewport reloads, and a body that is not BREP is refused. A symlink to the file,
+and another spelling of its name on a volume that ignores case, are that file. An `output_path` that
+a body takes while the tool runs is refused with `<path> became the file of body "<id>" while the
+tool ran. Nothing was written: run it again.`
+
+`export_scene` never writes over a body's file, by any name, a hard link included: it answers
+`export_scene: outputPath is the file of body "<id>". ...` and writes nothing. It looks before it
+writes, so a path that becomes a body's file while the export runs is not caught.
 
 The Swift server also runs the calls that edit one file one at a time, so overlapping calls in one
 server each take effect: two `transform_body` calls on one body move it
