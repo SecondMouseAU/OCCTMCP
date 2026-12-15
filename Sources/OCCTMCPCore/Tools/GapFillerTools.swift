@@ -61,18 +61,23 @@ public enum GapFillerTools {
         let id = primitiveId ?? "bbox_\(bodyId)"
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let sidecar = AnnotationsStore(outputDir: outputDir)
-        var doc = sidecar.read()
-        doc.primitives.removeAll { $0.id == id }
-        doc.primitives.append(
-            .init(
-                id: id, kind: "boundingBox",
-                params: [
-                    "bodyId": .string(bodyId),
-                    "min": .array(minP.map { .number($0) }),
-                    "max": .array(maxP.map { .number($0) }),
-                ]
-            ))
-        if let failure = AnnotationsTools.writeFailure(sidecar, doc) { return failure }
+        let box = PrimitiveAnnotation(
+            id: id, kind: "boundingBox",
+            params: [
+                "bodyId": .string(bodyId),
+                "min": .array(minP.map { .number($0) }),
+                "max": .array(maxP.map { .number($0) }),
+            ]
+        )
+        if let failure = AnnotationsTools.update(
+            sidecar,
+            { doc in
+                doc.primitives.removeAll { $0.id == id }
+                doc.primitives.append(box)
+            })
+        {
+            return failure
+        }
         return IntrospectionTools.encode(
             BoundingBoxResult(
                 primitiveId: id,
@@ -118,8 +123,7 @@ public enum GapFillerTools {
         )
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let sidecar = AnnotationsStore(outputDir: outputDir)
-        var doc = sidecar.read()
-        var primitiveIds: [String] = []
+        var markers: [PrimitiveAnnotation] = []
 
         func registerOverlay(bodyId: String, color: [Double], suffix: String) {
             // Look up the body's bbox from the live manifest, for
@@ -142,11 +146,9 @@ public enum GapFillerTools {
                 bb.max.y - bb.min.y,
                 bb.max.z - bb.min.z,
             ]
-            let id = "diff_\(suffix)_\(bodyId)"
-            doc.primitives.removeAll { $0.id == id }
-            doc.primitives.append(
+            markers.append(
                 .init(
-                    id: id, kind: "diffMarker",
+                    id: "diff_\(suffix)_\(bodyId)", kind: "diffMarker",
                     params: [
                         "bodyId": .string(bodyId),
                         "fate": .string(suffix),
@@ -155,7 +157,6 @@ public enum GapFillerTools {
                         "color": .array(color.map { .number($0) }),
                     ]
                 ))
-            primitiveIds.append(id)
         }
 
         let green: [Double] = [0.2, 0.85, 0.2, 0.5]
@@ -168,14 +169,24 @@ public enum GapFillerTools {
         }
         for id in diff.fileChanged { registerOverlay(bodyId: id, color: yellow, suffix: "filechg") }
 
-        if let failure = AnnotationsTools.writeFailure(sidecar, doc) { return failure }
+        if let failure = AnnotationsTools.update(
+            sidecar,
+            { doc in
+                for marker in markers {
+                    doc.primitives.removeAll { $0.id == marker.id }
+                    doc.primitives.append(marker)
+                }
+            })
+        {
+            return failure
+        }
         return IntrospectionTools.encode(
             DiffOverlayResult(
                 added: diff.added,
                 removed: diff.removed,
                 appearanceChanged: diff.appearanceChanged.map(\.id),
                 fileChanged: diff.fileChanged,
-                primitiveIds: primitiveIds
+                primitiveIds: markers.map(\.id)
             ))
     }
 

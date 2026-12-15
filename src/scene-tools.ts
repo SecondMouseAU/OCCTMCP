@@ -1,11 +1,12 @@
 import { readFile, writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
-import { join, resolve } from "path";
+import { isAbsolute, join, resolve } from "path";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
 import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
-import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
+import { bodiesWrittenBy, requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
+import { emptyIdRefusal } from "./id-arguments.js";
 import { clearHistory, history } from "./scene-history.js";
 
 export { clearHistory, snapshotScene } from "./scene-history.js";
@@ -92,6 +93,8 @@ export async function renameBody(
   bodyId: string,
   newBodyId: string
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(newBodyId, "rename_body", "newBodyId", "Give the body's new id.");
+  if (empty !== undefined) return text(empty);
   const refusal = await updateManifest<Manifest>((now) => {
     const body = requireBody(now, bodyId);
     if (now.bodies.some((b) => b.id === newBodyId)) {
@@ -257,11 +260,19 @@ function swiftStringLiteral(s: string): string {
 /** The limit on one export once the script workspace is built: compiling the script and writing the file. */
 export const EXPORT_RUN_TIMEOUT_MS = 180_000;
 
-/** The scene's bodies an export takes, or the result that says why there are none to take. */
-async function bodiesToExport(bodyIds?: string[]): Promise<Body[] | ToolResult> {
+/** The scene's bodies an export takes, or the result that says why it takes none. */
+async function bodiesToExport(outputPath: string, bodyIds?: string[]): Promise<Body[] | ToolResult> {
   if (!existsSync(manifestPath())) return noScene();
 
   const m = await readManifest();
+  // An export is not an edit of a body, so it never writes over one's file (#377).
+  const [written] = bodiesWrittenBy(m, outputPath, { hardLinks: true });
+  if (written) {
+    return text(
+      `export_scene: outputPath is the file of body "${written.id ?? written.file}". An export ` +
+        "does not write over a body's file: give another outputPath. Nothing was written."
+    );
+  }
   let bodies = m.bodies;
   if (bodyIds && bodyIds.length > 0) {
     const idSet = new Set(bodyIds);
@@ -311,10 +322,12 @@ function exportScript(
 
 export async function exportScene(
   format: string,
-  outputPath: string,
+  requestedPath: string,
   bodyIds?: string[],
   limits: ScriptLimits = {}
 ): Promise<ToolResult> {
+  // Absolute, so that the path checked here is the one the script writes: it runs elsewhere.
+  const outputPath = isAbsolute(requestedPath) ? requestedPath : resolve(requestedPath);
   const fmt = format.toLowerCase();
   const exporter = EXPORTERS[fmt];
   if (!exporter) {
@@ -323,7 +336,7 @@ export async function exportScene(
     );
   }
   // Checked before anything is built or waited for, so a call that cannot work is answered at once.
-  const asCalled = await bodiesToExport(bodyIds);
+  const asCalled = await bodiesToExport(outputPath, bodyIds);
   if (!Array.isArray(asCalled)) return asCalled;
 
   const scriptPath = tempScriptPath();
@@ -332,7 +345,9 @@ export async function exportScene(
     const oc = await resolveOcctkit();
     return await withScriptLock(async (lockFd) => {
       // Read again in this call's turn: a script run it waited for may have replaced the scene.
-      const bodies = await bodiesToExport(bodyIds);
+      // The script writes outside manifest.lock, so a path that becomes a body's file from here
+      // on is not caught.
+      const bodies = await bodiesToExport(outputPath, bodyIds);
       if (!Array.isArray(bodies)) return bodies;
       await writeFile(scriptPath, exportScript(bodies, outputPath, exporter), "utf-8");
 

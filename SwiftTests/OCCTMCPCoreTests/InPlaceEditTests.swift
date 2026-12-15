@@ -231,8 +231,8 @@ struct InPlaceEditTests {
 
         let graph = Task(executorPreference: SingleThreadExecutor()) {
             tool == "graph_compact"
-                ? await AnalysisTools.graphCompact(brepPath: pipe, outputPath: file)
-                : await AnalysisTools.graphDedup(brepPath: pipe, outputPath: file)
+                ? await AnalysisTools.graphCompact(brepPath: pipe, outputPath: file, store: store)
+                : await AnalysisTools.graphDedup(brepPath: pipe, outputPath: file, store: store)
         }
         // Opening for writing succeeds only once the tool has the pipe open.
         var writer: Int32 = -1
@@ -308,9 +308,9 @@ struct InPlaceEditTests {
         try await expectReplaced(path("out", store)) {
             tool == "graph_compact"
                 ? await AnalysisTools.graphCompact(
-                    brepPath: path("in", store), outputPath: path("out", store))
+                    brepPath: path("in", store), outputPath: path("out", store), store: store)
                 : await AnalysisTools.graphDedup(
-                    brepPath: path("in", store), outputPath: path("out", store))
+                    brepPath: path("in", store), outputPath: path("out", store), store: store)
         }
         #expect(try staged(store).isEmpty)
     }
@@ -327,8 +327,10 @@ struct InPlaceEditTests {
         let out = "\(directory(store))/\(output)"
         let result =
             tool == "graph_compact"
-            ? await AnalysisTools.graphCompact(brepPath: path("in", store), outputPath: out)
-            : await AnalysisTools.graphDedup(brepPath: path("in", store), outputPath: out)
+            ? await AnalysisTools.graphCompact(
+                brepPath: path("in", store), outputPath: out, store: store)
+            : await AnalysisTools.graphDedup(
+                brepPath: path("in", store), outputPath: out, store: store)
         #expect(result.isError)
         #expect(result.text.contains("Failed to write BREP at"), "\(result.text)")
         #expect(result.text.contains(output), "\(result.text)")

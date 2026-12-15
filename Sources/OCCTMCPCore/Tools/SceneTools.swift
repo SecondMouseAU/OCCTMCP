@@ -135,6 +135,12 @@ public enum SceneTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let refusal = IDArguments.emptyRefusal(
+            newBodyId, tool: "rename_body", argument: "newBodyId",
+            instead: "Give the body's new id.")
+        {
+            return refusal
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
 

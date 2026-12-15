@@ -30,7 +30,7 @@ Apply a single parametric feature (hole, fillet, chamfer, extrude, revolve, thre
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | ID of the target body in the scene. |
 | `feature` | object | yes | FeatureSpec object with a `kind` discriminator. See OCCTSwift/Sources/OCCTSwift/FeatureReconstructor.swift for the schema. |
-| `outputBodyId` | string | no | If provided, the result is added as a new body under this ID; otherwise the source body is replaced in place. |
+| `outputBodyId` | string | no | If provided, the result is added as a new body under this ID; otherwise the source body is replaced in place. An empty string is [refused](README.md). |
 
 **Returns**: A report with `outputPath`, `inPlace`, `bodyId`, `outputBodyId`, `fulfilled`, `skipped` and `annotations`. `fulfilled` names the feature's `id`, or `@feature` for one sent without an `id`. A feature that cannot be applied is an error that says why, and the body and the scene are left as they were; an unknown `kind` is an error that lists the kinds. A point or direction of the wrong length or type (`axis_point` with two numbers, a profile point with three) is an error that names the field. So is a field the `kind` needs that is left out or sent as `null` (`` `feature.diameter` is required for kind "hole". ``), and a number or string of another type (`` `feature.radius` must be a number, got a string. ``). With several such fields, one is named per call.
 
@@ -82,7 +82,7 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 | `rotateEulerXyz` | number[3] | no | Euler rotation `[rx, ry, rz]` in radians applied X→Y→Z. |
 | `scale` | number | no | Uniform scale factor, about the origin, applied after `translate` and the rotations. Swift server: not `0` and not infinite or NaN (an error that names `scale`); a negative number scales by its magnitude and also reflects the body through the origin. |
 | `inPlace` | boolean | no | If true, replaces the body in place (the default when `outputBodyId` is omitted). `false` needs an `outputBodyId`. |
-| `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. Does not go with `inPlace: true`. |
+| `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. Does not go with `inPlace: true`. Not empty. |
 
 `inPlace` and `outputBodyId` both say where the result goes. In both servers:
 
@@ -94,6 +94,8 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 | `true` | an id | Refused, and nothing is written (SecondMouseAU/OCCTMCP#366). To replace the source, leave `outputBodyId` out; to keep it, leave `inPlace` out or send `false`. Before this the source was replaced and no body of that id was made. |
 | `false` | left out | Refused, and nothing is written. |
 | `false` | an id | A new body is added; the source is kept. |
+| left out or `true` | `""` | Refused as an empty id, and nothing is written (SecondMouseAU/OCCTMCP#373). Before this the Swift server added a body whose id was `""` when `inPlace` was left out, and replaced the source when it was `true`; the Node server replaced the source. |
+| `false` | `""` | Refused as `false` with `outputBodyId` left out is. |
 
 A new body's `outputBodyId` must be one the scene does not have, so the source's own id is refused.
 
@@ -152,7 +154,7 @@ Boolean set operation (union / subtract / intersect / split) between two scene b
 | `op` | string | yes | Operation: `"union"`, `"subtract"`, `"intersect"`, or `"split"`. |
 | `aBodyId` | string | yes | ID of the first (base) body. |
 | `bBodyId` | string | yes | ID of the second (tool) body. |
-| `outputBodyId` | string | no | ID for the result body. Defaults to `<op>-<aBodyId>-<bBodyId>`. An id the scene already has is refused, except an input's id when `removeInputs` is true. |
+| `outputBodyId` | string | no | ID for the result body. Defaults to `<op>-<aBodyId>-<bBodyId>`. An id the scene already has is refused, except an input's id when `removeInputs` is true. So is an empty string. |
 | `removeInputs` | boolean | no | If true, removes `aBodyId` and `bBodyId` from the scene after the operation, so the result may take the id of either (SecondMouseAU/OCCTMCP#364). |
 
 **Returns**: Updated scene manifest. Errors from OCCT (non-manifold inputs, no intersection, etc.) are returned as an error string.
@@ -203,7 +205,7 @@ Mirror a body through a plane, or create a linear or circular pattern, producing
 | `bodyId` | string | yes | ID of the source body to mirror or copy. |
 | `kind` | string | yes | Pattern type: `"mirror"`, `"linear"`, or `"circular"`. |
 | `params` | object | yes | Kind-specific parameters. Mirror: `planeNormal` (required), `planeOrigin` (optional). Linear: `direction`, `spacing`, `count`. Circular: `axisOrigin`, `axisDirection`, `totalCount`, `totalAngle` (optional, radians; omitted is a full circle, divided equally). A partial `totalAngle` steps the copies in `totalCount - 1` equal steps, so the last copy lands at that angle; before OCCTSwift 4.0.0 it stopped one step short. On the Swift server `count` and `totalCount` are whole numbers from 1 to 10000. |
-| `outputBodyId` | string | no | ID for the result body. |
+| `outputBodyId` | string | no | ID for the result body, `<kind>-<bodyId>` when left out; not empty. The Node server takes `outputBodyIdPrefix` instead and numbers its bodies from it. |
 
 **Returns**: Updated scene manifest with the new pattern body added. For mirrors, the mirror plane is written to `provenance.json` in the output directory so [`find_correspondences`](selection.md#find_correspondences) can recover the transform automatically.
 

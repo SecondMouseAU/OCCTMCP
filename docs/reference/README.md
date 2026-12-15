@@ -43,6 +43,13 @@ member (`apply_feature`'s `feature`, which OCCTSwift decodes, does
 take the default: `signMode`, `samplingDensity`, `set_assembly_metadata`'s `scope`, `import_file`'s
 `format` and `options.background`.
 
+**Empty ids.** An empty string is not a way to leave out the id of a body a tool is to make: both
+servers refuse it, naming the argument, and write nothing (SecondMouseAU/OCCTMCP#373). This is
+`outputBodyId` on `apply_feature`, `transform_body`, `boolean_op`, `mirror_or_pattern` (the Node
+server calls it `outputBodyIdPrefix`) and `heal_shape`, `newBodyId` on `rename_body`, `bodyId` on
+`read_brep` and `idPrefix` on `import_file`. Before this a server replaced the source body, or gave a
+body the id `""`.
+
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.
 - [README tool table](https://github.com/SecondMouseAU/OCCTMCP#mcp-tools): the one-line catalog.

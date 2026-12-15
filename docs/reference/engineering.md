@@ -110,7 +110,7 @@ Heal imported or non-watertight geometry via OCCT ShapeFix; returns before/after
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | ID of the body to heal in place. |
-| `outputBodyId` | string | no | If provided, the healed result is stored under this new ID and the original body is left unchanged. |
+| `outputBodyId` | string | no | If provided, the healed result is stored under this new ID and the original body is left unchanged. An empty string is [refused](README.md). |
 
 **Returns**: JSON object with `before` and `after` sections each containing validity flags and face/edge/vertex counts, plus a `topologyPreserved` boolean. Returns an error string if the body is not found or healing fails.
 

@@ -25,7 +25,7 @@ Add a `.brep` file from disk to the scene as a new body.
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `inputPath` | string | yes | Path to the `.brep` file to load. |
-| `bodyId` | string | no | ID to assign in the scene manifest; auto-generated if omitted (the Swift server uses the file name without its extension). On the Swift server the id names the body's file, so it must not be empty, start with a dot or contain `/`; the error says so. |
+| `bodyId` | string | no | ID to assign in the scene manifest; auto-generated if omitted (the Swift server uses the file name without its extension). Not empty, in both servers. On the Swift server the id names the body's file, so it must not start with a dot or contain `/` either; the error says so. |
 | `color` | number[] | no | RGB or RGBA colour for the body (values 0–1). |
 | `allowInvalid` | boolean | no | Load a topologically invalid / loose-face shape as-is (skip the validity write-gate) so `compute_metrics` / `measure_deviation` / `validate_geometry` can run on an in-progress reconstruction. Default `false`. |
 
@@ -45,9 +45,9 @@ A file that parses but holds nothing with a bounding box (an empty or null shape
 ```
 
 Both servers add the body under `manifest.lock`, to the scene as it is then, so an import does not
-write over what another call or server did meanwhile. The Node server skips a body whose id the scene
-already has, gives a body file a new name when the name is taken, and creates the output directory
-when it is not there.
+write over what another call or server did meanwhile. The Node server's `read_brep` skips a body
+whose id the scene already has (its `import_file` [numbers it](#import_file)). The Node server gives a
+body file a new name when the name is taken, and creates the output directory when it is not there.
 
 **Notes**: Set `allowInvalid: true` when loading a mesh-reconstructed solid that has open shells or non-manifold edges; the shape is added as-is so you can immediately call `validate_geometry` to inspect its defects or `measure_deviation` to certify it against a reference mesh. The validity gate is re-applied on the next `export_scene` call. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
@@ -57,7 +57,9 @@ when it is not there.
 
 Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shape as a single body.
 
-**Server:** Swift (STL / OBJ mesh formats are Swift-only)
+**Server:** Swift + Node. The Node server runs `occtkit import`, which skips the validity check only
+with `allowInvalid: true`; the Swift server skips it for every STL and OBJ. So an OBJ mesh the Swift
+server takes can fail in the Node server with `Shape is invalid or empty` until `allowInvalid` is set.
 
 **Parameters**
 
@@ -65,7 +67,7 @@ Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shap
 |------|------|:--------:|-------------|
 | `inputPath` | string | yes | Path to the file to import. |
 | `format` | `"auto"` \| `"step"` \| `"iges"` \| `"brep"` \| `"stl"` \| `"obj"` | no | File format; defaults to `"auto"`, inferred from extension (`.step`/`.stp`, `.iges`/`.igs`, `.brep`/`.brp`, `.stl`, `.obj`). An explicit `format` **overrides** the extension sniff. |
-| `idPrefix` | string | no | Prefix for auto-generated body IDs when the file contains multiple parts. On the Swift server, like a `bodyId`, it must not be empty, start with a dot or contain `/`. |
+| `idPrefix` | string | no | Prefix for auto-generated body IDs when the file contains multiple parts. Not empty, in both servers. On the Swift server, like a `bodyId`, it must not start with a dot or contain `/` either. |
 | `allowInvalid` | boolean | no | Import a topologically invalid / loose-face shape as-is (skip the validity write-gate) so the analysis tools can measure an in-progress reconstruction. Default `false`. |
 
 **Returns**: The scene manifest entries for all bodies added, each with its `bodyId`. Returns an error if the format is unrecognised or import fails.
@@ -80,6 +82,18 @@ Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shap
 // example result
 { "added": [{ "bodyId": "bracket_0", "name": "bracket_0" }] }
 ```
+
+A BREP whose file name starts with a dot gives its body no id. The Node server refuses it without an
+`idPrefix` (or, on `read_brep`, a `bodyId`), and the Swift server refuses a leading dot in any id.
+
+**Ids.** Importing the same thing twice adds two sets of bodies. The Swift server calls its body
+`idPrefix` (`imported` when left out), then `idPrefix_1`, `idPrefix_2`. The Node server keeps the name
+`occtkit` gives: `<idPrefix>_0` for STEP, IGES, STL and OBJ (`imported_0` without an `idPrefix`), and
+`idPrefix` or the file's name for a BREP. When the scene has that id it takes the next number:
+`imported_1`, `imported_2`; `part_1` for a BREP. A STEP assembly imported with `preserveAssembly`
+moves all of its numbers up together when the scene has any of them, that of a tree node with no body
+included, and the report's `addedBodyIds` and `assembly` tree carry the ids the scene got. Before SecondMouseAU/OCCTMCP#378 the Node server skipped a second import and added
+nothing.
 
 **Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. STEP assemblies with multiple solids produce one body per solid, each prefixed with `idPrefix`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
@@ -102,10 +116,12 @@ Export the current scene (or a named subset of bodies) to STEP / IGES / BREP / S
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `format` | `"step"` \| `"iges"` \| `"brep"` \| `"stl"` \| `"obj"` \| `"gltf"` \| `"glb"` | yes | Output format. |
-| `outputPath` | string | yes | Destination file path (must be writable). |
+| `outputPath` | string | yes | Destination file path (must be writable). Not the file of a scene body. |
 | `bodyIds` | string[] | no | Subset of body IDs to export; omit to export the entire scene. |
 
 **Returns**: Confirmation with the written `outputPath` and the list of body IDs exported. Returns an error if no scene bodies exist or the path is not writable.
+
+An `outputPath` that is the file of a scene body, whether or not that body is exported, is refused and nothing is written ([#377](https://github.com/SecondMouseAU/OCCTMCP/issues/377)): an export is not an edit, and would write into the file a viewer is reading. A symlink or hard link to the file, and another spelling of its name on a volume that ignores case, are that file. The Node server resolves a relative `outputPath` against its own working directory.
 
 **Example**
 

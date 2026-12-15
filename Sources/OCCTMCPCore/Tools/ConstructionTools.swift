@@ -72,6 +72,12 @@ public enum ConstructionTools {
                 "transform_body: `outputBodyId` is required when `inPlace` is false.",
                 isError: true)
         }
+        if let refusal = IDArguments.emptyRefusal(
+            options.outputBodyId, tool: "transform_body", argument: "outputBodyId",
+            instead: IDArguments.replaceOrAdd)
+        {
+            return refusal
+        }
         // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
         if options.inPlace == true, namesOutput {
             return .init(
@@ -255,6 +261,13 @@ public enum ConstructionTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let refusal = IDArguments.emptyRefusal(
+            outputBodyId, tool: "boolean_op", argument: "outputBodyId",
+            instead: "Give the result an id, or leave `outputBodyId` out for "
+                + "`<op>-<aBodyId>-<bBodyId>`.")
+        {
+            return refusal
+        }
         // With `removeInputs` this deletes the inputs' files, so it takes its turn with the edits
         // of them: one that started first is then in the result (#371).
         let turns =
@@ -499,6 +512,12 @@ public enum ConstructionTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let refusal = IDArguments.emptyRefusal(
+            outputBodyId, tool: "mirror_or_pattern", argument: "outputBodyId",
+            instead: "Give the result an id, or leave `outputBodyId` out for `<kind>-<bodyId>`.")
+        {
+            return refusal
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {

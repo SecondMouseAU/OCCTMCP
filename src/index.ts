@@ -853,7 +853,8 @@ server.tool(
 server.tool(
   "inspect_assembly",
   "Walk an XCAF assembly hierarchy: components, instances, names, colors, " +
-    "materials, transforms. Pass either a scene bodyId or an inputPath: the file's " +
+    "materials, transforms. Pass either a scene bodyId or an inputPath (both together " +
+    "are refused): the file's " +
     "extension decides the answer either way, and a bodyId reads that body's own file. " +
     "A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly " +
     "body gives the whole tree, which can be large (pass depth to cut it); a .brep file " +

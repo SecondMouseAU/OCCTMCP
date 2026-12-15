@@ -172,11 +172,16 @@ public enum RenderPreviewTool {
         // instead, so OffscreenRenderer can render leader/arrow/label
         // in a 2D overlay pass with proper text.
         var measurements: [ViewportMeasurement] = []
+        // The picture is still made when the sidecar cannot be read, and the answer says so (#376).
+        var warning = ""
         if options.renderAnnotations {
-            let sidecar = AnnotationsStore(outputDir: outputDir).read()
-            let overlays = AnnotationsRenderer.bodies(from: sidecar)
-            bodies.append(contentsOf: overlays)
-            measurements = AnnotationsRenderer.measurements(from: sidecar)
+            do {
+                let sidecar = try AnnotationsStore(outputDir: outputDir).load()
+                bodies.append(contentsOf: AnnotationsRenderer.bodies(from: sidecar))
+                measurements = AnnotationsRenderer.measurements(from: sidecar)
+            } catch {
+                warning = "\nWarning: no annotations drawn. \(error.localizedDescription)"
+            }
         }
 
         guard let renderer = RendererAccess.make() else {
@@ -205,7 +210,7 @@ public enum RenderPreviewTool {
                     height: options.height,
                     mimeType: "image/png"
                 )
-            ).also(extra: "\nFile size: \(size) bytes")
+            ).also(extra: "\nFile size: \(size) bytes" + warning)
         } catch {
             return .init("Render failed: \(error.localizedDescription)", isError: true)
         }

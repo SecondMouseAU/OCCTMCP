@@ -10,6 +10,15 @@ These tools write to (or read from) the `annotations.json` sidecar in the output
 overlays are rendered when you call [`render_preview`](mesh-visualization.md#render_preview). Every
 tool in this family is **Swift only** — the Node server does not expose them.
 
+Every change to the sidecar is read, made and written under `annotations.lock` beside it, so calls
+that overlap, in one server or in several, each take effect
+([#376](https://github.com/SecondMouseAU/OCCTMCP/issues/376)). A call that cannot have the lock
+within 30 seconds answers `Timed out waiting for the annotations lock <path>.` A sidecar that exists
+and cannot be read, because it does not decode or may not be opened, is left as it is: a call that
+would change it, and `list_annotations`, answer `Annotations file <path> exists but could not be read
+(<reason>). It was not modified.` Fix or delete the file to go on. Another program that writes the
+file should hold an `flock` on `annotations.lock` while it does.
+
 ## Tools
 
 - [`add_dimension`](#add_dimension) · [`add_scene_primitive`](#add_scene_primitive) · [`auto_dimension`](#auto_dimension) · [`show_bounding_box`](#show_bounding_box) · [`diff_overlay`](#diff_overlay) · [`remove_scene_annotation`](#remove_scene_annotation) · [`list_annotations`](#list_annotations)
@@ -244,7 +253,7 @@ Read the `annotations.json` sidecar and return its full contents — both dimens
 
 No parameters.
 
-**Returns** — `{ dimensions: [...], primitives: [...] }` — the raw sidecar arrays. Returns empty arrays if the file does not exist yet.
+**Returns**: `{ dimensions: [...], primitives: [...] }`, the raw sidecar arrays. Returns empty arrays if the file does not exist yet, and an error if it exists and cannot be read.
 
 **Example**
 
