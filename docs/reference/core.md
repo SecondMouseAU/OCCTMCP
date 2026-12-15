@@ -733,18 +733,24 @@ and a link that no body reads through is removed and leaves what it points at. `
 cleanup of the previous scene follows the same rule, under the same lock hold as the manifest swap.
 
 Neither server deletes a file that is not inside the scene directory, or one of the files the scene
-keeps (`manifest.json`, `annotations.json` and the other sidecars), however a manifest names it
+keeps (`manifest.json`, `annotations.json` and the other sidecars, any file inside `highlight_requests/`,
+and a graph's SQLite export), however a manifest names it
 ([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)): a manifest that another program, or
 an older server, wrote can say `"file": "../x.brep"`. Where a file is is the directory its entry is in,
-with links followed, so `sub/../a.brep` is inside, a file behind a link to a directory outside is not,
-and a link inside the scene that points outside is an entry of the scene, which goes and leaves what it
-points at. The body is removed from the manifest all the same, and the answer says which file stayed
+with links followed and a name looked up as the kernel does, so `sub/../a.brep` is inside, `link/../x.brep`
+is in the parent of what `link` points at, a name through a directory that is not there is nothing, a
+file behind a link to a directory outside is not inside, and a link inside the scene that points outside
+is an entry of the scene, which goes and leaves what it points at. A sidecar is known by its name, in
+any case, or by being the same entry on the volume (a name the volume folds to it, a hard link). The
+body is removed from the manifest all the same, and the answer says which file stayed
 and why, in the same words in both servers, one sentence per file: `Could not remove ../x.brep, a file
 of a removed body: it is not inside the scene directory, so it was left alone.` A file the scene keeps
 reads `it is a file the scene keeps, so it was left alone`, and a delete that the system refuses gives
 its reason (`Permission denied`) in the same sentence. `remove_body`, `clear_scene` and `boolean_op`
 with `removeInputs` (`a removed input`) say it after their own answer, and `execute_script` among the
-run's warnings (`a file of the previous scene`). A file that is already gone is not named. The Node
+run's warnings (`a file of the previous scene`). A file that is already gone is not named, and a file
+that two bodies name is named once. The system's reason is its `strerror` text, which the Node server
+words as the Swift server does for the errors a delete meets (`File name too long`). The Node
 server used to ignore a failed delete without a word.
 
 Both servers give every new body the colour and name its source has when the body is written, so a
