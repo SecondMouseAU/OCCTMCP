@@ -85,6 +85,40 @@ public struct ManifestStore: Sendable {
         willWrite: ((_ data: Data) throws -> Void)? = nil,
         _ transform: (_ current: ScriptManifest?) throws -> ScriptManifest
     ) throws -> ScriptManifest {
+        try update(willWrite: willWrite, written: { _ in }, transform)
+    }
+
+    /// `update` for a tool's change to the scene.
+    ///
+    /// The manifest it replaces goes to `history` only once the write has succeeded, so a call
+    /// that is refused or fails records nothing. `transform` passes `drop` the file of each body
+    /// it takes out. Those are deleted after the write and before the lock is let go, so that no
+    /// writer has taken one of the names meanwhile, and a file a body of the written manifest
+    /// still names is kept (SecondMouseAU/OCCTMCP#375).
+    @discardableResult
+    func change(
+        recordingIn history: SceneHistory,
+        isolation: isolated (any Actor)? = #isolation,
+        _ transform: (_ current: ScriptManifest?, _ drop: (String) -> Void) throws -> ScriptManifest
+    ) async throws -> ScriptManifest {
+        var replaced: ScriptManifest?
+        var dropped: [String] = []
+        let written = try update(
+            willWrite: nil, written: { deleteUnnamed(dropped, in: $0) }
+        ) { current in
+            replaced = current
+            return try transform(current) { dropped.append($0) }
+        }
+        if let replaced { await history.record(replaced) }
+        return written
+    }
+
+    /// `update`, calling `written` once the manifest is written and before the lock is let go.
+    private func update(
+        willWrite: ((_ data: Data) throws -> Void)?,
+        written: (ScriptManifest) -> Void,
+        _ transform: (_ current: ScriptManifest?) throws -> ScriptManifest
+    ) throws -> ScriptManifest {
         try withLock {
             let current: ScriptManifest?
             do {
@@ -92,7 +126,35 @@ public struct ManifestStore: Sendable {
             } catch {
                 throw ManifestError.malformed(path: path, reason: error.localizedDescription)
             }
-            return try commit(try transform(current), willWrite: willWrite)
+            let manifest = try commit(try transform(current), willWrite: willWrite)
+            written(manifest)
+            return manifest
+        }
+    }
+
+    /// Deletes each of `files` that no body of `manifest` names.
+    ///
+    /// Names are compared ignoring case, since the scene may sit on a volume that does, and a file
+    /// a body reads through a symlink is named too. `unlink` and not a recursive remove: a body
+    /// with an empty file name would name the scene directory.
+    private func deleteUnnamed(_ files: [String], in manifest: ScriptManifest) {
+        let directory = (path as NSString).deletingLastPathComponent
+        func url(_ file: String) -> URL {
+            URL(fileURLWithPath: "\(directory)/\(file)").standardizedFileURL
+        }
+        func asWritten(_ file: String) -> String { url(file).path.lowercased() }
+        func followed(_ file: String) -> String {
+            url(file).resolvingSymlinksInPath().path.lowercased()
+        }
+        let named = Set(manifest.bodies.flatMap { [asWritten($0.file), followed($0.file)] })
+        for file in files {
+            let target = url(file).path
+            // Deleting a link leaves what it points at, so only its own name is in question.
+            let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: target)) != nil
+            if named.contains(asWritten(file)) || (!isLink && named.contains(followed(file))) {
+                continue
+            }
+            _ = unlink(target)
         }
     }
 

@@ -357,11 +357,8 @@ public enum ConstructionTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
-        var removedFiles: [String] = []
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, drop in
                 let base = try current.requiringScene()
                 if base.body(withId: aBodyId) == nil {
                     throw ManifestError.bodyNotFound(aBodyId)
@@ -370,11 +367,10 @@ public enum ConstructionTools {
                     throw ManifestError.bodyNotFound(bBodyId)
                 }
                 var bodies = base.bodies
-                removedFiles = []
                 // The inputs go first: the result may take the id of one of them (#364).
                 for id in freed {
                     if let idx = bodies.firstIndex(where: { $0.id == id }) {
-                        removedFiles.append(bodies.remove(at: idx).file)
+                        drop(bodies.remove(at: idx).file)
                     }
                 }
                 if bodies.contains(where: { $0.id == outId }) {
@@ -396,9 +392,6 @@ public enum ConstructionTools {
             return .manifestFailure(error)
         }
         kept = true
-        for file in removedFiles {
-            try? FileManager.default.removeItem(atPath: "\(outputDir)/\(file)")
-        }
 
         // Only a write that succeeded is history: a refused call leaves the inputs' graphs alone.
         //
