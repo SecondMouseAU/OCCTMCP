@@ -174,6 +174,17 @@ describe("import_file numbers past the ids the scene has (#378)", () => {
     assert.equal(content("imported_5.brep"), "assy.step as imported_2");
   });
 
+  it("gives no node of a STEP tree the id of another import's body", async () => {
+    await verb.importFile(source("mesh.stl"));
+    const made = report(text(await verb.importFile(source("assy.step"), undefined, undefined, true)));
+
+    // Only the tree's root, which has no body, would have had the STL body's id.
+    const [root] = made.assembly.components;
+    assert.deepEqual([root.id, ...root.children.map((c) => c.id)], ["imported_1", "imported_2", "imported_3"]);
+    assert.deepEqual(made.addedBodyIds, ["imported_2", "imported_3"]);
+    assert.deepEqual(ids(), ["imported_0", "imported_2", "imported_3"]);
+  });
+
   it("numbers a BREP by the file's name, or by idPrefix", async () => {
     for (const idPrefix of [undefined, "bracket"]) {
       await verb.importFile(source("plate.brep"), undefined, idPrefix);

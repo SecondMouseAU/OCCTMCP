@@ -31,21 +31,22 @@ function parsed(stdout: string): Report | undefined {
 }
 
 /**
- * For `occtkit import`. When the scene has any of `bodyIds`, every `<prefix>_<n>` of the import
- * moves up by the smallest number that leaves all of its ids free, so that a STEP assembly's nodes
- * keep their order and stay apart.
+ * For `occtkit import`. When the scene has any id of the import, a body's or a tree node's, every
+ * `<prefix>_<n>` of the import moves up by the smallest number that leaves all of them free. A STEP
+ * assembly's nodes keep their order and stay apart, and none takes the id of another import's body,
+ * the node with no body of its own included.
  */
 export function shiftedNumbers(
   sceneIds: ReadonlySet<string>,
   bodyIds: string[],
   stdout: string
 ): Renaming {
-  if (!bodyIds.some((id) => sceneIds.has(id))) return (id) => id;
   const move = (id: string, by: number) =>
     id.replace(NUMBERED, (_, prefix: string, n: string) => `${prefix}_${Number(n) + by}`);
   const nodeIds = everyNode(parsed(stdout)?.assembly?.components).map((node) => node.id ?? "");
   // Only an id with a number moves, so only those can be asked to come free.
   const numbered = [...bodyIds, ...nodeIds].filter((id) => NUMBERED.test(id));
+  if (!numbered.some((id) => sceneIds.has(id))) return (id) => id;
   let by = 1;
   while (numbered.some((id) => sceneIds.has(move(id, by)))) by++;
   return (id) => move(id, by);

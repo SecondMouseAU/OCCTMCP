@@ -87,8 +87,8 @@ with `allowInvalid: true`; the Swift server skips it for every STL and OBJ.
 `occtkit` gives: `<idPrefix>_0` for STEP, IGES, STL and OBJ (`imported_0` without an `idPrefix`), and
 `idPrefix` or the file's name for a BREP. When the scene has that id it takes the next number:
 `imported_1`, `imported_2`; `part_1` for a BREP. A STEP assembly imported with `preserveAssembly`
-moves all of its numbers up together, and the report's `addedBodyIds` and `assembly` tree carry the
-ids the scene got. Before SecondMouseAU/OCCTMCP#378 the Node server skipped a second import and added
+moves all of its numbers up together when the scene has any of them, that of a tree node with no body
+included, and the report's `addedBodyIds` and `assembly` tree carry the ids the scene got. Before SecondMouseAU/OCCTMCP#378 the Node server skipped a second import and added
 nothing.
 
 **Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. STEP assemblies with multiple solids produce one body per solid, each prefixed with `idPrefix`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
