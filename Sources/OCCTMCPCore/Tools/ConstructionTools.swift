@@ -260,7 +260,9 @@ public enum ConstructionTools {
         let turns =
             removeInputs
             ? await BodyFileTurn.take(bodyIds: [aBodyId, bBodyId], store: store) : []
-        defer { turns.forEach { $0.end() } }
+        defer {
+            for turn in turns { turn.end() }
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let aBody = manifest.body(withId: aBodyId) else {

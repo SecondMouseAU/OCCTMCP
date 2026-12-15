@@ -104,6 +104,43 @@ struct SharedBodyFileTests {
         #expect(exists("a.brep", store))
     }
 
+    @Test("remove_body keeps a link that another body names another way")
+    func removeKeepsASharedLink() async throws {
+        let store = try scene([("a", "a.brep")])
+        defer { remove(store) }
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(directory(store))/link.brep", withDestinationPath: "a.brep")
+        try store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(
+                bodies: current.bodies + [
+                    BodyDescriptor(id: "b", file: "link.brep"),
+                    BodyDescriptor(id: "c", file: "./LINK.brep"),
+                ])
+        }
+
+        let result = await removeBody("b", store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(exists("link.brep", store), "c names the link")
+    }
+
+    @Test("remove_body of a body with no file name leaves the scene directory")
+    func removeWithNoFileName() async throws {
+        let store = try scene([("a", "a.brep")])
+        defer { remove(store) }
+        try store.update { current in
+            let current = try current.requiringScene()
+            return current.replacing(bodies: current.bodies + [BodyDescriptor(id: "b", file: "")])
+        }
+
+        let result = await removeBody("b", store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(exists("a.brep", store))
+        #expect(exists("manifest.json", store))
+    }
+
     @Test("remove_body deletes the file the body names when it is removed")
     func removeUsesTheFileAtWriteTime() async throws {
         let store = try scene([("a", "a.brep")])

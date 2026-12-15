@@ -105,7 +105,7 @@ public enum SceneTools {
             try await store.change(recordingIn: history) { current, drop in
                 let current = try current.requiringScene()
                 removedCount = current.bodies.count
-                current.bodies.forEach { drop($0.file) }
+                for body in current.bodies { drop(body.file) }
                 return current.replacing(bodies: [], description: "(cleared)")
             }
         } catch {

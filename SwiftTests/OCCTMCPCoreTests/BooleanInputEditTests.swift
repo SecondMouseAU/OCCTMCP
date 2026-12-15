@@ -103,12 +103,16 @@ struct BooleanInputEditTests {
             await had.set()
             turn.end()
         }
-        try await Task.sleep(for: .milliseconds(300))
+        let deadline = Date().addingTimeInterval(10)
+        while await !had.value, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(await had.value, "the second file was held while the first was waited for")
 
+        // In this order, so that a turn wrongly held is let go and the test ends.
         first.end()
-        await other.value
         for turn in await both.value { turn.end() }
+        await other.value
     }
 
     @Test("two bodies of one file are one turn")

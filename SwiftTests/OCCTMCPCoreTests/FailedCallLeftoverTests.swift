@@ -40,8 +40,9 @@ enum SceneWriter: String, CaseIterable, Sendable, CustomTestStringConvertible {
         }
     }
 
-    func run(_ a: String, _ b: String, store: ManifestStore, history: SceneHistory) async -> ToolText
-    {
+    func run(
+        _ a: String, _ b: String, store: ManifestStore, history: SceneHistory
+    ) async -> ToolText {
         switch self {
         case .transformNew, .transformInPlace:
             var options = ConstructionTools.TransformOptions(translate: SIMD3(0, 0, 1))
@@ -130,7 +131,9 @@ struct FailedCallLeftoverTests {
         }
     }
 
-    @Test("a manifest write that fails leaves no new file and no snapshot", arguments: SceneWriter.allCases)
+    @Test(
+        "a manifest write that fails leaves no new file and no snapshot",
+        arguments: SceneWriter.allCases)
     func failedWrite(writer: SceneWriter) async throws {
         let (store, a, b) = try scene()
         defer { remove(store) }
@@ -148,7 +151,9 @@ struct FailedCallLeftoverTests {
         #expect(try Data(contentsOf: URL(fileURLWithPath: store.path)) == manifest)
     }
 
-    @Test("a call that succeeds records the scene it replaced, once", arguments: SceneWriter.allCases)
+    @Test(
+        "a call that succeeds records the scene it replaced, once",
+        arguments: SceneWriter.allCases)
     func succeeded(writer: SceneWriter) async throws {
         let (store, a, b) = try scene()
         defer { remove(store) }

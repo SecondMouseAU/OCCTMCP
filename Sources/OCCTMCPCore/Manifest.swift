@@ -104,11 +104,11 @@ public struct ManifestStore: Sendable {
         var replaced: ScriptManifest?
         var dropped: [String] = []
         let written = try update(
-            willWrite: nil, written: { deleteUnnamed(dropped, in: $0) }
-        ) { current in
-            replaced = current
-            return try transform(current) { dropped.append($0) }
-        }
+            willWrite: nil, written: { deleteUnnamed(dropped, in: $0) },
+            { current in
+                replaced = current
+                return try transform(current) { dropped.append($0) }
+            })
         if let replaced { await history.record(replaced) }
         return written
     }
