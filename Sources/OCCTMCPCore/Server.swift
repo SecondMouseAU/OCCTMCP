@@ -1654,7 +1654,18 @@ private func listedBuiltinTools() -> [Tool] {
                             "Mirror: planeNormal (required), planeOrigin (optional). Linear: direction, spacing, count. Circular: axisOrigin, axisDirection, totalCount, totalAngle (optional). count and totalCount are 1 to 10000."
                         ),
                     ]),
-                    "outputBodyId": .object(["type": .string("string")]),
+                    "outputBodyId": .object([
+                        "type": .string("string"),
+                        "description": .string(
+                            "Id of the result, `<kind>-<bodyId>` when left out; not empty, and usable as a file name (no `/`, `\\` or `:`, no leading dot or control character, at most 200 bytes). The Node server makes a body per instance and numbers them from this id: `<outputBodyId>-0`, `<outputBodyId>-1`."
+                        ),
+                    ]),
+                    "outputBodyIdPrefix": .object([
+                        "type": .string("string"),
+                        "description": .string(
+                            "The Node server's name for outputBodyId, accepted here too. Sending both is an error unless they are equal."
+                        ),
+                    ]),
                 ]),
                 "required": .array([.string("bodyId"), .string("kind"), .string("params")]),
                 "additionalProperties": .bool(false),
@@ -1720,7 +1731,12 @@ private func listedBuiltinTools() -> [Tool] {
                 "type": .string("object"),
                 "properties": .object([
                     "inputPath": .object(["type": .string("string")]),
-                    "bodyId": .object(["type": .string("string")]),
+                    "bodyId": .object([
+                        "type": .string("string"),
+                        "description": .string(
+                            "Id of the new body, the file's name without its extension when left out. An id the scene has is refused. Not empty, and usable as a file name: no `/`, `\\` or `:`, no leading dot or control character, at most 200 bytes."
+                        ),
+                    ]),
                     "color": .object([
                         "type": .string("array"),
                         "items": .object(["type": .string("number")]),
@@ -1754,7 +1770,12 @@ private func listedBuiltinTools() -> [Tool] {
                             .string("brep"), .string("stl"),
                         ]),
                     ]),
-                    "idPrefix": .object(["type": .string("string")]),
+                    "idPrefix": .object([
+                        "type": .string("string"),
+                        "description": .string(
+                            "Start of the new body's id, `imported` when left out: the body is `<idPrefix>`, then `<idPrefix>_1`, `<idPrefix>_2` for each import after it. Not empty, and usable as a file name: no `/`, `\\` or `:`, no leading dot or control character, at most 200 bytes."
+                        ),
+                    ]),
                     "allowInvalid": .object([
                         "type": .string("boolean"),
                         "description": .string(
@@ -3392,9 +3413,13 @@ private func dispatchBuiltIn(
             p.totalCount = try params.int("totalCount", in: 1...DrawingReadTools.maxCount)
             p.totalAngle = try params.number("totalAngle")
         }
+        // `outputBodyIdPrefix` is the Node server's name for the same argument (#387).
+        let outputBodyId = try IDArguments.oneSpelling(
+            try args.string("outputBodyId"), try args.string("outputBodyIdPrefix"),
+            argument: "outputBodyId", olderArgument: "outputBodyIdPrefix")
         return await ConstructionTools.mirrorOrPattern(
             bodyId: bodyId, kind: kind, params: p,
-            outputBodyId: try args.string("outputBodyId")
+            outputBodyId: outputBodyId
         ).asCallToolResult()
 
     case "generate_mesh":

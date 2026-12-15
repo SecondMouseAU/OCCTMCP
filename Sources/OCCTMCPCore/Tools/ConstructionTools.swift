@@ -72,7 +72,7 @@ public enum ConstructionTools {
                 "transform_body: `outputBodyId` is required when `inPlace` is false.",
                 isError: true)
         }
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             options.outputBodyId, tool: "transform_body", argument: "outputBodyId",
             instead: IDArguments.replaceOrAdd)
         {
@@ -261,7 +261,7 @@ public enum ConstructionTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             outputBodyId, tool: "boolean_op", argument: "outputBodyId",
             instead: "Give the result an id, or leave `outputBodyId` out for "
                 + "`<op>-<aBodyId>-<bBodyId>`.")
@@ -512,7 +512,7 @@ public enum ConstructionTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             outputBodyId, tool: "mirror_or_pattern", argument: "outputBodyId",
             instead: "Give the result an id, or leave `outputBodyId` out for `<kind>-<bodyId>`.")
         {

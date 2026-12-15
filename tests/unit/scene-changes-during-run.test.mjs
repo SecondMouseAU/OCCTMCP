@@ -340,7 +340,7 @@ describe("mirror_or_pattern adds all of its bodies or none (#355)", () => {
     edit((m) => m.bodies.push({ id: "mirror-alpha-0", file: "gamma.brep" }));
     writeFileSync(join(gate, "release"), "");
     const reply = text(await verb.mirrorOrPattern("alpha", "mirror", { planeNormal: [1, 0, 0] }));
-    assert.equal(reply, 'Output body id "mirror-alpha-0" already exists. Pass a different outputBodyIdPrefix.');
+    assert.equal(reply, 'Output body id "mirror-alpha-0" already exists. Pass a different outputBodyId.');
     assert.equal(marked("started-"), 0, "occtkit was not run");
   });
 

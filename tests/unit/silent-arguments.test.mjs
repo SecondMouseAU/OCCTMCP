@@ -136,7 +136,11 @@ const EMPTY_IDS = {
   ],
   mirror_or_pattern: [
     () => verb.mirrorOrPattern("a", "mirror", { planeNormal: [1, 0, 0] }, ""),
-    "mirror_or_pattern: `outputBodyIdPrefix` must not be empty. Give a prefix, or leave `outputBodyIdPrefix` out for `<kind>-<bodyId>`.",
+    "mirror_or_pattern: `outputBodyId` must not be empty. Give the result an id, or leave `outputBodyId` out for `<kind>-<bodyId>`.",
+  ],
+  "mirror_or_pattern with its older argument": [
+    () => verb.mirrorOrPattern("a", "mirror", { planeNormal: [1, 0, 0] }, undefined, ""),
+    "mirror_or_pattern: `outputBodyId` must not be empty. Give the result an id, or leave `outputBodyId` out for `<kind>-<bodyId>`.",
   ],
   rename_body: [
     () => sceneTools.renameBody("a", ""),
@@ -171,6 +175,37 @@ describe("an empty id is refused, not dropped or given to a body (#373)", () => 
     const reply = await verb.transformBody(
       "nope", [1, 0, 0], undefined, undefined, undefined, true, "made");
     assert.match(text(reply), /do not go together/);
+  });
+});
+
+describe("mirror_or_pattern's two names for one argument (#387)", () => {
+  const mirror = (...ids) => verb.mirrorOrPattern("a", "mirror", { planeNormal: [1, 0, 0] }, ...ids);
+  const DIFFER =
+    "mirror_or_pattern: `outputBodyId` and `outputBodyIdPrefix` are two names for one argument, and the two differ. Send `outputBodyId` only.";
+
+  it("takes either name, and numbers its bodies from the id", async () => {
+    assert.match(text(await mirror("one")), /^Pattern mirror on "a" → 1 bodies: one-0\n/);
+    assert.match(text(await mirror(undefined, "two")), /^Pattern mirror on "a" → 1 bodies: two-0\n/);
+    assert.match(text(await mirror("three", "three")), /^Pattern mirror on "a" → 1 bodies: three-0\n/);
+    assert.deepEqual(JSON.parse(readFileSync(manifestFile(), "utf-8")).bodies.map((b) => b.id), [
+      "a", "b", "one-0", "two-0", "three-0",
+    ]);
+  });
+
+  it("refuses two that differ, before anything is run or written", async () => {
+    const before = contents();
+    assert.equal(text(await mirror("one", "two")), DIFFER);
+    // Neither is let through by being empty.
+    assert.equal(text(await mirror("", "two")), DIFFER);
+    assert.equal(verbsRun(), "", "occtkit was run");
+    assert.deepEqual(contents(), before);
+  });
+
+  it("names the id by the argument when a prefix is already used", async () => {
+    await mirror("one");
+    assert.equal(
+      text(await mirror(undefined, "one")),
+      'Output body id "one-0" already exists. Pass a different outputBodyId.');
   });
 });
 

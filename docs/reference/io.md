@@ -25,7 +25,7 @@ Add a `.brep` file from disk to the scene as a new body.
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `inputPath` | string | yes | Path to the `.brep` file to load. |
-| `bodyId` | string | no | ID to assign in the scene manifest; auto-generated if omitted (the Swift server uses the file name without its extension). Not empty, in both servers. On the Swift server the id names the body's file, so it must not start with a dot or contain `/` either; the error says so. |
+| `bodyId` | string | no | ID to assign in the scene manifest; the file name without its last extension if omitted (`plate.v2.brep` is `plate.v2`), in both servers. Usable as a file name, in both servers: not empty or blank, no leading dot, no `/`, `\` or `:`, no control character, at most 200 bytes. An id the scene has is an error. The [Tool Reference](README.md) says why. |
 | `color` | number[] | no | RGB or RGBA colour for the body (values 0–1). |
 | `allowInvalid` | boolean | no | Load a topologically invalid / loose-face shape as-is (skip the validity write-gate) so `compute_metrics` / `measure_deviation` / `validate_geometry` can run on an in-progress reconstruction. Default `false`. |
 
@@ -45,8 +45,11 @@ A file that parses but holds nothing with a bounding box (an empty or null shape
 ```
 
 Both servers add the body under `manifest.lock`, to the scene as it is then, so an import does not
-write over what another call or server did meanwhile. The Node server's `read_brep` skips a body
-whose id the scene already has (its `import_file` [numbers it](#import_file)). The Node server gives a
+write over what another call or server did meanwhile. Both refuse an id the scene already has, with
+`Body id "<id>" already exists. Pass a different bodyId.` (`import_file` [numbers it](#import_file)
+instead). A file name made from the file's name is held to the rule for an id, so a BREP called
+`.plate.brep` needs a `bodyId`. The Node server's reply begins with a line, `Imported 1 bodies via
+load-brep: <id>.`, before the report, which the Swift server gives alone; the Node server gives a
 body file a new name when the name is taken, and creates the output directory when it is not there.
 
 **Notes**: Set `allowInvalid: true` when loading a mesh-reconstructed solid that has open shells or non-manifold edges; the shape is added as-is so you can immediately call `validate_geometry` to inspect its defects or `measure_deviation` to certify it against a reference mesh. The validity gate is re-applied on the next `export_scene` call. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
@@ -57,9 +60,11 @@ body file a new name when the name is taken, and creates the output directory wh
 
 Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shape as a single body.
 
-**Server:** Swift + Node. The Node server runs `occtkit import`, which skips the validity check only
-with `allowInvalid: true`; the Swift server skips it for every STL and OBJ. So an OBJ mesh the Swift
-server takes can fail in the Node server with `Shape is invalid or empty` until `allowInvalid` is set.
+**Server:** Swift + Node. The Node server runs `occtkit import`, which checks the shape is valid
+unless it is told not to; a mesh shell is not valid, so both servers skip the check for every STL and
+OBJ, whatever `allowInvalid` says (the Node server sends the verb `allowInvalid: true` for them).
+Before SecondMouseAU/OCCTMCP#387 an OBJ mesh the Swift server took failed in the Node server with
+`Shape is invalid or empty` until `allowInvalid` was set.
 
 **Parameters**
 
@@ -67,7 +72,7 @@ server takes can fail in the Node server with `Shape is invalid or empty` until 
 |------|------|:--------:|-------------|
 | `inputPath` | string | yes | Path to the file to import. |
 | `format` | `"auto"` \| `"step"` \| `"iges"` \| `"brep"` \| `"stl"` \| `"obj"` | no | File format; defaults to `"auto"`, inferred from extension (`.step`/`.stp`, `.iges`/`.igs`, `.brep`/`.brp`, `.stl`, `.obj`). An explicit `format` **overrides** the extension sniff. |
-| `idPrefix` | string | no | Prefix for auto-generated body IDs when the file contains multiple parts. Not empty, in both servers. On the Swift server, like a `bodyId`, it must not start with a dot or contain `/` either. |
+| `idPrefix` | string | no | Start of the new body's id, `imported` when left out, for every format. Usable as a file name, as a `bodyId` is, in both servers. See **Ids** below. |
 | `allowInvalid` | boolean | no | Import a topologically invalid / loose-face shape as-is (skip the validity write-gate) so the analysis tools can measure an in-progress reconstruction. Default `false`. |
 
 **Returns**: The scene manifest entries for all bodies added, each with its `bodyId`. Returns an error if the format is unrecognised or import fails.
@@ -80,22 +85,27 @@ server takes can fail in the Node server with `Shape is invalid or empty` until 
 ```
 ```json
 // example result
-{ "added": [{ "bodyId": "bracket_0", "name": "bracket_0" }] }
+{ "added": [{ "bodyId": "bracket", "name": "bracket" }] }
 ```
 
-A BREP whose file name starts with a dot gives its body no id. The Node server refuses it without an
-`idPrefix` (or, on `read_brep`, a `bodyId`), and the Swift server refuses a leading dot in any id.
+**Ids.** Importing the same thing twice adds two sets of bodies, named alike in both servers: the
+body is `idPrefix` (`imported` when left out, a BREP too: the file's name is not used), then
+`idPrefix_1`, `idPrefix_2` for each import after it, the first of those that no body has as its id or
+as its file name (compared without regard to case). The Node server's `occtkit import` calls its body
+`<idPrefix>_0` and its `load-brep` calls one by the file's name, so the Node server renames them as it
+adds them (SecondMouseAU/OCCTMCP#387; before that the first import was `imported_0`, or the file's
+name for a BREP, and a second took the next number). The Node server alone reads a STEP assembly with
+`preserveAssembly` (and takes `healOnImport`), and names its parts `<idPrefix>_<n>`: they move all
+of their numbers up together when the scene has any of them, that of a tree node with no body
+included, and the report's `addedBodyIds` and `assembly` tree carry the ids the scene got. Before
+SecondMouseAU/OCCTMCP#378 the Node server skipped a second import and added nothing. A BREP whose file
+name starts with a dot imports under `idPrefix`, as any other.
 
-**Ids.** Importing the same thing twice adds two sets of bodies. The Swift server calls its body
-`idPrefix` (`imported` when left out), then `idPrefix_1`, `idPrefix_2`. The Node server keeps the name
-`occtkit` gives: `<idPrefix>_0` for STEP, IGES, STL and OBJ (`imported_0` without an `idPrefix`), and
-`idPrefix` or the file's name for a BREP. When the scene has that id it takes the next number:
-`imported_1`, `imported_2`; `part_1` for a BREP. A STEP assembly imported with `preserveAssembly`
-moves all of its numbers up together when the scene has any of them, that of a tree node with no body
-included, and the report's `addedBodyIds` and `assembly` tree carry the ids the scene got. Before SecondMouseAU/OCCTMCP#378 the Node server skipped a second import and added
-nothing.
+The Node server's reply is a line, `Imported <n> bodies via import: <ids>.`, and then the verb's
+report, with the colour codes OCCT's own messages carry taken out; the Swift server's reply is the
+report alone.
 
-**Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. STEP assemblies with multiple solids produce one body per solid, each prefixed with `idPrefix`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
+**Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. A STEP file is one body, however many solids it holds; only the Node server's `preserveAssembly` makes one body per node of the assembly tree, each named `idPrefix_<n>`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
 **Units.** A STEP file is read with a 1 mm target unit (`Shape.loadSTEP(fromPath:unitInMeters: 0.001)` on the Swift server and in `occtkit import`), so OCCT scales whatever unit the file declares into millimetres and the body is in millimetres. IGES, BREP, STL and OBJ are taken as read: this server applies no unit conversion to them (see [Units](core.md#units)).
 

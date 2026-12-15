@@ -96,7 +96,7 @@ const WRITERS = {
   read_brep: [() => verb.readBrep(source(), "made"), ["alpha", "beta", "outside", "made"]],
   import_file: [
     () => verb.importFile(source("source.step"), undefined, "made"),
-    ["alpha", "beta", "outside", "made_0"],
+    ["alpha", "beta", "outside", "made"],
   ],
   remove_body: [() => sceneTools.removeBody("alpha"), ["beta", "outside"]],
   clear_scene: [() => sceneTools.clearScene(false), []],
@@ -151,7 +151,7 @@ describe("overlapping imports (#363)", () => {
     "read_brep and import_file": [
       WRITERS.read_brep[0],
       () => verb.importFile(source("source.step"), undefined, "other"),
-      "other_0",
+      "other",
     ],
   };
 
@@ -165,10 +165,11 @@ describe("overlapping imports (#363)", () => {
     });
   }
 
-  it("two calls for one id add one body and say the other was skipped", async () => {
+  it("two read_brep calls for one id add one body and refuse the other, as the Swift server does", async () => {
     together = 2;
     const replies = (await Promise.all([WRITERS.read_brep[0](), WRITERS.read_brep[0]()])).map(text);
-    assert.equal(replies.filter((r) => r.includes("Skipped (id conflict): made.")).length, 1, replies.join("\n---\n"));
+    assert.equal(replies.filter((r) => r === 'Body id "made" already exists. Pass a different bodyId.').length, 1, replies.join("\n---\n"));
+    assert.equal(replies.filter((r) => r.startsWith("Imported 1 bodies")).length, 1, replies.join("\n---\n"));
     assert.deepEqual(ids(), ["alpha", "beta", "made"]);
     assert.deepEqual(Object.keys(files()), ["alpha.brep", "beta.brep", "made.brep"]);
   });
