@@ -263,23 +263,6 @@ public enum AnalysisTools {
         }
     }
 
-    /// Writes `shape` over `path` whole, and names `path`, not the staged file, when it cannot.
-    private static func replaceBREP(atPath path: String, with shape: Shape) throws {
-        try BodyFileEdit.replaceFile(atPath: path) { staged in
-            do {
-                try GraphIO.writeBREP(shape, to: staged)
-            } catch {
-                // The exporter's part of the message names the file alone.
-                let name = (path as NSString).lastPathComponent
-                throw ScriptError.message(
-                    error.localizedDescription
-                        .replacingOccurrences(of: staged, with: path)
-                        .replacingOccurrences(
-                            of: (staged as NSString).lastPathComponent, with: name))
-            }
-        }
-    }
-
     public struct GraphCompactPayload: Encodable {
         public let nodesBefore: Int
         public let nodesAfter: Int
@@ -292,7 +275,10 @@ public enum AnalysisTools {
         }
     }
 
-    public static func graphCompact(brepPath: String, outputPath: String) async -> ToolText {
+    public static func graphCompact(
+        brepPath: String, outputPath: String,
+        store: ManifestStore = ManifestStore(), history: SceneHistory = .shared
+    ) async -> ToolText {
         // `output_path` may be a scene body's file: written in turn with the edits of it (#362).
         let turn = await BodyFileTurn.take(path: outputPath)
         defer { turn.end() }
@@ -300,6 +286,7 @@ public enum AnalysisTools {
             return .init("BREP file not found: \(brepPath)", isError: true)
         }
         do {
+            let output = try NamedBREPOutput(path: outputPath, store: store)
             let shape = try Shape.loadBREP(fromPath: brepPath)
             let graph = try GraphIO.buildGraph(from: shape)
             let nodesBefore = graph.stats.totalNodes
@@ -307,7 +294,7 @@ public enum AnalysisTools {
             guard let rebuilt = GraphIO.rebuildShape(from: graph, root: shape) else {
                 return .init("graph_compact failed: rebuild produced nil shape.", isError: true)
             }
-            try replaceBREP(atPath: outputPath, with: rebuilt)
+            if let failure = try await output.write(rebuilt, history: history) { return failure }
             return IntrospectionTools.encode(
                 GraphCompactPayload(
                     nodesBefore: nodesBefore,
@@ -332,7 +319,10 @@ public enum AnalysisTools {
         public let output: String
     }
 
-    public static func graphDedup(brepPath: String, outputPath: String) async -> ToolText {
+    public static func graphDedup(
+        brepPath: String, outputPath: String,
+        store: ManifestStore = ManifestStore(), history: SceneHistory = .shared
+    ) async -> ToolText {
         // `output_path` may be a scene body's file: written in turn with the edits of it (#362).
         let turn = await BodyFileTurn.take(path: outputPath)
         defer { turn.end() }
@@ -340,13 +330,14 @@ public enum AnalysisTools {
             return .init("BREP file not found: \(brepPath)", isError: true)
         }
         do {
+            let output = try NamedBREPOutput(path: outputPath, store: store)
             let shape = try Shape.loadBREP(fromPath: brepPath)
             let graph = try GraphIO.buildGraph(from: shape)
             let r = graph.deduplicate()
             guard let rebuilt = GraphIO.rebuildShape(from: graph, root: shape) else {
                 return .init("graph_dedup failed: rebuild produced nil shape.", isError: true)
             }
-            try replaceBREP(atPath: outputPath, with: rebuilt)
+            if let failure = try await output.write(rebuilt, history: history) { return failure }
             return IntrospectionTools.encode(
                 GraphDedupPayload(
                     canonicalSurfaces: r.canonicalSurfaces,

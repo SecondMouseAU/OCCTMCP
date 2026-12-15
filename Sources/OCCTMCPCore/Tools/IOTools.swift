@@ -223,6 +223,15 @@ public enum IOTools {
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         let outputDir = (store.path as NSString).deletingLastPathComponent
+        // An export is not an edit of a body, so it never writes over one's file (#377).
+        if let body = manifest.bodies(writtenBy: outputPath, outputDir: outputDir, hardLinks: true)
+            .first
+        {
+            return .init(
+                "export_scene: outputPath is the file of body \"\(body.id ?? body.file)\". An export "
+                    + "does not write over a body's file: give another outputPath. Nothing was written.",
+                isError: true)
+        }
         let bodies: [BodyDescriptor]
         if let ids = bodyIds, !ids.isEmpty {
             let idSet = Set(ids)

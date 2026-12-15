@@ -96,6 +96,15 @@ public struct ManifestStore: Sendable {
         }
     }
 
+    /// Runs `body` under the manifest lock with the manifest as it is, and writes nothing.
+    ///
+    /// For a write to another file that has to know which files the scene's bodies have.
+    func locked<T>(_ body: (_ current: ScriptManifest?) throws -> T) throws -> T {
+        try withLock {
+            try body(try requireSceneOrAbsent())
+        }
+    }
+
     private func commit(
         _ manifest: ScriptManifest,
         willWrite: ((Data) throws -> Void)?
