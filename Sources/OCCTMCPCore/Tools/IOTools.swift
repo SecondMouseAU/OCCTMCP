@@ -268,7 +268,8 @@ public enum IOTools {
         try? FileManager.default.createDirectory(
             at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         // In the scene directory another call can make the path a body's file while this one runs, so
-        // there the look and the write are both made under the manifest lock.
+        // there the look and the write are both made under the manifest lock. Other writers wait for
+        // the write. It is not staged and renamed: glTF names its buffer file after the output.
         do {
             if BodyFileEdit.isPath(outputPath, inside: outputDir) {
                 let refused = try store.locked { current -> ToolText? in

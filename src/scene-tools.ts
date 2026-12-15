@@ -342,6 +342,8 @@ export async function exportScene(
     const oc = await resolveOcctkit();
     return await withScriptLock(async (lockFd) => {
       // Read again in this call's turn: a script run it waited for may have replaced the scene.
+      // The script writes outside manifest.lock, so a path that becomes a body's file from here
+      // on is not caught.
       const bodies = await bodiesToExport(outputPath, bodyIds);
       if (!Array.isArray(bodies)) return bodies;
       await writeFile(scriptPath, exportScript(bodies, outputPath, exporter), "utf-8");

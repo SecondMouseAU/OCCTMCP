@@ -7,8 +7,9 @@ enum FileLock {
     /// Runs `body` holding an exclusive `flock` on the file at `path`, creating it and its directory
     /// if need be.
     ///
-    /// The wait blocks its thread, so `body` must be short and cannot suspend. Not re-entrant: taking
-    /// the same lock from inside `body` waits until the timeout. `failure` makes the error to throw
+    /// The wait blocks its thread, and other writers wait while `body` runs, so give it file work
+    /// only; it cannot suspend. Not re-entrant: taking the same lock from inside `body` waits until
+    /// the timeout. `failure` makes the error to throw
     /// when the lock cannot be had, from the `errno` of the call that failed, or from nil when
     /// `timeout` ran out.
     static func holding<T>(
