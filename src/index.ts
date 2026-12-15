@@ -640,7 +640,7 @@ server.tool(
   "transform_body",
   "Apply translate / rotate / uniform-scale to a scene body. Without " +
     "outputBodyId, replaces the body in place. With outputBodyId, adds a new " +
-    "body. Wraps occtkit transform.",
+    "body. inPlace true with an outputBodyId is refused. Wraps occtkit transform.",
   {
     bodyId: z.string(),
     translate: z.array(z.number()).length(3).optional(),
@@ -662,7 +662,8 @@ server.tool(
 server.tool(
   "boolean_op",
   "Boolean op (union / subtract / intersect / split) between two scene " +
-    "bodies. Output is added as a new body. Wraps occtkit boolean.",
+    "bodies. Output is added as a new body. outputBodyId may be an input's id " +
+    "only with removeInputs true. Wraps occtkit boolean.",
   {
     op: z.enum(["union", "subtract", "intersect", "split"]),
     aBodyId: z.string(),

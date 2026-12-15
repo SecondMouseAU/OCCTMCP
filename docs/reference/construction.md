@@ -81,8 +81,21 @@ Apply translate, rotate, and/or uniform scale to a scene body.
 | `rotateAxisAngle` | number[4] | no | Axis-angle rotation `[axisX, axisY, axisZ, radians]`. |
 | `rotateEulerXyz` | number[3] | no | Euler rotation `[rx, ry, rz]` in radians applied X→Y→Z. |
 | `scale` | number | no | Uniform scale factor, about the origin, applied after `translate` and the rotations. Swift server: not `0` and not infinite or NaN (an error that names `scale`); a negative number scales by its magnitude and also reflects the body through the origin. |
-| `inPlace` | boolean | no | If true, replaces the body in place (default behaviour when `outputBodyId` is omitted). `false` needs an `outputBodyId`: without one the call is refused and nothing is written. |
-| `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. |
+| `inPlace` | boolean | no | If true, replaces the body in place (the default when `outputBodyId` is omitted). `false` needs an `outputBodyId`. |
+| `outputBodyId` | string | no | If provided, the transformed result is added as a new body; the original is kept. Does not go with `inPlace: true`. |
+
+`inPlace` and `outputBodyId` both say where the result goes. In both servers:
+
+| `inPlace` | `outputBodyId` | Answer |
+|-----------|----------------|--------|
+| left out | left out | The source body is replaced. |
+| left out | an id | A new body is added; the source is kept. |
+| `true` | left out | The source body is replaced. |
+| `true` | an id | Refused, and nothing is written (SecondMouseAU/OCCTMCP#366). To replace the source, leave `outputBodyId` out; to keep it, leave `inPlace` out or send `false`. Before this the source was replaced and no body of that id was made. |
+| `false` | left out | Refused, and nothing is written. |
+| `false` | an id | A new body is added; the source is kept. |
+
+A new body's `outputBodyId` must be one the scene does not have, so the source's own id is refused.
 
 **Returns**: Updated scene manifest reflecting the moved/scaled body.
 
@@ -139,8 +152,8 @@ Boolean set operation (union / subtract / intersect / split) between two scene b
 | `op` | string | yes | Operation: `"union"`, `"subtract"`, `"intersect"`, or `"split"`. |
 | `aBodyId` | string | yes | ID of the first (base) body. |
 | `bBodyId` | string | yes | ID of the second (tool) body. |
-| `outputBodyId` | string | no | ID for the result body. Defaults to a generated name if omitted. |
-| `removeInputs` | boolean | no | If true, removes `aBodyId` and `bBodyId` from the scene after the operation. |
+| `outputBodyId` | string | no | ID for the result body. Defaults to `<op>-<aBodyId>-<bBodyId>`. An id the scene already has is refused, except an input's id when `removeInputs` is true. |
+| `removeInputs` | boolean | no | If true, removes `aBodyId` and `bBodyId` from the scene after the operation, so the result may take the id of either (SecondMouseAU/OCCTMCP#364). |
 
 **Returns**: Updated scene manifest. Errors from OCCT (non-manifold inputs, no intersection, etc.) are returned as an error string.
 
@@ -165,7 +178,11 @@ Boolean set operation (union / subtract / intersect / split) between two scene b
 }
 ```
 
-**Notes**: `boolean_op` records full per-input topology history (via OCCTSwift `*WithFullHistory` variants) under the output body and both inputs. This means [`remap_selection`](selection.md#remap_selection) can map a `selectionId` that lived on either `aBodyId` or `bBodyId` onto the result body. Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
+**Notes**: A call that is refused changes nothing and leaves no BREP file behind.
+
+`boolean_op` records per-input topology history (via OCCTSwift `*WithFullHistory` variants). [`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on, so with `removeInputs` a selection on an input is `lost` unless the result takes that input's id. A selection on that input is then carried onto the result, including after a union of disjoint bodies, where the kernel records no history because nothing changed.
+
+Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
 
 **Drives**: `OCCTSwift.Shape` boolean operators (`+`, `-`, `&`, `split`); `occtkit boolean` (Node).
 

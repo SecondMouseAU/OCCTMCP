@@ -119,6 +119,25 @@ struct ConstructionToolsErrorPathTests {
         #expect(after == files)
     }
 
+    @Test(
+        "transform_body: inPlace true with an outputBodyId is refused and writes nothing",
+        arguments: ["c", "a"])
+    func transformInPlaceWithOutputID(outputBodyId: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try contents(of: store)
+        let result = await ConstructionTools.transformBody(
+            bodyId: "a",
+            options: .init(
+                translate: SIMD3(1, 0, 0), inPlace: true, outputBodyId: outputBodyId),
+            store: store, history: SceneHistory())
+        #expect(result.isError, "\(result.text)")
+        #expect(result.text.contains("do not go together"), "\(result.text)")
+        #expect(result.text.contains("leave `outputBodyId` out"), "\(result.text)")
+        #expect(result.text.contains("leave `inPlace` out"), "\(result.text)")
+        #expect(try contents(of: store) == before)
+    }
+
     @Test("transform_body: a failed manifest write is an error")
     func transformManifestWriteFails() async throws {
         let store = try freshScene()
@@ -389,18 +408,100 @@ struct ConstructionToolsErrorPathTests {
         #expect(try bytes(store) == before)
     }
 
-    @Test("boolean_op: a failed manifest write is an error")
-    func booleanManifestWriteFails() async throws {
+    @Test(
+        "boolean_op: a kept input's id is refused before anything is written",
+        arguments: ["a", "b"])
+    func booleanKeptInputID(outputBodyId: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try contents(of: store)
+        let result = await ConstructionTools.booleanOp(
+            op: .union, aBodyId: "a", bBodyId: "b", outputBodyId: outputBodyId,
+            store: store, history: SceneHistory())
+        let refusal =
+            "Output body id \"\(outputBodyId)\" already exists. Pass a different outputBodyId."
+        #expect(result.text == refusal)
+        #expect(result.isError)
+        #expect(try contents(of: store) == before)
+    }
+
+    @Test("boolean_op: removeInputs does not free the id of a body that is not an input")
+    func booleanOtherBodyID() async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let before = try contents(of: store)
+        let result = await ConstructionTools.booleanOp(
+            op: .union, aBodyId: "a", bBodyId: "b", outputBodyId: "ghost", removeInputs: true,
+            store: store, history: SceneHistory())
+        #expect(result.text.contains("Output body id \"ghost\" already exists."))
+        #expect(result.isError)
+        #expect(try contents(of: store) == before)
+    }
+
+    @Test(
+        "boolean_op: a failed manifest write is an error and leaves no file",
+        arguments: [false, true])
+    func booleanManifestWriteFails(removeInputs: Bool) async throws {
         let store = try freshScene()
         defer { cleanup(store) }
         try lockManifest(store)
-        let before = try bytes(store)
+        let before = try contents(of: store)
+        let result = await ConstructionTools.booleanOp(
+            op: .union, aBodyId: "a", bBodyId: "b", outputBodyId: "merged",
+            removeInputs: removeInputs, store: store, history: SceneHistory())
+        #expect(result.text.contains("Failed to write manifest"))
+        #expect(result.isError)
+        #expect(try contents(of: store) == before)
+    }
+
+    @Test(
+        "boolean_op: a scene changed while it ran is an error and leaves no file",
+        arguments: [
+            ("b", "Body not found: b"),
+            ("merged", "A body with id \"merged\" already exists."),
+        ])
+    func booleanSceneChangedBeforeWrite(changed: String, refusal: String) async throws {
+        let store = try freshScene()
+        defer { cleanup(store) }
+        let dir = dirOf(store)
+        let before = Set(try FileManager.default.contentsOfDirectory(atPath: dir))
+        // Another writer holds the manifest lock until boolean_op has written its BREP, then takes
+        // the input away, or takes the output's id.
+        let events = EventLog()
+        Thread.detachNewThread {
+            _ = try? store.update { current in
+                let current = try current.requiringScene()
+                events.add("locked")
+                let deadline = Date().addingTimeInterval(20)
+                while Date() < deadline {
+                    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+                    if names.contains(where: { $0.hasPrefix("union-") }) {
+                        events.add("wrote")
+                        break
+                    }
+                    usleep(2_000)
+                }
+                let bodies =
+                    changed == "b"
+                    ? current.bodies.filter { $0.id != "b" }
+                    : current.bodies + [BodyDescriptor(id: changed, file: "a.brep")]
+                return current.replacing(bodies: bodies)
+            }
+        }
+        let lockDeadline = Date().addingTimeInterval(20)
+        while !events.all.contains("locked"), Date() < lockDeadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(events.all.contains("locked"), "the other writer never took the lock")
+
         let result = await ConstructionTools.booleanOp(
             op: .union, aBodyId: "a", bBodyId: "b", outputBodyId: "merged",
             store: store, history: SceneHistory())
-        #expect(result.text.contains("Failed to write manifest"))
+        // The refusal is the one made at the write, after the BREP existed.
+        #expect(events.all.contains("wrote"))
+        #expect(result.text == refusal)
         #expect(result.isError)
-        #expect(try bytes(store) == before)
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: dir)) == before)
     }
 
     // ── mirror_or_pattern ───────────────────────────────────────────────────

@@ -328,6 +328,29 @@ public actor HistoryRegistry {
         return false
     }
 
+    /// Carry `graph` to `bodyId`, whose file at `path` now holds `output`, when `output` has every
+    /// face of `input`.
+    ///
+    /// For a `commit` that returned false only because nothing changed, as the input's faces after
+    /// a union of disjoint bodies: the history count does not grow, but the graph, to which that
+    /// `commit` added `output`, still answers for them.
+    @discardableResult
+    func continueUnchanged(
+        bodyId: String, path: String, input: Shape, output: Shape, graph: BRepGraph
+    ) -> Bool {
+        // By graph node, so the check stays linear in the face count.
+        let present = Set(
+            output.subShapes(ofType: .face).compactMap { graph.findNode(for: $0)?.index })
+        let survive = input.subShapes(ofType: .face).allSatisfy { face in
+            graph.findNode(for: face).map { present.contains($0.index) } ?? false
+        }
+        guard survive, let root = Self.trackableRoot(for: output, in: graph) else { return false }
+        entries[bodyId] = LineageEntry(
+            graph: graph, liveShape: output, root: root,
+            fingerprint: Self.fingerprint(atPath: path) ?? FileFingerprint(mtime: 0, size: 0))
+        return true
+    }
+
     /// Re-key a retained lineage across a rename so it survives `rename_body`. selectionIds embed
     /// bodyId, so old selection strings still go stale on rename (unchanged, documented
     /// behaviour); this only keeps the GRAPH's history alive under the new id.
@@ -350,6 +373,9 @@ extension HistoryRegistry {
     /// would overwrite its liveShape/fingerprint with `output` and corrupt the next read of that
     /// body. `bGraph`'s mutation is visible through `bBodyId`'s existing entry automatically since
     /// BRepGraph is a reference type.
+    ///
+    /// The "a side" is whichever input is primary: `boolean_op` passes its second input as the a
+    /// side when the result takes that input's id (#364).
     @discardableResult
     public func recordBooleanHistory(
         outId: String,
