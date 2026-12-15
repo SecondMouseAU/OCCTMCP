@@ -335,15 +335,17 @@ const FIXED_FORMATS = new Set(["date", "date-time", "time", "duration", "email",
  * A leaf is spelled as a path into the input: `a.b` for the member `b` of `a`, `a[]` for each item
  * of the array `a`, `a{}` for the value of any other member of `a`. A union (`anyOf`, `oneOf`,
  * `allOf`) or a `$ref` adds nothing to it. A value the schema does not describe at all can be a
- * string, so it is a leaf too, and so is a member of an object that does not say it takes no other.
- * An enum, a constant or a value of a fixed format is not one.
+ * string, so it is a leaf too, and so is a member of an object that does not say it takes no other
+ * and an item of an array that does not say what it holds. An enum, a constant or a value of a fixed
+ * format is not one.
  */
 function stringLeaves(root) {
   const found = new Map();
   const isAnything = (s) =>
-    ["type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf", "properties", "items", "prefixItems", "patternProperties", "additionalProperties", "not", "if"].every(
-      (key) => s[key] === undefined,
-    );
+    [
+      "type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf", "properties", "items", "prefixItems", "patternProperties",
+      "additionalProperties", "unevaluatedProperties", "dependentSchemas", "additionalItems", "unevaluatedItems", "contains", "not", "if",
+    ].every((key) => s[key] === undefined);
   const resolve = (ref) =>
     ref
       .replace(/^#\/?/, "")
@@ -372,10 +374,23 @@ function stringLeaves(root) {
     if (schema.additionalProperties !== false && (isObject || schema.properties !== undefined || schema.additionalProperties !== undefined)) {
       visit(schema.additionalProperties ?? true, `${path}{}`, refs);
     }
+    // What an object holds that the keywords above did not name takes `unevaluatedProperties`.
+    if (schema.unevaluatedProperties !== undefined && schema.unevaluatedProperties !== false) {
+      visit(schema.unevaluatedProperties, `${path}{}`, refs);
+    }
+    for (const member of Object.values(schema.dependentSchemas ?? {})) visit(member, path, refs);
     for (const member of Array.isArray(schema.items) ? schema.items : [schema.items]) {
       if (member !== undefined) visit(member, `${path}[]`, refs);
     }
     for (const member of schema.prefixItems ?? []) visit(member, `${path}[]`, refs);
+    for (const key of ["additionalItems", "unevaluatedItems", "contains"]) {
+      if (schema[key] !== undefined) visit(schema[key], `${path}[]`, refs);
+    }
+    // An array that does not say what it holds holds anything.
+    const isArray = [].concat(schema.type ?? []).includes("array");
+    if (isArray && schema.items === undefined && schema.prefixItems === undefined && schema.contains === undefined) {
+      visit(true, `${path}[]`, refs);
+    }
   };
   visit(root, "", []);
   return found;
@@ -485,6 +500,37 @@ describe("the tools that take a path (SecondMouseAU/OCCTMCP#384, #394)", () => {
       // An object that says nothing of its other members takes anything in them.
       assert.deepEqual(unlisted([withInput({ open: { type: "object", properties: {} } })]), ["export_scene.open{}"]);
       assert.deepEqual(unlisted([withInput({ bare: { type: "object" } })]), ["export_scene.bare{}"]);
+    });
+
+    it("in an array that does not say what it holds", () => {
+      assert.deepEqual(unlisted([withInput({ paths: { type: "array" } })]), ["export_scene.paths[]"]);
+    });
+
+    it("by each keyword that says what a member, an item or an other value is", () => {
+      const string = { type: "string" };
+      const members = {
+        patternProperties: { type: "object", patternProperties: { "^x": string }, additionalProperties: false },
+        prefixItems: { type: "array", prefixItems: [string, { type: "number" }], items: false },
+        tupleItems: { type: "array", items: [string, { type: "number" }] },
+        contains: { type: "array", items: { type: "number" }, contains: string },
+        additionalItems: { type: "array", items: [{ type: "number" }], additionalItems: string },
+        unevaluatedItems: { type: "array", prefixItems: [{ type: "number" }], items: false, unevaluatedItems: string },
+        unevaluatedProperties: { type: "object", properties: {}, additionalProperties: false, unevaluatedProperties: string },
+        dependentSchemas: { type: "object", properties: {}, additionalProperties: false, dependentSchemas: { a: object({ where: string }) } },
+        branches: { if: { const: "x" }, then: object({ yes: string }), else: object({ no: string }) },
+      };
+      assert.deepEqual(unlisted([withInput(members)]).sort(), [
+        "export_scene.additionalItems[]",
+        "export_scene.branches.no",
+        "export_scene.branches.yes",
+        "export_scene.contains[]",
+        "export_scene.dependentSchemas.where",
+        "export_scene.patternProperties{}",
+        "export_scene.prefixItems[]",
+        "export_scene.tupleItems[]",
+        "export_scene.unevaluatedItems[]",
+        "export_scene.unevaluatedProperties{}",
+      ]);
     });
 
     it("as a string that may also be null", () => {

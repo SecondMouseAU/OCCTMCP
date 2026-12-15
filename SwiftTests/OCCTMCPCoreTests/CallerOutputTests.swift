@@ -128,13 +128,15 @@ enum SchemaStrings {
     /// item of the array `a`, and `a{}` for the value of any other member of `a`. A union (`anyOf`,
     /// `oneOf`, `allOf`) or a `$ref` adds nothing to it. A value the schema does not describe at all
     /// can be a string, so it is a leaf too, and so is a member of an object that does not say it
-    /// takes no other. An enum, a constant or a value of a fixed format is not one. The Node test's
-    /// `stringLeaves` reads schemas the same way.
+    /// takes no other and an item of an array that does not say what it holds. An enum, a constant
+    /// or a value of a fixed format is not one. The Node test's `stringLeaves` reads schemas the
+    /// same way.
     static func leaves(of root: Value) -> [String: Value] {
         var found: [String: Value] = [:]
         let keywords = [
             "type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf", "properties", "items",
-            "prefixItems", "patternProperties", "additionalProperties", "not", "if",
+            "prefixItems", "patternProperties", "additionalProperties", "unevaluatedProperties",
+            "dependentSchemas", "additionalItems", "unevaluatedItems", "contains", "not", "if",
         ]
         func resolve(_ ref: String) -> Value? {
             var current: Value? = root
@@ -189,11 +191,28 @@ enum SchemaStrings {
                 {
                     visit(fields["additionalProperties"] ?? .bool(true), "\(path){}", refs)
                 }
+                // What an object holds that the keywords above did not name takes
+                // `unevaluatedProperties`.
+                if let other = fields["unevaluatedProperties"], other != .bool(false) {
+                    visit(other, "\(path){}", refs)
+                }
+                for member in fields["dependentSchemas"]?.objectValue?.values.map({ $0 }) ?? [] {
+                    visit(member, path, refs)
+                }
                 if let items = fields["items"] {
                     for member in items.arrayValue ?? [items] { visit(member, "\(path)[]", refs) }
                 }
                 for member in fields["prefixItems"]?.arrayValue ?? [] {
                     visit(member, "\(path)[]", refs)
+                }
+                for key in ["additionalItems", "unevaluatedItems", "contains"] {
+                    if let member = fields[key] { visit(member, "\(path)[]", refs) }
+                }
+                // An array that does not say what it holds holds anything.
+                if types.contains("array"), fields["items"] == nil, fields["prefixItems"] == nil,
+                    fields["contains"] == nil
+                {
+                    visit(.bool(true), "\(path)[]", refs)
                 }
             default:
                 return
@@ -541,6 +560,59 @@ struct CallerOutputTests {
         #expect(Self.unlisted([try withInput(["open": open])]) == ["export_scene.open{}"])
         let bare: Value = .object(["type": "object"])
         #expect(Self.unlisted([try withInput(["bare": bare])]) == ["export_scene.bare{}"])
+    }
+
+    @Test("a string in an array that does not say what it holds is seen")
+    func untypedArray() throws {
+        let paths: Value = .object(["type": "array"])
+        #expect(Self.unlisted([try withInput(["paths": paths])]) == ["export_scene.paths[]"])
+    }
+
+    @Test("a string is seen by each keyword that says what a member, an item or an other value is")
+    func eachKeyword() throws {
+        let number: Value = .object(["type": "number"])
+        let pattern: Value = .object([
+            "type": "object", "patternProperties": .object(["^x": string]),
+            "additionalProperties": .bool(false),
+        ])
+        let prefix: Value = .object([
+            "type": "array", "prefixItems": .array([string, number]), "items": .bool(false),
+        ])
+        let tuple: Value = .object(["type": "array", "items": .array([string, number])])
+        let contains: Value = .object(["type": "array", "items": number, "contains": string])
+        let additional: Value = .object([
+            "type": "array", "items": .array([number]), "additionalItems": string,
+        ])
+        let unevaluatedItems: Value = .object([
+            "type": "array", "prefixItems": .array([number]), "items": .bool(false),
+            "unevaluatedItems": string,
+        ])
+        let unevaluated: Value = .object([
+            "type": "object", "properties": .object([:]), "additionalProperties": .bool(false),
+            "unevaluatedProperties": string,
+        ])
+        let dependent: Value = .object([
+            "type": "object", "properties": .object([:]), "additionalProperties": .bool(false),
+            "dependentSchemas": .object(["a": object(["where": string])]),
+        ])
+        let branches: Value = .object([
+            "if": .object(["const": "x"]), "then": object(["yes": string]),
+            "else": object(["no": string]),
+        ])
+        let members: [String: Value] = [
+            "patternProperties": pattern, "prefixItems": prefix, "tupleItems": tuple,
+            "contains": contains, "additionalItems": additional,
+            "unevaluatedItems": unevaluatedItems, "unevaluatedProperties": unevaluated,
+            "dependentSchemas": dependent, "branches": branches,
+        ]
+        #expect(
+            Self.unlisted([try withInput(members)]) == [
+                "export_scene.additionalItems[]", "export_scene.branches.no",
+                "export_scene.branches.yes", "export_scene.contains[]",
+                "export_scene.dependentSchemas.where", "export_scene.patternProperties{}",
+                "export_scene.prefixItems[]", "export_scene.tupleItems[]",
+                "export_scene.unevaluatedItems[]", "export_scene.unevaluatedProperties{}",
+            ])
     }
 
     @Test("a string that may also be null is seen")
