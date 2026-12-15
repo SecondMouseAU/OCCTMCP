@@ -255,6 +255,12 @@ public enum ConstructionTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        // With `removeInputs` this deletes the inputs' files, so it takes its turn with the edits
+        // of them: one that started first is then in the result (#371).
+        let turns =
+            removeInputs
+            ? await BodyFileTurn.take(bodyIds: [aBodyId, bBodyId], store: store) : []
+        defer { turns.forEach { $0.end() } }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let aBody = manifest.body(withId: aBodyId) else {
@@ -280,7 +286,15 @@ public enum ConstructionTools {
         let bPath = "\(outputDir)/\(bBody.file)"
         let aLineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
         let bLineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
+        // What the inputs that will be deleted hold, noted before they are read for their shapes.
+        var removing: [BodyFileEdit] = []
         do {
+            if removeInputs {
+                removing = [
+                    try BodyFileEdit(bodyId: aBodyId, file: aBody.file, outputDir: outputDir),
+                    try BodyFileEdit(bodyId: bBodyId, file: bBody.file, outputDir: outputDir),
+                ]
+            }
             aLineage = try await HistoryRegistry.shared.currentEditInput(
                 bodyId: aBodyId, path: aPath)
             bLineage = try await HistoryRegistry.shared.currentEditInput(
@@ -364,12 +378,15 @@ public enum ConstructionTools {
         do {
             try await store.change(recordingIn: history) { current, drop in
                 let base = try current.requiringScene()
-                if base.body(withId: aBodyId) == nil {
+                // The first input as it is now: the result takes its name and appearance.
+                guard let first = base.body(withId: aBodyId) else {
                     throw ManifestError.bodyNotFound(aBodyId)
                 }
                 if base.body(withId: bBodyId) == nil {
                     throw ManifestError.bodyNotFound(bBodyId)
                 }
+                // A change another writer made to an input during the run would go with it.
+                for input in removing { try input.requireUnchanged(in: base) }
                 var bodies = base.bodies
                 // The inputs go first: the result may take the id of one of them (#364).
                 for id in freed {
@@ -385,10 +402,10 @@ public enum ConstructionTools {
                         id: outId,
                         file: outFile,
                         format: aBody.format,
-                        name: aBody.name.map { "\(op.rawValue) \($0)" },
-                        color: aBody.color,
-                        roughness: aBody.roughness,
-                        metallic: aBody.metallic
+                        name: first.name.map { "\(op.rawValue) \($0)" },
+                        color: first.color,
+                        roughness: first.roughness,
+                        metallic: first.metallic
                     ))
                 return base.replacing(bodies: bodies)
             }

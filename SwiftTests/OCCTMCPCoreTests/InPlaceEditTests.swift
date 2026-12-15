@@ -43,7 +43,7 @@ enum InPlaceEditor: String, CaseIterable, Sendable, CustomTestStringConvertible 
 
 extension HistoryRegistry {
     /// Occupies the actor until `release` is signalled, so that calls which need it pile up.
-    fileprivate func hold(
+    func hold(
         resuming held: CheckedContinuation<Void, Never>, until release: DispatchSemaphore
     ) {
         held.resume()
@@ -140,7 +140,7 @@ struct InPlaceEditTests {
     ///
     /// Neither can read the body until both have started, so they overlap however the tasks are
     /// scheduled.
-    private func overlapped(
+    func overlapped(
         _ first: @escaping @Sendable () async -> ToolText,
         _ second: @escaping @Sendable () async -> ToolText
     ) async throws -> [ToolText] {

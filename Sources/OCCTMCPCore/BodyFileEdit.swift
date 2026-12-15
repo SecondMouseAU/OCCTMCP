@@ -1,9 +1,10 @@
-// How a tool replaces a body's file (SecondMouseAU/OCCTMCP#362). Calls in this process that edit one
-// file take turns (`BodyFileTurn`), so the second starts from what the first wrote. The result is
-// staged beside the file and renamed over it (`BodyFileEdit`), so no reader sees part of it. Another
+// How a tool replaces a body's file (SecondMouseAU/OCCTMCP#362), or removes the body it was made
+// from (SecondMouseAU/OCCTMCP#371). Calls in this process that edit one file take turns
+// (`BodyFileTurn`), so the second starts from what the first wrote. A replaced file's result is
+// staged beside it and renamed over it (`BodyFileEdit`), so no reader sees part of it. Another
 // process on the same scene (a second server, the Node server) cannot be made to wait for a turn:
-// the rename is made under `manifest.lock`, and only while the file still holds what the result was
-// made from.
+// the rename or removal is made under `manifest.lock`, and only while the file still holds what the
+// result was made from.
 
 import Foundation
 import ScriptHarness
@@ -27,12 +28,34 @@ struct BodyFileTurn: Sendable {
         return await take(path: "\(outputDir)/\(file)")
     }
 
+    /// Waits for the turns at the files that the bodies `bodyIds` name.
+    ///
+    /// The one way to hold more than one turn: each file is taken once, and in the order of the
+    /// keys, so two calls that want the same files never wait for each other. A body that cannot
+    /// be resolved has no file to wait for.
+    static func take(bodyIds: [String], store: ManifestStore) async -> [BodyFileTurn] {
+        let manifest = try? store.requireScene()
+        let outputDir = (store.path as NSString).deletingLastPathComponent
+        let keys = bodyIds.compactMap { manifest?.body(withId: $0)?.file }
+            .map { fileKey("\(outputDir)/\($0)") }
+        var turns: [BodyFileTurn] = []
+        for key in Set(keys).sorted() {
+            await Queue.shared.enter(key)
+            turns.append(BodyFileTurn(key: key))
+        }
+        return turns
+    }
+
     /// Waits for the turn at the file at `path`.
     static func take(path: String) async -> BodyFileTurn {
-        // Lowercased because the scene may sit on a case-insensitive volume.
-        let key = URL(fileURLWithPath: path).resolvingSymlinksInPath().path.lowercased()
+        let key = fileKey(path)
         await Queue.shared.enter(key)
         return BodyFileTurn(key: key)
+    }
+
+    private static func fileKey(_ path: String) -> String {
+        // Lowercased because the scene may sit on a case-insensitive volume.
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path.lowercased()
     }
 
     /// Hands the turn to the call that has waited longest.
@@ -75,7 +98,7 @@ struct BodyFileTurn: Sendable {
     }
 }
 
-/// An edit that replaces a body's file: what it is made from, and where the result is staged.
+/// A change that depends on a body's file: what the file held, and where a replacement is staged.
 struct BodyFileEdit {
     let bodyId: String
     /// The body's file as the manifest names it.
@@ -97,14 +120,11 @@ struct BodyFileEdit {
         staged = Self.stagingPath(beside: target)
     }
 
-    /// Renames the staged result over the body's file.
+    /// Throws unless `current` has the body, on the same file, holding what it held.
     ///
-    /// Call it inside `ManifestStore.update`, so that no writer that takes `manifest.lock` can change
-    /// the file between the check and the rename. Nothing is written, and it throws, when `current`
-    /// no longer has the body or the body's file is not what it was.
-    ///
-    /// - Returns: the fingerprint of the file as this edit left it, for `HistoryRegistry.commit`.
-    func publish(into current: ScriptManifest) throws -> HistoryRegistry.FileFingerprint {
+    /// Call it inside `ManifestStore.update`, so that no writer that takes `manifest.lock` can
+    /// change the file between the check and what is done on the strength of it.
+    func requireUnchanged(in current: ScriptManifest) throws {
         guard let body = current.body(withId: bodyId) else {
             throw ManifestError.bodyNotFound(bodyId)
         }
@@ -113,6 +133,16 @@ struct BodyFileEdit {
         else {
             throw BodyFileError.changed(bodyId: bodyId)
         }
+    }
+
+    /// Renames the staged result over the body's file.
+    ///
+    /// Call it inside `ManifestStore.update`. Nothing is written, and it throws, when
+    /// `requireUnchanged(in:)` does.
+    ///
+    /// - Returns: the fingerprint of the file as this edit left it, for `HistoryRegistry.commit`.
+    func publish(into current: ScriptManifest) throws -> HistoryRegistry.FileFingerprint {
+        try requireUnchanged(in: current)
         guard let fingerprint = HistoryRegistry.fingerprint(atPath: staged) else {
             throw BodyFileError.notReplaced(path: target, reason: "the staged result is gone")
         }
