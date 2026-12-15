@@ -270,8 +270,18 @@ public enum CorrespondenceTools {
         }
 
         func validatedProvenance(sourceBodyId: String) async -> TransformHint? {
-            guard let prov = await ProvenanceStore.shared.read(outputDir: outputDir)[targetBodyId]
-            else { return nil }
+            // A sidecar that cannot be read is not "no record": the transform it may hold is not
+            // used, and the report says why (#383).
+            let recorded: [String: ProvenanceRecord]
+            do {
+                recorded = try await ProvenanceStore.shared.load(outputDir: outputDir)
+            } catch {
+                warnings.append(
+                    "Provenance not consulted: \(error.localizedDescription) A recorded transform "
+                        + "for \"\(targetBodyId)\", if there is one, was not used.")
+                return nil
+            }
+            guard let prov = recorded[targetBodyId] else { return nil }
             guard prov.sourceBodyId == sourceBodyId else {
                 warnings.append(
                     "Ignored provenance for \"\(targetBodyId)\": recorded against source body \"\(prov.sourceBodyId)\", but sourceSelectionIds resolve to \"\(sourceBodyId)\"."

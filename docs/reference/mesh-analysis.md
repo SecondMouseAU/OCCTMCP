@@ -8,6 +8,20 @@ nav_order: 12
 
 The mesh-inspection surface for raw scans / STL skins (#101, #102, Phase 2 of the mesh-analysis expansion): split a body's mesh into surface zones (plane / cylinder / sphere / cone, via OCCTSwiftMesh's dihedral region-growing with primitive-fit merge), then measure how far each zone's own cross-section stays constant along an axis (a loftable-extent map). Phase 2 adds a general mesh-inspection base that doesn't need zones at all: an integrity check-list, a mesh-domain wall-thickness measurement, reflective-symmetry detection, and GOM-style two-body alignment. Phase 3 adds per-vertex discrete curvature; per-zone slippage classification (Gelfand-Guibas local slippage analysis, OCCTSwiftMesh#26/#31, #109) integrated into `segment_mesh_zones`'s zone table and defaulting `zone_continuity_sweep`'s axis where eligible — answering the zone model's "loftable along WHICH axis" question; `fit_primitives` (#107), a Schnabel-style RANSAC primitive report (OCCTSwiftMesh#27/#32) that claims GLOBAL inliers rather than `segment_mesh_zones`' edge-adjacent-only region growing, so it can unify a primitive (e.g. a cylinder interrupted by a boss) the zone table keeps split across regions; and `detect_mesh_features` (#108), crease-ring feature outlines (dihedral-fold-edge detection, OCCTSwiftMesh#28), the mesh-domain complement to `recognize_features`. Reach for this family when you have a scanned or imported mesh body and need to know what surfaces it's made of, whether it's structurally sound, how thick its walls are, how symmetric it is, how curved it is at each point, whether the same primitive recurs elsewhere in the part, whether it's actually registered to a reference body yet, or where its feature outlines (doors, panels, recesses) sit, before committing to a reconstruction or measuring deviation against that reference. Swift-only.
 
+Every change to the zone table, `<output_dir>/zones.json`, is read, made and written under `zones.lock`
+beside it, so calls that overlap, in one server or in several, each take effect: another server's zones
+are kept, and a body's zones are replaced only by a `segment_mesh_zones` of that body
+([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)). A call that cannot have the lock within
+30 seconds answers `Timed out waiting for the zones lock <path>.` A `zones.json` that exists and cannot
+be read, because it does not decode or may not be opened, is left as it is, and the first read of it
+by a server fails the same way until it is mended or deleted: `The zones file <path> exists but could
+not be read (<reason>). It was not modified. Fix or delete the file to go on.` Which tools stop on it: `segment_mesh_zones` (before it
+segments), `list_zones` and `clear_zones` always; `zone_continuity_sweep` and `fit_primitives` only
+with a `zoneId`, since without one they do not read the table; `detect_mesh_features` goes on, leaves
+out `containingZones` and says so in `warnings` (`containingZones omitted: The zones file ...`). A
+server that has already read the table keeps answering from it. Another program that writes the file
+should hold an `flock` on `zones.lock` while it does.
+
 ## Tools
 
 [`segment_mesh_zones`](#segment_mesh_zones) · [`zone_continuity_sweep`](#zone_continuity_sweep) · [`list_zones`](#list_zones) · [`clear_zones`](#clear_zones) · [`mesh_diagnose`](#mesh_diagnose) · [`mesh_thickness`](#mesh_thickness) · [`detect_symmetry`](#detect_symmetry) · [`align_bodies`](#align_bodies) · [`mesh_curvature`](#mesh_curvature) · [`detect_mesh_features`](#detect_mesh_features) · [`fit_edge_chain`](#fit_edge_chain) · [`fit_primitives`](#fit_primitives)
@@ -30,7 +44,7 @@ Split a body's mesh into surface zones. Each zone gets a stable `zone:<bodyId>#<
 | `minRegionTriangles` | integer (≥ 1) | no | Regions smaller than this after growing + merging are dropped and counted in `truncatedTriangleCount`. Default 8. |
 | `maxZones` | integer (≥ 1) | no | Cap on returned zones; the largest are kept, the rest counted in `truncatedTriangleCount`. Default 64, tuned for simple parts: a many-featured/scanned mesh (e.g. a many-toothed gear) can leave 40%+ of the mesh uncovered at the default. If `truncatedTriangleCount` is non-trivial after a first call, raise this substantially (hundreds to low thousands for dense parts). |
 | `deflection` | number | no | Mesh linear deflection. Default 0.5% of the body's bbox diagonal. |
-| `registerZones` | boolean | no | If `true`, register each zone (up to `registerCap`, largest-first) as its own scene body `<bodyId>_zone<n>` (facet-shell BREP via `writeBREP(allowInvalid:)`, in a file `<bodyId>_zone<n>-<8 hex digits>.brep` of its own, so no other body's file is written over). Default `false`. |
+| `registerZones` | boolean | no | If `true`, register each zone (up to `registerCap`, largest-first) as its own scene body `<bodyId>_zone<n>` (facet-shell BREP via `writeBREP(allowInvalid:)`, in a file `<bodyId>_zone<n>-<8 hex digits>.brep` of its own, so no other body's file is written over), named `<name> zone <n>` for the source's name as it is when the bodies are written (its id when it has none); a source removed or renamed meanwhile registers none, and its zones are dropped again (`Body not found: <id>. No zone bodies were registered.`). Default `false`. |
 | `registerCap` | integer (≥ 0) | no | Max zones to register as bodies when `registerZones` is `true`. Default 32. |
 | `render` | boolean | no | Render a categorical per-zone PNG with a legend. Default `true`. |
 | `renderPath` | string | no | Override the default render path (`<output_dir>/<bodyId>_zones.png`). |
@@ -162,7 +176,7 @@ Return every zone in the zone registry (`<output_dir>/zones.json`), optionally f
 |------|------|:--------:|-------------|
 | `bodyId` | string | no | Restrict to this body's zones. Omit to list every zone across all bodies. |
 
-**Returns** — `{ count, zones: [{ zoneId, bodyId, index, triangleCount, areaMm2, fitKind, slippageKind? }] }`. `slippageKind` (#109) mirrors the zone's own `slippage.kind` (see [`segment_mesh_zones`](#segment_mesh_zones)); `null`/absent for a zone with no slippage classification (a weld-guard omission at segmentation time, or a pre-#109 sidecar record).
+**Returns**: `{ count, zones: [{ zoneId, bodyId, index, triangleCount, areaMm2, fitKind, slippageKind? }] }`, or an error naming `zones.json` when it exists and cannot be read. `slippageKind` (#109) mirrors the zone's own `slippage.kind` (see [`segment_mesh_zones`](#segment_mesh_zones)); `null`/absent for a zone with no slippage classification (a weld-guard omission at segmentation time, or a pre-#109 sidecar record).
 
 **Example**
 
@@ -189,7 +203,7 @@ Drop zones from the zone registry and its `<output_dir>/zones.json` sidecar, opt
 |------|------|:--------:|-------------|
 | `bodyId` | string | no | Clear only this body's zones. Omit to clear every zone. |
 
-**Returns** — `{ cleared }`.
+**Returns**: `{ cleared }`, counted from `zones.json` as it is under the lock, so it includes zones another server wrote. An error naming `zones.json`, with the file left as it is, when it cannot be read.
 
 **Example**
 
@@ -512,7 +526,7 @@ Crease-ring feature outlines (doors, panels, window returns, recesses) on a raw 
 
 **Rings vs. paths.** Fold edges (dihedral angle ≥ `minAngleDegrees`) are chained into CLOSED rings (e.g. a door outline) and OPEN paths (a crease that runs off an open mesh boundary, or terminates at a junction from just one side) — both land in the same `rings` array (`closed` distinguishes them), largest-first by length. **Junction-aware:** a Y/T intersection where 3+ creases meet a single vertex is never wandered through arbitrarily — the chaining always stops there, splitting cleanly into separate rings/paths instead of picking one arbitrary continuation. Leftover edges that couldn't be chained (a defensive walk-length-cap backstop, not expected to fire on well-formed input) are counted in `unchainedCreaseEdgeCount`, never dropped.
 
-**Zone interplay.** When [`segment_mesh_zones`](#segment_mesh_zones) has already been run for this body, each ring reports `containingZones`: the zone id(s) whose triangles are incident to the ring's own vertices, majority first. This needs the SAME welded-mesh + triangle-COUNT-survival guard `segment_mesh_zones`' own `adjacentZones` established (proof the weld here didn't drop a degenerate triangle, so a triangle index means the same triangle in both the welded mesh and the zones' UNWELDED `triangleIndices`), plus a `MeshSignature` staleness check (the zone table might have been minted from a different mesh state, e.g. a different deflection). Any stale zone or a failed guard omits `containingZones` (`null` on every ring) with an honest warning; no zones registered for this body at all is not a warning — zones are optional context, not a prerequisite.
+**Zone interplay.** When [`segment_mesh_zones`](#segment_mesh_zones) has already been run for this body, each ring reports `containingZones`: the zone id(s) whose triangles are incident to the ring's own vertices, majority first. This needs the SAME welded-mesh + triangle-COUNT-survival guard `segment_mesh_zones`' own `adjacentZones` established (proof the weld here didn't drop a degenerate triangle, so a triangle index means the same triangle in both the welded mesh and the zones' UNWELDED `triangleIndices`), plus a `MeshSignature` staleness check (the zone table might have been minted from a different mesh state, e.g. a different deflection). Any stale zone or a failed guard omits `containingZones` (`null` on every ring) with a warning, and so does a `zones.json` that cannot be read (`containingZones omitted: The zones file <path> exists but could not be read ...`); no zones registered for this body at all is not a warning: zones are optional context, not a prerequisite.
 
 **Server:** Swift only
 

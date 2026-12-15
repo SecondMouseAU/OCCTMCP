@@ -145,12 +145,14 @@ public struct AnnotationsStore: Sendable {
         self.lockTimeout = lockTimeout
     }
 
-    /// Path of the advisory lock file, next to the sidecar.
-    public var lockPath: String {
-        URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
-            "annotations.lock"
-        ).path
+    /// The sidecar's file, read and changed under its lock by `SidecarFile`.
+    private var file: SidecarFile<AnnotationsSidecar> {
+        SidecarFile(
+            name: "annotations", path: path, lockTimeout: lockTimeout, empty: AnnotationsSidecar())
     }
+
+    /// Path of the advisory lock file, next to the sidecar.
+    public var lockPath: String { file.lockPath }
 
     /// The sidecar, empty when the file is absent or cannot be read.
     ///
@@ -163,24 +165,14 @@ public struct AnnotationsStore: Sendable {
     ///
     /// Throws `AnnotationsError.unreadable` when the file is there and cannot be read or decoded.
     public func load() throws -> AnnotationsSidecar {
-        do {
-            let data = try Data(contentsOf: URL(fileURLWithPath: path))
-            return try JSONDecoder().decode(AnnotationsSidecar.self, from: data)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return AnnotationsSidecar()
-        } catch {
-            throw AnnotationsError.unreadable(path: path, reason: error.localizedDescription)
-        }
+        try translated { try file.load() }
     }
 
     /// Replaces the sidecar, under the annotations lock.
     ///
     /// A file that cannot be read is not replaced: it throws `AnnotationsError.unreadable`.
     public func write(_ sidecar: AnnotationsSidecar) throws {
-        try withLock {
-            _ = try load()
-            try commit(try encoded(sidecar))
-        }
+        try translated { try file.write(sidecar) }
     }
 
     /// Reads the sidecar, has `change` alter it and writes it back, all under the annotations lock.
@@ -190,33 +182,23 @@ public struct AnnotationsStore: Sendable {
     /// write the manifest or this sidecar.
     @discardableResult
     public func update<T>(_ change: (inout AnnotationsSidecar) throws -> T) throws -> T {
-        try withLock {
-            var sidecar = try load()
-            let before = try encoded(sidecar)
-            let result = try change(&sidecar)
-            let after = try encoded(sidecar)
-            if after != before { try commit(after) }
-            return result
+        try translated { try file.update(change) }
+    }
+
+    /// Runs `body`, saying what went wrong in this sidecar's own error.
+    private func translated<T>(_ body: () throws -> T) throws -> T {
+        do {
+            return try body()
+        } catch let error as SidecarError {
+            switch error {
+            case .unreadable(_, let path, let reason):
+                throw AnnotationsError.unreadable(path: path, reason: reason)
+            case .lockTimeout(_, let path):
+                throw AnnotationsError.lockTimeout(path: path)
+            case .lockFailed(let path, let code):
+                throw AnnotationsError.lockFailed(path: path, errno: code)
+            }
         }
-    }
-
-    private func encoded(_ sidecar: AnnotationsSidecar) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(sidecar)
-    }
-
-    private func commit(_ data: Data) throws {
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
-    }
-
-    private func withLock<T>(_ body: () throws -> T) throws -> T {
-        try FileLock.holding(
-            lockPath, timeout: lockTimeout,
-            failure: { code in
-                guard let code else { return AnnotationsError.lockTimeout(path: lockPath) }
-                return AnnotationsError.lockFailed(path: lockPath, errno: code)
-            }, body)
     }
 }
 

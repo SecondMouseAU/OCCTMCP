@@ -700,10 +700,20 @@ server.tool(
         totalAngle: z.number().optional().describe("circular (radians)"),
       })
       .passthrough(),
-    outputBodyIdPrefix: z.string().optional(),
+    outputBodyId: z
+      .string()
+      .optional()
+      .describe(
+        "Id of the result, '<kind>-<bodyId>' when left out; not empty, and usable as a file name (no '/', '\\', ':' or leading dot). " +
+          "Here every instance is a body of its own, numbered from this id: '<outputBodyId>-0', '<outputBodyId>-1'."
+      ),
+    outputBodyIdPrefix: z
+      .string()
+      .optional()
+      .describe("The older name of outputBodyId, still accepted. Sending both is an error unless they are equal."),
   },
-  async ({ bodyId, kind, params, outputBodyIdPrefix }) =>
-    mirrorOrPattern(bodyId, kind, params, outputBodyIdPrefix)
+  async ({ bodyId, kind, params, outputBodyId, outputBodyIdPrefix }) =>
+    mirrorOrPattern(bodyId, kind, params, outputBodyId, outputBodyIdPrefix)
 );
 
 // ── heal_shape ────────────────────────────────────────────────────────────
@@ -740,7 +750,13 @@ server.tool(
   "Load a .brep from disk into the scene as a new body. Wraps occtkit load-brep.",
   {
     inputPath: z.string(),
-    bodyId: z.string().optional(),
+    bodyId: z
+      .string()
+      .optional()
+      .describe(
+        "Id of the new body, the file's name without its extension when left out. An id the scene has is refused. " +
+          "Not empty, and usable as a file name: no '/', '\\' or ':', no leading dot or control character, at most 200 bytes."
+      ),
     color: z.string().optional().describe("'#rrggbb' or '#rrggbbaa'."),
     allowInvalid: z
       .boolean()
@@ -764,7 +780,14 @@ server.tool(
   {
     inputPath: z.string(),
     format: z.enum(["auto", "step", "iges", "stl", "obj", "brep"]).optional(),
-    idPrefix: z.string().optional(),
+    idPrefix: z
+      .string()
+      .optional()
+      .describe(
+        "Start of the new body's id, 'imported' when left out: the body is '<idPrefix>', then '<idPrefix>_1', '<idPrefix>_2' for each import after it. " +
+          "A STEP assembly read with preserveAssembly is numbered '<idPrefix>_<n>'. " +
+          "Not empty, and usable as a file name: no '/', '\\' or ':', no leading dot or control character, at most 200 bytes."
+      ),
     preserveAssembly: z
       .boolean()
       .optional()

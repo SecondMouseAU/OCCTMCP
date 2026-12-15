@@ -70,7 +70,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 | `apply_feature` | One FeatureSpec, `kind` `hole` / `fillet` / `chamfer` / `extrude` / `revolve` / `thread` / `boolean`; one it cannot apply is an error |
 | `transform_body` | Translate / rotate / uniform-scale (records identity history for remap), in place or into a new `outputBodyId`; `inPlace: true` with an `outputBodyId` is refused. On the Swift server a `scale` of 0 or a non-finite number is an error that names `scale`, and a negative one also reflects the body through the origin |
 | `boolean_op` | Union / subtract / intersect / split (records per-input history for remap). With `removeInputs` the result may take an input's id |
-| `mirror_or_pattern` | Mirror / linear / circular pattern → N new bodies |
+| `mirror_or_pattern` | Mirror / linear / circular pattern → N new bodies on the Node server, one compound body on the Swift server; `outputBodyId` names the result (`outputBodyIdPrefix`, the Node server's older name, is still accepted) |
 
 ### Engineering analysis
 

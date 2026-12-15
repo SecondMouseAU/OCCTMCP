@@ -408,11 +408,15 @@ struct ExecuteScriptStageTests {
             try Data("overwritten".utf8).write(to: stage.appendingPathComponent("host.lock"))
             try Data("overwritten".utf8).write(
                 to: stage.appendingPathComponent("annotations.lock"))
+            try Data("overwritten".utf8).write(to: stage.appendingPathComponent("zones.lock"))
+            try Data("overwritten".utf8).write(to: stage.appendingPathComponent("Provenance.lock"))
             return 0
         }
         #expect(!result.isError, "\(result.text)")
         #expect(try Data(contentsOf: annotations) == kept, "the scene's annotations were replaced")
-        for name in ["zones.json", "host.lock", "annotations.lock"] {
+        for name in [
+            "zones.json", "host.lock", "annotations.lock", "zones.lock", "provenance.lock",
+        ] {
             let path = scene.dir.appendingPathComponent(name).path
             #expect(
                 !FileManager.default.fileExists(atPath: path),
@@ -446,6 +450,25 @@ struct ExecuteScriptStageTests {
         #expect(!clean.isError, "\(clean.text)")
         let afterPromotion = await ProvenanceStore.shared.read(outputDir: scene.dir.path)
         #expect(afterPromotion.isEmpty, "the replaced scene kept the old scene's provenance")
+    }
+
+    @Test("a clean run leaves a provenance.json it cannot read as it is, and says so")
+    func unreadableProvenanceSurvivesThePromotion() async throws {
+        let scene = try makeScene(bodies: ["old"])
+        defer { cleanUp(scene) }
+        let provenance = scene.dir.appendingPathComponent("provenance.json")
+        let garbage = Data("{ half".utf8)
+        try garbage.write(to: provenance)
+
+        let result = await run(scene) { stage in
+            try emit(["new"], to: stage)
+            return 0
+        }
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("Failed to clear provenance.json"), "\(result.text)")
+        #expect(result.text.contains("It was not modified"), "\(result.text)")
+        #expect(try Data(contentsOf: provenance) == garbage, "the unreadable file was replaced")
     }
 
     @Test("an artefact the stage carries under a name the old manifest listed is kept")

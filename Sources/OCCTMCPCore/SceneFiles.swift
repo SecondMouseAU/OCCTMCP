@@ -23,8 +23,9 @@ enum SceneFiles {
     /// `Annotations.json` is `annotations.json`. The Node server's `SCENE_SIDECARS`, which a test
     /// holds equal.
     static let sidecars: Set<String> = [
-        "annotations.json", "annotations.lock", "zones.json", "provenance.json", "selection.json",
-        "host.lock", "host.json", "manifest.json", "manifest.lock",
+        "annotations.json", "annotations.lock", "zones.json", "zones.lock", "provenance.json",
+        "provenance.lock", "selection.json", "host.lock", "host.json", "manifest.json",
+        "manifest.lock",
     ]
 
     /// Directories of the scene directory that a viewport host reads: nothing is written inside.

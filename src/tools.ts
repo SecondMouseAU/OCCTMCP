@@ -21,6 +21,14 @@ import { snapshotScene } from "./scene-history.js";
 /** The limit on one script run once the script workspace is built: compiling the script and running it. */
 export const SCRIPT_RUN_TIMEOUT_MS = 120_000;
 
+/** The lock files the Swift server keeps in the scene directory, which `get_scene` leaves out of its listing. */
+const SIDECAR_LOCKS = new Set([
+  "manifest.lock",
+  "annotations.lock",
+  "zones.lock",
+  "provenance.lock",
+]);
+
 /** Source of the most recent script run in this MCP session, for `get_script`. */
 let lastScriptCode: string | undefined;
 
@@ -197,7 +205,7 @@ export async function getScene(): Promise<{
   // only the manifest is the scene, and a replace can leave an earlier scene's files behind.
   const dir = outputDir();
   const files = existsSync(dir)
-    ? (await readdir(dir)).filter((f) => f !== "manifest.lock" && f !== "annotations.lock").sort()
+    ? (await readdir(dir)).filter((f) => !SIDECAR_LOCKS.has(f)).sort()
     : [];
   const named = new Set<string>([
     ...((manifest.bodies ?? []) as Array<{ file?: string }>).map((b) => b.file ?? ""),

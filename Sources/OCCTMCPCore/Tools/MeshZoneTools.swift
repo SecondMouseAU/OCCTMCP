@@ -130,6 +130,15 @@ public enum MeshZoneTools {
             return .init("segment_mesh_zones: \(error)", isError: true)
         }
         let shape = loaded.shape
+        let outputDir = (store.path as NSString).deletingLastPathComponent
+        let zonesStore = ZonesStore(outputDir: outputDir)
+        // The zones are recorded in a sidecar that cannot be replaced unread (#383): say so before
+        // the segmentation is run, not after.
+        do {
+            try await registry.loadSidecarIfNeeded(store: zonesStore)
+        } catch {
+            return .zonesFailure(error)
+        }
 
         guard let defl = deflection ?? DeviationTools.defaultDeflection(for: shape) else {
             return .init(DeviationTools.noBoundingBoxMessage(bodyId), isError: true)
@@ -361,14 +370,10 @@ public enum MeshZoneTools {
                 ))
         }
 
-        let outputDir = (store.path as NSString).deletingLastPathComponent
-        let zonesStore = ZonesStore(outputDir: outputDir)
-        await registry.loadSidecarIfNeeded(store: zonesStore)
         do {
             try await registry.recordBatch(zoneRecords, store: zonesStore)
         } catch {
-            return .init(
-                "Failed to write zones.json: \(error.localizedDescription)", isError: true)
+            return .zonesFailure(error)
         }
 
         // ── optional render ────────────────────────────────────────────
@@ -408,8 +413,8 @@ public enum MeshZoneTools {
             } catch {
                 return .manifestFailure(error)
             }
-            var newBodies: [BodyDescriptor] = []
-            let bodyName = loaded.body.name ?? bodyId
+            // A zone body's name is the source's, so it is made when the body is written (#386).
+            var newBodies: [(id: String, file: String, zone: Int)] = []
             for (zi, region) in toRegister.enumerated() {
                 guard let sub = mesh.subMesh(triangleIndices: region.triangleIndices) else {
                     warnings.append(
@@ -434,8 +439,7 @@ public enum MeshZoneTools {
                     try Exporter.writeBREP(
                         shape: zoneShape, to: URL(fileURLWithPath: "\(outputDir)/\(outFile)"),
                         allowInvalid: true)
-                    newBodies.append(
-                        BodyDescriptor(id: outId, file: outFile, name: "\(bodyName) zone \(zi)"))
+                    newBodies.append((id: outId, file: outFile, zone: zi))
                     ids.append(outId)
                 } catch {
                     warnings.append(
@@ -448,8 +452,17 @@ public enum MeshZoneTools {
                     try await store.change(recordingIn: .shared) { current, _ in
                         let base =
                             current ?? ScriptManifest(description: nil, bodies: [])
+                        // The source as it is now: a rename since the call began is in the zones'
+                        // names, and a source that has gone registers none (#386).
+                        guard let source = base.body(withId: bodyId) else {
+                            throw ManifestError.bodyNotFound(bodyId)
+                        }
+                        let sourceName = source.name ?? bodyId
                         let taken = Set(base.bodies.map(\.id))
-                        let fresh = newBodies.filter { !taken.contains($0.id) }
+                        let fresh = newBodies.filter { !taken.contains($0.id) }.map {
+                            BodyDescriptor(
+                                id: $0.id, file: $0.file, name: "\(sourceName) zone \($0.zone)")
+                        }
                         landed = Set(fresh.compactMap(\.id))
                         return base.replacing(bodies: base.bodies + fresh)
                     }
@@ -458,7 +471,7 @@ public enum MeshZoneTools {
                             "Body id \"\(id)\" was taken by a concurrent change; its zone was not registered."
                         )
                     }
-                    for body in newBodies where !landed.contains(body.id ?? "") {
+                    for body in newBodies where !landed.contains(body.id) {
                         try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
                     }
                     ids = ids.filter { landed.contains($0) }
@@ -467,11 +480,14 @@ public enum MeshZoneTools {
                     for body in newBodies {
                         try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
                     }
+                    // A source that has gone leaves its zones pointing at nothing, so they go too.
+                    if case ManifestError.bodyNotFound = error {
+                        _ = try? await registry.clear(bodyId: bodyId, store: zonesStore)
+                    }
+                    let reason = ToolText.manifestFailure(error).text
+                    let stop = reason.hasSuffix(".") ? "" : "."
                     return .init(
-                        "Failed to write manifest: \(error.localizedDescription). No zone bodies "
-                            + "were registered.",
-                        isError: true
-                    )
+                        "\(reason)\(stop) No zone bodies were registered.", isError: true)
                 }
             }
             registeredBodyIds = ids

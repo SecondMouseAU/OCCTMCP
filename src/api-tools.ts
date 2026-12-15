@@ -6,7 +6,7 @@ import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
-import { emptyIdRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
+import { idRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
 import { claimOutput } from "./caller-output.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
@@ -257,8 +257,8 @@ export async function applyFeature(
   feature: Record<string, unknown>,
   outputBodyId?: string
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(outputBodyId, "apply_feature", "outputBodyId", REPLACE_OR_ADD);
-  if (empty !== undefined) return text(empty);
+  const refused = idRefusal(outputBodyId, "apply_feature", "outputBodyId", REPLACE_OR_ADD);
+  if (refused !== undefined) return text(refused);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
 

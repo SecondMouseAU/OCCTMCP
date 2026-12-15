@@ -333,7 +333,8 @@ public enum ZoneSweepTool {
         }
         var zoneRecord: ZoneRecord? = nil
         if let zid = zoneId {
-            await registry.loadSidecarIfNeeded(store: zonesStore)
+            // A sidecar that cannot be read throws here: the zone cannot be looked up in it (#383).
+            try await registry.loadSidecarIfNeeded(store: zonesStore)
             guard let rec = await registry.zone(zid) else {
                 throw ZoneMeshResolutionError.unknownZoneId(zid)
             }

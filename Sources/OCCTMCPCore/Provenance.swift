@@ -13,7 +13,8 @@
 //
 // Sibling-not-substitute to the scene manifest. Manifest is owned by
 // ScriptHarness and we don't want to fork its schema; provenance is a
-// separate file that only OCCTMCP reads/writes.
+// separate file that only OCCTMCP reads/writes. A change is read, made and written under
+// `provenance.lock` beside it, and a file that cannot be read is reported and left as it is.
 
 import Foundation
 
@@ -40,10 +41,15 @@ public struct ProvenanceRecord: Codable, Sendable {
 /// every call site goes through, so the read-modify-write cycle actually
 /// serializes.
 ///
+/// The actor serializes this process only. Every change is also read, made and written under
+/// `provenance.lock` beside the sidecar (SecondMouseAU/OCCTMCP#383), so a call in another process
+/// takes effect too, and a sidecar that exists and cannot be read is `SidecarError.unreadable`:
+/// it is left as it is, never replaced by a file holding only the new record. `read` answers an
+/// empty dictionary for such a file and is for hosts; the scene tools use `load`.
+///
 /// Unlike those two, there's no in-memory cache to keep warm across calls:
-/// `read()` always re-reads the file fresh (it did before this change too),
-/// so the actor's only job is serializing the read-modify-write cycle each
-/// mutating method performs, not caching anything. `outputDir` is a
+/// every call re-reads the file fresh, so the actor's only job is serializing the
+/// read-modify-write cycle each mutating method performs, not caching anything. `outputDir` is a
 /// PARAMETER to every method rather than baked into the instance via
 /// init (mirroring `ZoneRegistry`'s `store:` parameter, not
 /// `SelectionRegistry`'s no-parameter shape): a single shared actor now
@@ -54,63 +60,70 @@ public actor ProvenanceStore {
     private static let scope = DirectoryScoped<ProvenanceStore> { ProvenanceStore() }
     public static var shared: ProvenanceStore { scope.current }
 
-    public init() {}
+    /// How long a change waits for another writer's lock before throwing.
+    private let lockTimeout: TimeInterval
 
-    private func path(outputDir: String) -> String {
-        "\(outputDir)/provenance.json"
+    public init(lockTimeout: TimeInterval = 30) {
+        self.lockTimeout = lockTimeout
+    }
+
+    private func file(outputDir: String) -> SidecarFile<[String: ProvenanceRecord]> {
+        SidecarFile(
+            name: "provenance", path: "\(outputDir)/provenance.json", lockTimeout: lockTimeout,
+            empty: [:])
+    }
+
+    /// Path of the advisory lock file for the sidecar in `outputDir`.
+    public nonisolated func lockPath(outputDir: String) -> String {
+        SidecarFile<[String: ProvenanceRecord]>.lockPath(
+            name: "provenance", forSidecarAt: "\(outputDir)/provenance.json")
+    }
+
+    /// Whole-file read, empty when the sidecar is absent or cannot be read.
+    ///
+    /// Use `load(outputDir:)` to tell those two apart.
+    public func read(outputDir: String) -> [String: ProvenanceRecord] {
+        (try? load(outputDir: outputDir)) ?? [:]
     }
 
     /// Whole-file read.
     ///
-    /// Returns an empty dictionary when the sidecar
-    /// doesn't exist yet; callers don't need to distinguish "no
-    /// provenance recorded for this body" from "no sidecar at all".
-    public func read(outputDir: String) -> [String: ProvenanceRecord] {
-        let filePath = path(outputDir: outputDir)
-        guard FileManager.default.fileExists(atPath: filePath),
-            let data = try? Data(contentsOf: URL(fileURLWithPath: filePath))
-        else {
-            return [:]
-        }
-        return (try? JSONDecoder().decode([String: ProvenanceRecord].self, from: data)) ?? [:]
+    /// Returns an empty dictionary when the sidecar doesn't exist yet; callers don't need to
+    /// distinguish "no provenance recorded for this body" from "no sidecar at all". Throws
+    /// `SidecarError.unreadable` when the file is there and cannot be read or decoded.
+    public func load(outputDir: String) throws -> [String: ProvenanceRecord] {
+        try file(outputDir: outputDir).load()
     }
 
     /// Merge `record` for `bodyId` into the sidecar, replacing any
     /// prior entry under the same id.
     ///
-    /// Atomic write so partial state
-    /// can never be observed; actor isolation is what makes the
-    /// read-modify-write cycle around that write atomic too.
+    /// Atomic write so partial state can never be observed; the lock is what makes the
+    /// read-modify-write cycle around that write atomic too, across processes. Throws
+    /// `SidecarError.unreadable`, and writes nothing, when the sidecar cannot be read.
     public func upsert(bodyId: String, record: ProvenanceRecord, outputDir: String) throws {
-        var current = read(outputDir: outputDir)
-        current[bodyId] = record
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(current)
-        try data.write(to: URL(fileURLWithPath: path(outputDir: outputDir)), options: .atomic)
+        try file(outputDir: outputDir).update { $0[bodyId] = record }
     }
 
     /// Drop the record for `bodyId`.
     ///
-    /// No-op if not present. Used by the
-    /// scene-mutation tools that delete bodies.
+    /// No-op if not present, and when there is no sidecar. Used by the scene-mutation tools that
+    /// delete bodies. Throws `SidecarError.unreadable`, and writes nothing, when the sidecar
+    /// cannot be read.
     public func remove(bodyId: String, outputDir: String) throws {
-        var current = read(outputDir: outputDir)
-        guard current.removeValue(forKey: bodyId) != nil else { return }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(current)
-        try data.write(to: URL(fileURLWithPath: path(outputDir: outputDir)), options: .atomic)
+        let file = file(outputDir: outputDir)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        try file.update { $0.removeValue(forKey: bodyId) }
     }
 
     /// Wipe every record.
     ///
-    /// Used by `clear_scene`, which removes every
-    /// body in the scene at once: cheaper than removing each id
-    /// individually, and correct since none of them survive.
+    /// Used by `clear_scene`, which removes every body in the scene at once: cheaper than removing
+    /// each id individually, and correct since none of them survive. A sidecar that cannot be read
+    /// is not deleted: it throws `SidecarError.unreadable`.
     public func clear(outputDir: String) throws {
-        let filePath = path(outputDir: outputDir)
-        guard FileManager.default.fileExists(atPath: filePath) else { return }
-        try FileManager.default.removeItem(atPath: filePath)
+        let file = file(outputDir: outputDir)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        try file.remove()
     }
 }

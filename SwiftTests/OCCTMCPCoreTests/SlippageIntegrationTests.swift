@@ -460,7 +460,7 @@ struct SlippageSweepAxisTests {
 
         // A FRESH registry, forced to decode the stripped (old-format) sidecar.
         let reloaded = ZoneRegistry()
-        await reloaded.loadSidecarIfNeeded(store: ZonesStore(path: zonesPath))
+        try await reloaded.loadSidecarIfNeeded(store: ZonesStore(path: zonesPath))
         let record = try #require(await reloaded.zone(zoneId), "old-format zone record failed to decode at all")
         #expect(record.slippage == nil)
         #expect(record.zoneId == zoneId)   // other fields intact

@@ -28,6 +28,17 @@ public struct ToolText: Sendable {
         return .init("Failed to write manifest: \(error.localizedDescription)", isError: true)
     }
 
+    /// A tool could not read or change `zones.json`.
+    ///
+    /// A `SidecarError` says which file and that it was not modified; any other error is a failed
+    /// write.
+    static func zonesFailure(_ error: Error) -> ToolText {
+        if error is SidecarError {
+            return .init(error.localizedDescription, isError: true)
+        }
+        return .init("Failed to write zones.json: \(error.localizedDescription)", isError: true)
+    }
+
     /// The manifest write failed after an edit had replaced the body's file.
     static func manifestFailure(_ error: Error, afterRewriting bodyId: String) -> ToolText {
         .init(
@@ -135,7 +146,7 @@ public enum SceneTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             newBodyId, tool: "rename_body", argument: "newBodyId",
             instead: "Give the body's new id.")
         {

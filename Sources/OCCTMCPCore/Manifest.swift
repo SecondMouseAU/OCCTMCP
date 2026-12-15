@@ -264,6 +264,23 @@ extension ScriptManifest {
     }
 }
 
+extension BodyDescriptor {
+    /// A new body made from this one: its colour, roughness and metallic, and its name through
+    /// `name`, which is the source's own by default.
+    ///
+    /// Call it on the source as the manifest holds it when the new body is written, inside
+    /// `ManifestStore.change`, and not on the copy read when the call began: a `rename_body` or
+    /// `set_appearance` made while the call ran is then in the new body, as in the Node server
+    /// (SecondMouseAU/OCCTMCP#386).
+    func derived(
+        id: String, file: String, format: String, name rename: (String?) -> String? = { $0 }
+    ) -> BodyDescriptor {
+        BodyDescriptor(
+            id: id, file: file, format: format, name: rename(name), color: color,
+            roughness: roughness, metallic: metallic)
+    }
+}
+
 extension Optional where Wrapped == ScriptManifest {
     /// The manifest, or `ManifestError.noScene` when the file was absent.
     public func requiringScene() throws -> ScriptManifest {

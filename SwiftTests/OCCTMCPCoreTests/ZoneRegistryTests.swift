@@ -84,7 +84,7 @@ struct ZoneRegistryTests {
         // Persistence: a fresh actor instance reading the same sidecar sees
         // only the 2 superseding zones for "box", plus "other" unaffected.
         let reloaded = ZoneRegistry()
-        await reloaded.loadSidecarIfNeeded(store: store)
+        try await reloaded.loadSidecarIfNeeded(store: store)
         let reloadedBox = await reloaded.zones(forBody: "box")
         #expect(reloadedBox.map(\.zoneId).sorted() == ["zone:box#0", "zone:box#1"])
         #expect(await reloaded.zone("zone:box#2") == nil)
@@ -107,7 +107,7 @@ struct ZoneRegistryTests {
         // the SAME sidecar path must recover the prior zones on its first
         // touch, exactly the process-restart scenario the sidecar exists for.
         let reloaded = ZoneRegistry()
-        await reloaded.loadSidecarIfNeeded(store: store)
+        try await reloaded.loadSidecarIfNeeded(store: store)
         let zones = await reloaded.zones(forBody: "box")
         #expect(zones.count == 2)
         #expect(zones.map(\.zoneId).sorted() == ["zone:box#0", "zone:box#1"])
@@ -131,7 +131,7 @@ struct ZoneRegistryTests {
 
         // The clear must have persisted too — a fresh instance sees the same state.
         let reloaded = ZoneRegistry()
-        await reloaded.loadSidecarIfNeeded(store: store)
+        try await reloaded.loadSidecarIfNeeded(store: store)
         #expect(await reloaded.all().count == 1)
 
         let clearedAll = try await registry.clear(bodyId: nil, store: store)

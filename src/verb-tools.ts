@@ -6,10 +6,11 @@ import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
+import { stripVTControlCharacters } from "util";
 import { claimOutput } from "./caller-output.js";
-import { emptyIdRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
-import { nextFreeName, renamedReport, shiftedNumbers, type Renaming } from "./import-ids.js";
-import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
+import { idRefusal, invalidIdMessage, oneSpelling, REPLACE_OR_ADD } from "./id-arguments.js";
+import { DEFAULT_PREFIX, defaultBodyId, importedNames, nextFreeName, renamedReport, type Renaming } from "./import-ids.js";
+import { requireBody, requireFreeId, requireUnchanged, SceneRefusal, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -427,8 +428,8 @@ export async function transformBody(
   if (!isInPlace && !outputBodyId) {
     return text("transform_body: `outputBodyId` is required when `inPlace` is false.");
   }
-  const empty = emptyIdRefusal(outputBodyId, "transform_body", "outputBodyId", REPLACE_OR_ADD);
-  if (empty !== undefined) return text(empty);
+  const refused = idRefusal(outputBodyId, "transform_body", "outputBodyId", REPLACE_OR_ADD);
+  if (refused !== undefined) return text(refused);
   // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
   if (inPlace && outputBodyId) {
     return text(
@@ -476,13 +477,13 @@ export async function booleanOp(
   outputBodyId?: string,
   removeInputs?: boolean
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(
+  const refused = idRefusal(
     outputBodyId,
     "boolean_op",
     "outputBodyId",
     "Give the result an id, or leave `outputBodyId` out for `<op>-<aBodyId>-<bBodyId>`."
   );
-  if (empty !== undefined) return text(empty);
+  if (refused !== undefined) return text(refused);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const a = findBody(m, aBodyId);
@@ -561,24 +562,35 @@ export async function mirrorOrPattern(
   bodyId: string,
   kind: "mirror" | "linear" | "circular",
   params: PatternParams,
+  outputBodyIdArgument?: string,
   outputBodyIdPrefix?: string
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(
-    outputBodyIdPrefix,
+  // `outputBodyIdPrefix` is this server's older name for `outputBodyId`, which the Swift server has.
+  const spelled = oneSpelling(
     "mirror_or_pattern",
+    "outputBodyId",
+    outputBodyIdArgument,
     "outputBodyIdPrefix",
-    "Give a prefix, or leave `outputBodyIdPrefix` out for `<kind>-<bodyId>`."
+    outputBodyIdPrefix
   );
-  if (empty !== undefined) return text(empty);
+  if ("refusal" in spelled) return text(spelled.refusal);
+  const outputBodyId = spelled.value;
+  const refused = idRefusal(
+    outputBodyId,
+    "mirror_or_pattern",
+    "outputBodyId",
+    "Give the result an id, or leave `outputBodyId` out for `<kind>-<bodyId>`."
+  );
+  if (refused !== undefined) return text(refused);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
-  const prefix = outputBodyIdPrefix ?? `${kind}-${bodyId}`;
+  const prefix = outputBodyId ?? `${kind}-${bodyId}`;
   // Instances are numbered from 0, so a prefix already used is known before the run.
   if (findBody(m, `${prefix}-0`)) {
-    return text(`Output body id "${prefix}-0" already exists. Pass a different outputBodyIdPrefix.`);
+    return text(`Output body id "${prefix}-0" already exists. Pass a different outputBodyId.`);
   }
 
   const stagingDir = join(tmpdir(), `occtmcp-pattern-${randomUUID()}`);
@@ -662,8 +674,8 @@ export async function healShape(
   },
   outputBodyId?: string
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(outputBodyId, "heal_shape", "outputBodyId", REPLACE_OR_ADD);
-  if (empty !== undefined) return text(empty);
+  const refused = idRefusal(outputBodyId, "heal_shape", "outputBodyId", REPLACE_OR_ADD);
+  if (refused !== undefined) return text(refused);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
@@ -714,19 +726,31 @@ function moveFile(from: string, to: string): void {
 }
 
 /**
+ * What `occtkit` printed, with the colour codes OCCT's own messages carry taken out: they are for a
+ * terminal, and a caller reads them as noise (#387).
+ */
+function plain(output: string): string {
+  return stripVTControlCharacters(output);
+}
+
+/**
+ * How an import names its bodies. `read_brep` keeps the id it was given, and a taken one is refused,
+ * as the Swift server does. `import_file` gives what it makes the first name from `prefix` that is
+ * free, as the Swift server does (#378).
+ */
+type Naming = { given: true } | { prefix: string };
+
+/**
  * load-brep / import write a manifest in their --emit-manifest dir. They are pointed at a staging
  * dir, and the bodies they emit there are added to the scene as it is when the run has ended: the
  * ids and file names are checked, the files moved in and the manifest written in one change under
  * `manifest.lock` (#363).
- *
- * A body whose id the scene has is left out and reported. With `numbered` it takes the next number
- * instead (#378), as `import_file` does.
  */
 async function mergeStagedImport(
   verb: "load-brep" | "import",
   req: Record<string, unknown>,
   timeoutMs: number,
-  numbered = false
+  naming: Naming
 ): Promise<ToolResult> {
   const staging = join(tmpdir(), `occtmcp-${verb}-${randomUUID()}`);
   mkdirSync(staging, { recursive: true });
@@ -737,37 +761,40 @@ async function mergeStagedImport(
 
   try {
     const r = await runVerbJSON(verb, req, timeoutMs);
-    if (!r.ok) return text(`occtkit ${verb} failed.\n\n${r.error}\n${r.stderr}`);
+    if (!r.ok) return text(plain(`occtkit ${verb} failed.\n\n${r.error}\n${r.stderr}`));
+    const stdout = plain(r.stdout);
 
     const stagedManifestPath = join(staging, "manifest.json");
     if (!existsSync(stagedManifestPath)) {
-      return text(`${verb} did not emit a manifest at ${stagedManifestPath}.\n\n${r.stdout}`);
+      return text(`${verb} did not emit a manifest at ${stagedManifestPath}.\n\n${stdout}`);
     }
     const staged = JSON.parse(await readFile(stagedManifestPath, "utf-8")) as Manifest;
-    // load-brep names a body by the file's name up to its first dot: nothing, when it starts with one.
-    if (staged.bodies.some((b) => b.id === "")) {
-      return text(
-        "The file's name starts with a dot, so it gives the body no id. Give one, with `bodyId` " +
-          "on read_brep or `idPrefix` on import_file."
-      );
-    }
 
     const importedIds: string[] = [];
-    const conflicts: string[] = [];
     let rename: Renaming = (id) => id;
     const refusal = await updateManifest<Manifest>(
       (now) => {
-        if (numbered) {
-          const sceneIds = new Set(now.bodies.flatMap((b) => (b.id ? [b.id] : [])));
+        // As the scene is before this import adds to it, so a name is the same each time it is asked.
+        const sceneIds = new Set(now.bodies.flatMap((b) => (b.id ? [b.id] : [])));
+        const sceneFiles = new Set(
+          now.bodies.flatMap((b) => (typeof b.file === "string" ? [b.file.toLowerCase()] : []))
+        );
+        // A name is taken by a body's id and by a body's file, as `SceneBodies.add` has it.
+        const isTaken = (name: string) =>
+          sceneIds.has(name) || sceneFiles.has(`${name}.brep`.toLowerCase());
+        if ("prefix" in naming) {
           const stagedIds = staged.bodies.flatMap((b) => (b.id ? [b.id] : []));
-          rename = verb === "import" ? shiftedNumbers(sceneIds, stagedIds, r.stdout) : nextFreeName(sceneIds);
+          rename =
+            verb === "import"
+              ? importedNames(isTaken, sceneIds, naming.prefix, stagedIds, stdout)
+              : nextFreeName(isTaken);
         }
         for (const sb of staged.bodies) {
           const id = sb.id && rename(sb.id);
-          if (id && now.bodies.some((x) => x.id === id)) {
-            conflicts.push(id);
-            continue;
+          if (id && "given" in naming && sceneIds.has(id)) {
+            throw new SceneRefusal(`Body id "${id}" already exists. Pass a different bodyId.`);
           }
+          if (id) requireFreeId(now, id);
           // A renumbered body's file is named for the id it got.
           const file = freeBodyFile(now, id === sb.id ? sb.file : `${id}${extname(sb.file)}`);
           // Listed before the move, so that a copy that fails part way is removed too.
@@ -782,13 +809,7 @@ async function mergeStagedImport(
     if (refusal !== undefined) return text(refusal);
     kept = true;
 
-    const summary = [
-      `Imported ${importedIds.length} bodies via ${verb}: ${importedIds.join(", ")}.`,
-    ];
-    if (conflicts.length > 0) {
-      summary.push(`Skipped (id conflict): ${conflicts.join(", ")}.`);
-    }
-    return text(`${summary.join(" ")}\n\n${renamedReport(r.stdout, rename)}`);
+    return text(`Imported ${importedIds.length} bodies via ${verb}: ${importedIds.join(", ")}.\n\n${renamedReport(stdout, rename)}`);
   } finally {
     // finally, not a tail call: an occtkit failure or missing-manifest return above
     // must still remove the whole staging dir, not just the manifest file inside it.
@@ -805,14 +826,20 @@ export async function readBrep(
   color?: string,
   allowInvalid?: boolean
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(bodyId, "read_brep", "bodyId", "Give the body an id, or leave `bodyId` out.");
-  if (empty !== undefined) return text(empty);
+  const refused = idRefusal(bodyId, "read_brep", "bodyId", "Give the body an id, or leave `bodyId` out.");
+  if (refused !== undefined) return text(refused);
   if (!existsSync(inputPath)) return text(`BREP file not found: ${inputPath}`);
-  const req: Record<string, unknown> = { inputBrep: inputPath };
-  if (bodyId !== undefined) req.id = bodyId;
+  // The id the Swift server gives: the file's name without its extension. One made from a file's name
+  // is held to the same rule as one that was sent, before the verb runs (#382).
+  const id = bodyId ?? defaultBodyId(inputPath);
+  if (bodyId === undefined) {
+    const invalid = invalidIdMessage(id);
+    if (invalid !== undefined) return text(invalid);
+  }
+  const req: Record<string, unknown> = { inputBrep: inputPath, id };
   if (color !== undefined) req.color = color;
   if (allowInvalid !== undefined) req.allowInvalid = allowInvalid;
-  return mergeStagedImport("load-brep", req, 60_000);
+  return mergeStagedImport("load-brep", req, 60_000, { given: true });
 }
 
 // ── import_file ────────────────────────────────────────────────────────────
@@ -825,8 +852,8 @@ export async function importFile(
   healOnImport?: boolean,
   allowInvalid?: boolean
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(idPrefix, "import_file", "idPrefix", "Give a prefix, or leave `idPrefix` out.");
-  if (empty !== undefined) return text(empty);
+  const refused = idRefusal(idPrefix, "import_file", "idPrefix", "Give a prefix, or leave `idPrefix` out.");
+  if (refused !== undefined) return text(refused);
   if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
 
   // occtkit's `import` verb only handles STEP / IGES / STL / OBJ; BREP has its
@@ -835,20 +862,23 @@ export async function importFile(
   const ext = extname(inputPath).slice(1).toLowerCase();
   const isAutoFormat = format === undefined || format === "auto";
   const isBrep = format === "brep" || (isAutoFormat && (ext === "brep" || ext === "brp"));
+  const prefix = idPrefix ?? DEFAULT_PREFIX;
   if (isBrep) {
-    const brepReq: Record<string, unknown> = { inputBrep: inputPath };
-    if (idPrefix !== undefined) brepReq.id = idPrefix;
+    const brepReq: Record<string, unknown> = { inputBrep: inputPath, id: prefix };
     if (allowInvalid !== undefined) brepReq.allowInvalid = allowInvalid;
-    return mergeStagedImport("load-brep", brepReq, 60_000, true);
+    return mergeStagedImport("load-brep", brepReq, 60_000, { prefix });
   }
 
-  const req: Record<string, unknown> = { inputPath };
+  const req: Record<string, unknown> = { inputPath, idPrefix: prefix };
   if (format !== undefined) req.format = format;
-  if (idPrefix !== undefined) req.idPrefix = idPrefix;
   if (preserveAssembly !== undefined) req.preserveAssembly = preserveAssembly;
   if (healOnImport !== undefined) req.healOnImport = healOnImport;
-  if (allowInvalid !== undefined) req.allowInvalid = allowInvalid;
-  return mergeStagedImport("import", req, 240_000, true);
+  // A mesh is an open shell, which the verb's validity check refuses, so the Swift server skips the
+  // check for STL and OBJ whatever `allowInvalid` says (#387).
+  const resolved = isAutoFormat ? ext : format;
+  const isMesh = resolved === "stl" || resolved === "obj";
+  if (isMesh || allowInvalid !== undefined) req.allowInvalid = isMesh || allowInvalid === true;
+  return mergeStagedImport("import", req, 240_000, { prefix });
 }
 
 // ── inspect_assembly ──────────────────────────────────────────────────────

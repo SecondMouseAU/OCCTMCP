@@ -34,8 +34,9 @@ and the invariants that break it. Durable what and why lives in `okf/`.
 
 Two implementations live side by side. **Swift is primary** (in-process, calls OCCTSwift
 directly, macOS 15+); Node is the original (shells out to `occtkit`, runs anywhere on Node 18+).
-Both speak stdio MCP and read and write the same `manifest.json` and `annotations.json` in the
-output directory.
+Both speak stdio MCP and read and write the same `manifest.json` in the output directory. Only the
+Swift server reads and writes `annotations.json`, which its dimension and scene-primitive tools keep;
+the Node server has no such tool, never reads or writes the file, and only lists it in `get_scene`.
 
 ```bash
 # Swift, primary

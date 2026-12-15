@@ -340,7 +340,7 @@ describe("mirror_or_pattern adds all of its bodies or none (#355)", () => {
     edit((m) => m.bodies.push({ id: "mirror-alpha-0", file: "gamma.brep" }));
     writeFileSync(join(gate, "release"), "");
     const reply = text(await verb.mirrorOrPattern("alpha", "mirror", { planeNormal: [1, 0, 0] }));
-    assert.equal(reply, 'Output body id "mirror-alpha-0" already exists. Pass a different outputBodyIdPrefix.');
+    assert.equal(reply, 'Output body id "mirror-alpha-0" already exists. Pass a different outputBodyId.');
     assert.equal(marked("started-"), 0, "occtkit was not run");
   });
 
@@ -429,11 +429,13 @@ describe("the manifest write (#355)", () => {
     assert.doesNotMatch(listing, /manifest\.lock/);
   });
 
-  it("keeps the Swift server's annotations.lock out of get_scene's listing", async () => {
-    writeFileSync(join(scene, "annotations.lock"), "");
-    writeFileSync(join(scene, "annotations.json"), "{}");
-    const listing = text(await serverTools.getScene());
-    assert.match(listing, /Output directory contents [^\n]*annotations\.json/);
-    assert.doesNotMatch(listing, /annotations\.lock/);
-  });
+  for (const sidecar of ["annotations", "zones", "provenance"]) {
+    it(`keeps the Swift server's ${sidecar}.lock out of get_scene's listing`, async () => {
+      writeFileSync(join(scene, `${sidecar}.lock`), "");
+      writeFileSync(join(scene, `${sidecar}.json`), "{}");
+      const listing = text(await serverTools.getScene());
+      assert.match(listing, new RegExp(`Output directory contents [^\\n]*${sidecar}\\.json`));
+      assert.doesNotMatch(listing, new RegExp(`${sidecar}\\.lock`));
+    });
+  }
 });

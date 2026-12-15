@@ -29,7 +29,7 @@ public enum IOTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             bodyId, tool: "read_brep", argument: "bodyId",
             instead: "Give the body an id, or leave `bodyId` out.")
         {
@@ -176,7 +176,7 @@ public enum IOTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        if let refusal = IDArguments.emptyRefusal(
+        if let refusal = IDArguments.refusal(
             idPrefix, tool: "import_file", argument: "idPrefix",
             instead: "Give a prefix, or leave `idPrefix` out.")
         {
