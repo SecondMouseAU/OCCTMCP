@@ -480,17 +480,8 @@ public enum MeshZoneTools {
                     for body in newBodies {
                         try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
                     }
-                    // A source that has gone leaves its zones pointing at nothing, so they go too.
-                    var zonesWarning = ""
-                    if case ManifestError.bodyNotFound = error {
-                        zonesWarning = await dropZonesOfGoneSource(
-                            bodyId, registry: registry, store: zonesStore)
-                    }
-                    let reason = ToolText.manifestFailure(error).text
-                    let stop = reason.hasSuffix(".") ? "" : "."
-                    return .init(
-                        "\(reason)\(stop) No zone bodies were registered.\(zonesWarning)",
-                        isError: true)
+                    return await registrationFailed(
+                        error, bodyId: bodyId, registry: registry, store: zonesStore)
                 }
             }
             registeredBodyIds = ids
@@ -503,6 +494,24 @@ public enum MeshZoneTools {
                 zones: entries, renderPath: writtenRenderPath, registeredBodyIds: registeredBodyIds,
                 warnings: warnings
             ))
+    }
+
+    /// The reply for zone bodies that could not be registered, because the manifest change failed.
+    ///
+    /// A source that has gone (`ManifestError.bodyNotFound`) leaves its zones pointing at nothing,
+    /// so they are dropped from `zones.json`, and the reply says when that failed too
+    /// (SecondMouseAU/OCCTMCP#393).
+    static func registrationFailed(
+        _ error: Error, bodyId: String, registry: ZoneRegistry, store: ZonesStore
+    ) async -> ToolText {
+        var zonesWarning = ""
+        if case ManifestError.bodyNotFound = error {
+            zonesWarning = await dropZonesOfGoneSource(bodyId, registry: registry, store: store)
+        }
+        let reason = ToolText.manifestFailure(error).text
+        let stop = reason.hasSuffix(".") ? "" : "."
+        return .init(
+            "\(reason)\(stop) No zone bodies were registered.\(zonesWarning)", isError: true)
     }
 
     /// Drops the zones of `bodyId`, a source that has gone, from `zones.json`.

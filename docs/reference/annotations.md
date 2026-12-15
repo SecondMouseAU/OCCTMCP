@@ -43,7 +43,7 @@ Compute a linear, angular, or radial dimension from `selectionId` anchors and pe
 
 **Returns** — Confirmation with the assigned `id` and the persisted dimension record, or an error if an anchor `selectionId` cannot be resolved.
 
-**Notes** — A dimension belongs to the bodies its anchors name (`sel:<bodyId>#...`, or a point picked on a body, `pick:<bodyId>#...`): [`remove_body`](scene-mutation.md#remove_body) drops every dimension with an anchor on the body, and [`clear_scene`](scene-mutation.md#clear_scene) drops all of them ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393), [#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)). Scene primitives belong to no body and stay.
+**Notes**: A dimension belongs to the bodies its anchors name (`sel:<bodyId>#...`, or a point picked on a body, `pick:<bodyId>#...`): [`remove_body`](scene-mutation.md#remove_body) drops every dimension with an anchor on the body, and [`clear_scene`](scene-mutation.md#clear_scene) drops all of them ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393), [#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)). Scene primitives belong to no body and stay, and so does a dimension anchored on a point that `pick_surface_point` was given an explicit `id` for: that id names no body, and the point's body is known only to the running server, not to `annotations.json`.
 
 **Example**
 

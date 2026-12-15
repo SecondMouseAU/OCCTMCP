@@ -33,6 +33,16 @@ const text = (r) => r.content[0].text;
 /** The sidecars and sidecar locks in the scene directory. */
 const sidecarFiles = () => readdirSync(scene).filter((f) => NAMES.some((n) => f === `${n}.json` || f === `${n}.lock`));
 const ids = () => JSON.parse(readFileSync(join(scene, "manifest.json"), "utf-8")).bodies.map((b) => b.id);
+/** What the refusal for `name` says, as the fixture words it, with any reason. */
+const refusal = (name) =>
+  new RegExp(
+    fixture.messages[name]
+      .split(/(\{path\}|\{reason\})/)
+      .map((part) =>
+        part === "{path}" ? path(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : part === "{reason}" ? ".+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      )
+      .join("")
+  );
 
 /**
  * The sidecars as the fixture has them. Written compact, so that a file the tool rewrites, which it
@@ -134,8 +144,7 @@ describe("remove_body drops what the body leaves in the sidecars (#393, #395)", 
         const reply = text(await sceneTools.removeBody("beta"));
         assert.deepEqual(ids(), ["alpha", "gamma"], "the body is removed all the same");
         assert.match(reply, /^Removed body "beta" \(file: beta\.brep\)\. Remaining: 2\. Warning: failed to update /);
-        assert.ok(reply.includes(`The ${name} file ${path(name)} exists but could not be read (`), reply);
-        assert.match(reply, /It was not modified\. Fix or delete the file to go on\.$/);
+        assert.match(reply, refusal(name));
         assert.equal(readFileSync(path(name), "utf-8"), content, "the file changed");
         for (const other of NAMES.filter((n) => n !== name)) {
           assert.deepEqual(read(other), fixture.afterRemovingBeta[other], `${other} was not cleaned`);
@@ -144,13 +153,23 @@ describe("remove_body drops what the body leaves in the sidecars (#393, #395)", 
     }
   }
 
-  it("leaves a zones.json whose zone has no bodyId as it is", async () => {
-    const odd = JSON.stringify({ version: 1, zones: [{ zoneId: "zone:x#0" }] });
-    writeFileSync(path("zones"), odd);
-    const reply = text(await sceneTools.removeBody("beta"));
-    assert.match(reply, /Warning: failed to update zones\.json: .*a zone has no `bodyId`/);
-    assert.equal(readFileSync(path("zones"), "utf-8"), odd);
-  });
+  // JSON that the Swift decoders refuse. The Node tools write back what they read, so they could
+  // change such a file without losing a record, and still leave it as the Swift server does.
+  for (const { sidecar: name, what, document } of fixture.unreadable) {
+    it(`leaves a ${name}.json with ${what} as it is, says so, and still changes the other two`, async () => {
+      writeSidecars();
+      const odd = JSON.stringify(document);
+      writeFileSync(path(name), odd);
+      const reply = text(await sceneTools.removeBody("beta"));
+      assert.deepEqual(ids(), ["alpha", "gamma"], "the body is removed all the same");
+      assert.match(reply, new RegExp(`Warning: failed to update ${name}\\.json: `));
+      assert.match(reply, refusal(name));
+      assert.equal(readFileSync(path(name), "utf-8"), odd, "the file changed");
+      for (const other of NAMES.filter((n) => n !== name)) {
+        assert.deepEqual(read(other), fixture.afterRemovingBeta[other], `${other} was not cleaned`);
+      }
+    });
+  }
 });
 
 describe("clear_scene drops what the bodies leave in the sidecars (#393, #395)", () => {
@@ -172,12 +191,25 @@ describe("clear_scene drops what the bodies leave in the sidecars (#393, #395)",
       const reply = text(await sceneTools.clearScene(false));
       assert.deepEqual(ids(), []);
       assert.match(reply, new RegExp(`^Cleared 3 bodies from scene\\. History reset\\. Warning: failed to clear ${name}\\.json: `));
-      assert.match(reply, /exists but could not be read \(/);
+      assert.match(reply, refusal(name));
       assert.equal(readFileSync(path(name), "utf-8"), "{ half");
       for (const other of NAMES.filter((n) => n !== name)) {
         if (fixture.afterClearing[other] === null) assert.equal(existsSync(path(other)), false, other);
         else assert.deepEqual(read(other), fixture.afterClearing[other], other);
       }
+    });
+  }
+
+  for (const { sidecar: name, what, document } of fixture.unreadable) {
+    it(`leaves a ${name}.json with ${what} as it is, and says so`, async () => {
+      writeSidecars();
+      const odd = JSON.stringify(document);
+      writeFileSync(path(name), odd);
+      const reply = text(await sceneTools.clearScene(false));
+      assert.deepEqual(ids(), []);
+      assert.match(reply, new RegExp(`Warning: failed to clear ${name}\\.json: `));
+      assert.match(reply, refusal(name));
+      assert.equal(readFileSync(path(name), "utf-8"), odd, "the file changed");
     });
   }
 

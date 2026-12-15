@@ -44,7 +44,7 @@ servers then drop what the body leaves in the sidecars of the output directory
 |------|---------|------|
 | `provenance.json` | the record kept under the body's id | the record of a body that was made from it, which is that body's |
 | `zones.json` | every zone of the body | the zones of other bodies |
-| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it |
+| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it. A dimension anchored on a point that `pick_surface_point` was given an explicit `id` for stays too: that id names no body, and the point's body is known only to the running server |
 
 Each file is changed under its own lock (`provenance.lock`, `zones.lock`, `annotations.lock`, shared
 with the Swift server), a file that is not there is not made, and a file is written only when a
@@ -85,7 +85,10 @@ the bodies leave in the sidecars, by the rule of [`remove_body`](#remove_body) a
 [#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)): `provenance.json` is deleted, `zones.json`
 keeps no zone, `annotations.json` keeps no dimension and every primitive. A file that cannot be read is
 left as it is and the text ends `Warning: failed to clear <name>.json: ...` for each such file, as
-`remove_body`'s does.
+`remove_body`'s does. What cannot be read is what the Swift server's decoders refuse. The Node server
+checks each record for the fields a decoder needs and their types, not what is inside them (a zone's
+`fit`, a primitive's `params`), so it can edit a file the Swift server would refuse for something
+deeper; it writes back what it read, so it loses nothing it does not understand.
 
 **Example**
 

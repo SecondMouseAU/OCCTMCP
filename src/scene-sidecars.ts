@@ -17,6 +17,12 @@
  * is written when no record goes, and a file that is there and cannot be read is left as it is, byte
  * for byte, and named in a warning. A failure to clean one file is a warning on the reply, not a
  * failed call: the manifest is already changed, and the other two files are still cleaned.
+ *
+ * What counts as a file that cannot be read is what the Swift server's decoders refuse, as far as
+ * the shape of each record goes: the fields a record must have, and their types (`checkRecord`).
+ * What is inside the fields (a zone's `fit`, a primitive's `params`) is not checked: this server
+ * writes back what it read, not what it decoded, so it loses nothing it does not understand, and
+ * the shared fixture's `unreadable` list holds the two servers to the same refusals.
  */
 
 import { existsSync, readFileSync, rmSync } from "fs";
@@ -34,6 +40,44 @@ type Json = Record<string, unknown>;
 
 function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** What a field of a record is, as the Swift server's decoder needs it. */
+type Kind = "string" | "integer" | "number" | "array" | "object" | "present";
+
+/** What `Optional` fields may be besides their kind: absent, or null. */
+const OPTIONAL = true;
+
+function hasKind(value: unknown, kind: Kind): boolean {
+  switch (kind) {
+    case "string":
+      return typeof value === "string";
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "number":
+      return typeof value === "number";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return isObject(value);
+    case "present":
+      return value !== undefined;
+  }
+}
+
+/**
+ * Throws `Unreadable` unless `record` is an object with each of `fields` as its kind (an `OPTIONAL`
+ * field may also be absent or null), which is what the Swift server's `Codable` type for it asks.
+ */
+function checkRecord(record: unknown, what: string, fields: Record<string, Kind | [Kind, typeof OPTIONAL]>): Json {
+  if (!isObject(record)) throw new Unreadable(`${what} is not an object`);
+  for (const [name, wanted] of Object.entries(fields)) {
+    const [kind, optional] = Array.isArray(wanted) ? wanted : [wanted, false];
+    const value = record[name];
+    if (optional && (value === undefined || value === null)) continue;
+    if (!hasKind(value, kind)) throw new Unreadable(`${what} has no ${kind} \`${name}\``);
+  }
+  return record;
 }
 
 /** What one sidecar needs to drop the records of a body. */
@@ -88,6 +132,9 @@ const SIDECARS: Sidecar[] = [
     deletedWhenCleared: true,
     drop(document, bodyId) {
       const records = objectOf(document);
+      for (const [id, record] of Object.entries(records)) {
+        checkRecord(record, `the record of "${id}"`, { sourceBodyId: "string", transform: "present" });
+      }
       if (bodyId === undefined) return Object.keys(records).length > 0;
       return Object.hasOwn(records, bodyId) && delete records[bodyId];
     },
@@ -97,11 +144,20 @@ const SIDECARS: Sidecar[] = [
     deletedWhenCleared: false,
     drop(document, bodyId) {
       const sidecar = objectOf(document);
-      const zones = sidecar.zones;
-      if (!Array.isArray(zones)) throw new Unreadable("it has no `zones` list");
+      checkRecord(sidecar, "it", { version: "integer", zones: "array" });
+      const zones = sidecar.zones as unknown[];
       const kept = zones.filter((zone) => {
-        if (!isObject(zone) || typeof zone.bodyId !== "string") throw new Unreadable("a zone has no `bodyId`");
-        return bodyId !== undefined && zone.bodyId !== bodyId;
+        const { bodyId: owner } = checkRecord(zone, "a zone", {
+          zoneId: "string",
+          bodyId: "string",
+          index: "integer",
+          triangleIndices: "array",
+          areaMm2: "number",
+          fit: "object",
+          params: "object",
+          meshSignature: "object",
+        });
+        return bodyId !== undefined && owner !== bodyId;
       });
       sidecar.zones = kept;
       return kept.length !== zones.length;
@@ -112,14 +168,23 @@ const SIDECARS: Sidecar[] = [
     deletedWhenCleared: false,
     drop(document, bodyId) {
       const sidecar = objectOf(document);
-      const dimensions = sidecar.dimensions;
-      if (!Array.isArray(dimensions)) throw new Unreadable("it has no `dimensions` list");
+      checkRecord(sidecar, "it", { version: "integer", dimensions: "array", primitives: "array" });
+      const dimensions = sidecar.dimensions as unknown[];
       const kept = dimensions.filter((dimension) => {
-        if (!isObject(dimension) || !isObject(dimension.anchors)) throw new Unreadable("a dimension has no `anchors`");
+        const { anchors } = checkRecord(dimension, "a dimension", {
+          id: "string",
+          kind: "string",
+          anchors: "object",
+          value: ["number", OPTIONAL],
+          label: ["string", OPTIONAL],
+          anchorPoints: ["array", OPTIONAL],
+        });
+        const roles = Object.values(anchors as Json);
+        if (!roles.every((anchor) => typeof anchor === "string")) {
+          throw new Unreadable("a dimension has an anchor that is not a string");
+        }
         if (bodyId === undefined) return false;
-        return !Object.values(dimension.anchors).some(
-          (anchor) => typeof anchor === "string" && anchorNamesBody(anchor, bodyId)
-        );
+        return !roles.some((anchor) => anchorNamesBody(anchor as string, bodyId));
       });
       sidecar.dimensions = kept;
       return kept.length !== dimensions.length;
@@ -127,8 +192,15 @@ const SIDECARS: Sidecar[] = [
   },
 ];
 
-/** The reason `path` cannot be changed, in the Swift server's words. */
+/**
+ * The reason `path` cannot be changed, in the Swift server's words: `SidecarError.unreadable` for
+ * `provenance.json` and `zones.json`, and `AnnotationsError.unreadable`, which words it a little
+ * differently, for `annotations.json`. The fixture's `messages` holds both servers to them.
+ */
 function unreadable(sidecar: Sidecar, path: string, reason: string): string {
+  if (sidecar.name === "annotations") {
+    return `Annotations file ${path} exists but could not be read (${reason}). It was not modified.`;
+  }
   return (
     `The ${sidecar.name} file ${path} exists but could not be read (${reason}). ` +
     "It was not modified. Fix or delete the file to go on."

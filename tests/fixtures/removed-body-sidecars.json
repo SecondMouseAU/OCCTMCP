@@ -1,5 +1,5 @@
 {
-  "about": "What remove_body and clear_scene leave in zones.json, provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395). Both servers are held to this file: SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift and tests/unit/removed-body-sidecars.test.mjs. The scene has the bodies in `bodies`. `before` is what the three sidecars hold. `afterRemovingBeta` is what remove_body(\"beta\") leaves: the record kept under `beta` in provenance.json, the zones of `beta`, and the dimensions with an anchor on `beta` go (`dim_alpha_beta` by its second anchor, `dim_pick_beta` by a picked point); the record of `gamma`, made from `beta`, stays, since it is gamma's, and so do the primitives. `afterClearing` is what clear_scene leaves: provenance.json is deleted (null), no zone, no dimension, and the primitives. `anchors` is which anchors name which body, the rule for a dimension; a sidecar is JSON, so each side compares what it reads, not the bytes.",
+  "about": "What remove_body and clear_scene leave in zones.json, provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395). Both servers are held to this file: SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift and tests/unit/removed-body-sidecars.test.mjs. The scene has the bodies in `bodies`. `before` is what the three sidecars hold. `afterRemovingBeta` is what remove_body(\"beta\") leaves: the record kept under `beta` in provenance.json, the zones of `beta`, and the dimensions with an anchor on `beta` go (`dim_alpha_beta` by its second anchor, `dim_pick_beta` by a picked point); the record of `gamma`, made from `beta`, stays, since it is gamma's, and so do the primitives. `afterClearing` is what clear_scene leaves: provenance.json is deleted (null), no zone, no dimension, and the primitives. `anchors` is which anchors name which body, the rule for a dimension; a sidecar is JSON, so each side compares what it reads, not the bytes. `unreadable` lists documents that are JSON and that the Swift decoders refuse, which each server must leave as they are and name, as it does a file that is not JSON; `messages` is what the refusal says, with the reason (which the servers word for themselves) in `{reason}`.",
   "bodies": ["alpha", "beta", "gamma"],
   "before": {
     "provenance": {
@@ -261,6 +261,26 @@
       ]
     }
   },
+  "messages": {
+    "provenance": "The provenance file {path} exists but could not be read ({reason}). It was not modified. Fix or delete the file to go on.",
+    "zones": "The zones file {path} exists but could not be read ({reason}). It was not modified. Fix or delete the file to go on.",
+    "annotations": "Annotations file {path} exists but could not be read ({reason}). It was not modified."
+  },
+  "unreadable": [
+    { "sidecar": "provenance", "what": "a record that is not an object", "document": { "alpha": 5 } },
+    { "sidecar": "provenance", "what": "a record without a source", "document": { "alpha": { "transform": { "kind": "translate", "offset": [1, 0, 0] } } } },
+    { "sidecar": "provenance", "what": "a good record and a bad one", "document": { "beta": { "sourceBodyId": "alpha", "transform": { "kind": "translate", "offset": [10, 0, 0] } }, "alpha": 5 } },
+    { "sidecar": "zones", "what": "no zones list", "document": { "version": 1 } },
+    { "sidecar": "zones", "what": "no version", "document": { "zones": [] } },
+    { "sidecar": "zones", "what": "a zone with an owner and little else", "document": { "version": 1, "zones": [{ "zoneId": "zone:beta#0", "bodyId": "beta" }] } },
+    { "sidecar": "zones", "what": "a zone whose owner is a number", "document": { "version": 1, "zones": [{ "zoneId": "zone:beta#0", "bodyId": 7, "index": 0, "triangleIndices": [0, 1], "areaMm2": 1, "fit": { "kind": "plane", "params": [0, 0, 1, 0], "residualRmsMm": 0.01, "residualMaxMm": 0.02, "inlierRatio": 1 }, "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 }, "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] } }] } },
+    { "sidecar": "zones", "what": "a zone whose fit is a string", "document": { "version": 1, "zones": [{ "zoneId": "zone:beta#0", "bodyId": "beta", "index": 0, "triangleIndices": [0, 1], "areaMm2": 1, "fit": "plane", "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 }, "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] } }] } },
+    { "sidecar": "annotations", "what": "no primitives list", "document": { "version": 1, "dimensions": [] } },
+    { "sidecar": "annotations", "what": "no version", "document": { "dimensions": [], "primitives": [] } },
+    { "sidecar": "annotations", "what": "a dimension without an id", "document": { "version": 1, "dimensions": [{ "kind": "linear", "anchors": { "from": "sel:beta#body" } }], "primitives": [] } },
+    { "sidecar": "annotations", "what": "a dimension with an anchor that is a number", "document": { "version": 1, "dimensions": [{ "id": "d", "kind": "linear", "anchors": { "from": 7 } }], "primitives": [] } },
+    { "sidecar": "annotations", "what": "a dimension whose value is a string", "document": { "version": 1, "dimensions": [{ "id": "d", "kind": "linear", "anchors": { "from": "sel:beta#body" }, "value": "ten" }], "primitives": [] } }
+  ],
   "anchors": [
     { "anchor": "sel:beta#body", "bodyId": "beta", "names": true },
     { "anchor": "sel:beta#face[12]", "bodyId": "beta", "names": true },
@@ -293,6 +313,8 @@
     { "anchor": "pick:beta", "bodyId": "beta", "names": false },
     { "anchor": "ref:beta#face[0]", "bodyId": "beta", "names": false },
     { "anchor": "beta#face[0]", "bodyId": "beta", "names": false },
-    { "anchor": "SEL:beta#face[0]", "bodyId": "beta", "names": false }
+    { "anchor": "SEL:beta#face[0]", "bodyId": "beta", "names": false },
+    { "anchor": "p1", "bodyId": "beta", "names": false },
+    { "anchor": "beta", "bodyId": "beta", "names": false }
   ]
 }

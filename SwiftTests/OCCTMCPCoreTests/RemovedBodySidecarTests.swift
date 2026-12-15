@@ -4,10 +4,9 @@
 // of what is gone go, under each file's lock, and a file that cannot be read is left as it is.
 
 import Foundation
+@testable import OCCTMCPCore
 import ScriptHarness
 import Testing
-
-@testable import OCCTMCPCore
 
 /// The sidecars that a removed body leaves records in.
 enum RemovedBodySidecar: String, CaseIterable, Sendable, CustomTestStringConvertible {
@@ -38,6 +37,49 @@ struct RemovedBodySidecarTests {
         let sidecars = try #require(rule[state] as? [String: Any])
         let value = try #require(sidecars[sidecar.rawValue], "\(state) has no \(sidecar)")
         return value is NSNull ? nil : value
+    }
+
+    /// A document that is JSON and that the decoders refuse, from the rule's `unreadable` list.
+    struct Unreadable: Sendable, CustomTestStringConvertible {
+        let sidecar: RemovedBodySidecar
+        let what: String
+        let content: Data
+        var testDescription: String { "\(sidecar): \(what)" }
+    }
+
+    /// The rule's `unreadable` list, read when the tests are listed: empty if the file is missing,
+    /// which `theUnreadableListIsThere` reports.
+    static let unreadableDocuments: [Unreadable] = {
+        guard let rule = try? rule(), let list = rule["unreadable"] as? [[String: Any]] else {
+            return []
+        }
+        return list.compactMap { entry in
+            guard let name = entry["sidecar"] as? String,
+                let sidecar = RemovedBodySidecar(rawValue: name),
+                let what = entry["what"] as? String, let document = entry["document"],
+                let content = try? JSONSerialization.data(withJSONObject: document)
+            else { return nil }
+            return Unreadable(sidecar: sidecar, what: what, content: content)
+        }
+    }()
+
+    @Test("the rule lists the documents that cannot be read")
+    func theUnreadableListIsThere() throws {
+        let list = try #require(try Self.rule()["unreadable"] as? [[String: Any]])
+        #expect(Self.unreadableDocuments.count == list.count)
+        #expect(Set(Self.unreadableDocuments.map(\.sidecar)) == Set(RemovedBodySidecar.allCases))
+    }
+
+    /// Whether `text` says what the rule's `messages` say for `sidecar`, with any reason.
+    static func refuses(_ text: String, _ sidecar: RemovedBodySidecar, at path: String) throws
+        -> Bool
+    {
+        let messages = try #require(try rule()["messages"] as? [String: String])
+        let template = try #require(messages[sidecar.rawValue]).replacingOccurrences(
+            of: "{path}", with: path)
+        let parts = template.components(separatedBy: "{reason}")
+        guard parts.count == 2, let head = text.range(of: parts[0]) else { return false }
+        return text.range(of: parts[1], range: head.upperBound..<text.endIndex) != nil
     }
 
     // MARK: - Fixtures
@@ -138,7 +180,8 @@ struct RemovedBodySidecarTests {
                 $0["zoneId"] as? String
             }
         }
-        #expect(try await listed() == ["zone:alpha#0", "zone:beta#0", "zone:beta#1", "zone:gamma#0"])
+        #expect(
+            try await listed() == ["zone:alpha#0", "zone:beta#0", "zone:beta#1", "zone:gamma#0"])
 
         _ = await SceneTools.removeBody(
             bodyId: "beta", store: fixture.store, history: SceneHistory(), zones: registry)
@@ -206,10 +249,37 @@ struct RemovedBodySidecarTests {
             removed.text.hasPrefix(
                 "Removed body \"beta\" (file: beta.brep). Remaining: 2. Warning: failed to update \(sidecar).json: "
             ), "\(removed.text)")
-        #expect(removed.text.contains(fixture.path(sidecar)), "\(removed.text)")
-        #expect(removed.text.contains("could not be read"), "\(removed.text)")
+        #expect(
+            try Self.refuses(removed.text, sidecar, at: fixture.path(sidecar)), "\(removed.text)")
         #expect(try bytes(fixture.path(sidecar)) == Data(content.utf8), "the file changed")
         for other in RemovedBodySidecar.allCases where other != sidecar {
+            try expectSidecar(other, fixture, is: "afterRemovingBeta", rule)
+        }
+    }
+
+    @Test(
+        "remove_body leaves JSON that the decoders refuse as it is, and the Node server does too",
+        arguments: unreadableDocuments)
+    func undecodableSidecarIsLeftAlone(document: Unreadable) async throws {
+        let rule = try Self.rule()
+        let fixture = try Self.scene()
+        defer { fixture.remove() }
+        try document.content.write(to: URL(fileURLWithPath: fixture.path(document.sidecar)))
+
+        let removed = await SceneTools.removeBody(
+            bodyId: "beta", store: fixture.store, history: SceneHistory(), zones: ZoneRegistry())
+
+        #expect(!removed.isError, "\(removed.text)")
+        #expect(try ids(fixture) == ["alpha", "gamma"], "the body is removed all the same")
+        #expect(
+            removed.text.contains(" Warning: failed to update \(document.sidecar).json: "),
+            "\(removed.text)")
+        #expect(
+            try Self.refuses(removed.text, document.sidecar, at: fixture.path(document.sidecar)),
+            "\(removed.text)")
+        #expect(
+            try bytes(fixture.path(document.sidecar)) == document.content, "the file changed")
+        for other in RemovedBodySidecar.allCases where other != document.sidecar {
             try expectSidecar(other, fixture, is: "afterRemovingBeta", rule)
         }
     }
@@ -317,11 +387,35 @@ struct RemovedBodySidecarTests {
             result.text.hasPrefix(
                 "Cleared 3 bodies from scene. History reset. Warning: failed to clear \(sidecar).json: "
             ), "\(result.text)")
-        #expect(result.text.contains("could not be read"), "\(result.text)")
+        #expect(
+            try Self.refuses(result.text, sidecar, at: fixture.path(sidecar)), "\(result.text)")
         #expect(try bytes(fixture.path(sidecar)) == Data("{ half".utf8))
         for other in RemovedBodySidecar.allCases where other != sidecar {
             try expectSidecar(other, fixture, is: "afterClearing", rule)
         }
+    }
+
+    @Test(
+        "clear_scene leaves JSON that the decoders refuse as it is, and the Node server does too",
+        arguments: unreadableDocuments)
+    func clearSceneLeavesAnUndecodableSidecar(document: Unreadable) async throws {
+        let fixture = try Self.scene()
+        defer { fixture.remove() }
+        try document.content.write(to: URL(fileURLWithPath: fixture.path(document.sidecar)))
+
+        let result = await SceneTools.clearScene(
+            store: fixture.store, history: SceneHistory(), zones: ZoneRegistry())
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(try ids(fixture).isEmpty)
+        #expect(
+            result.text.contains(" Warning: failed to clear \(document.sidecar).json: "),
+            "\(result.text)")
+        #expect(
+            try Self.refuses(result.text, document.sidecar, at: fixture.path(document.sidecar)),
+            "\(result.text)")
+        #expect(
+            try bytes(fixture.path(document.sidecar)) == document.content, "the file changed")
     }
 
     // MARK: - Which anchor names which body
@@ -343,41 +437,69 @@ struct RemovedBodySidecarTests {
 
     // MARK: - segment_mesh_zones, a source that has gone
 
-    @Test("the zones of a source that has gone are dropped, and a failure to drop them is a warning")
+    @Test(
+        "the zones of a source that has gone are dropped, and a failure to drop them is a warning")
     func zonesOfAGoneSource() async throws {
         let fixture = try Self.scene(sidecars: [.zones])
         defer { fixture.remove() }
         let store = ZonesStore(outputDir: fixture.directory, lockTimeout: 0.2)
         let before = try bytes(fixture.path(.zones))
+        let gone = ManifestError.bodyNotFound("beta")
+        func reply() async -> ToolText {
+            await MeshZoneTools.registrationFailed(
+                gone, bodyId: "beta", registry: ZoneRegistry(), store: store)
+        }
 
         // Another writer holds the lock: the zones stay, and the reply says so.
         let held = try await SidecarLockTests().holdingLock(fixture.lock(.zones)) {
-            await MeshZoneTools.dropZonesOfGoneSource(
-                "beta", registry: ZoneRegistry(), store: store)
+            await reply()
         }
+        #expect(held.isError)
         #expect(
-            held.hasPrefix(" Warning: the zones of \"beta\" were not removed from zones.json: "),
-            "\(held)")
-        #expect(held.contains("Timed out waiting for the zones lock"), "\(held)")
+            held.text.hasPrefix(
+                "Body not found: beta. No zone bodies were registered."
+                    + " Warning: the zones of \"beta\" were not removed from zones.json: "),
+            "\(held.text)")
+        #expect(held.text.contains("Timed out waiting for the zones lock"), "\(held.text)")
         #expect(try bytes(fixture.path(.zones)) == before)
 
         // A file that cannot be read is left as it is, and named.
         try Data("{ half".utf8).write(to: URL(fileURLWithPath: fixture.path(.zones)))
-        let unreadable = await MeshZoneTools.dropZonesOfGoneSource(
-            "beta", registry: ZoneRegistry(), store: store)
+        let unreadable = await reply()
         #expect(
-            unreadable.hasPrefix(
-                " Warning: the zones of \"beta\" were not removed from zones.json: "),
-            "\(unreadable)")
-        #expect(unreadable.contains("could not be read"), "\(unreadable)")
+            unreadable.text.hasPrefix(
+                "Body not found: beta. No zone bodies were registered."
+                    + " Warning: the zones of \"beta\" were not removed from zones.json: "),
+            "\(unreadable.text)")
+        #expect(
+            try Self.refuses(unreadable.text, .zones, at: fixture.path(.zones)),
+            "\(unreadable.text)")
         #expect(try bytes(fixture.path(.zones)) == Data("{ half".utf8))
 
-        // Otherwise they go, and nothing is said.
+        // Otherwise they go, and the reply says nothing of them.
         try before.write(to: URL(fileURLWithPath: fixture.path(.zones)))
-        let dropped = await MeshZoneTools.dropZonesOfGoneSource(
-            "beta", registry: ZoneRegistry(), store: store)
-        #expect(dropped.isEmpty, "\(dropped)")
+        let dropped = await reply()
+        #expect(dropped.isError)
+        #expect(dropped.text == "Body not found: beta. No zone bodies were registered.")
         let owners = try store.load().zones.map(\.bodyId)
         #expect(owners == ["alpha", "gamma"], "\(owners)")
+    }
+
+    @Test("a registration that failed for another reason leaves the zones alone")
+    func zonesOfASourceThatIsStillThere() async throws {
+        let fixture = try Self.scene(sidecars: [.zones])
+        defer { fixture.remove() }
+        let before = try bytes(fixture.path(.zones))
+
+        let reply = await MeshZoneTools.registrationFailed(
+            ManifestError.noScene, bodyId: "beta", registry: ZoneRegistry(),
+            store: ZonesStore(outputDir: fixture.directory))
+
+        #expect(reply.isError)
+        #expect(
+            reply.text
+                == "No scene loaded. Run execute_script first. No zone bodies were registered.",
+            "\(reply.text)")
+        #expect(try bytes(fixture.path(.zones)) == before)
     }
 }
