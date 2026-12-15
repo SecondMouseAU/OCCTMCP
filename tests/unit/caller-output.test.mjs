@@ -2,9 +2,11 @@
  * No tool writes over a file of the scene through a path its caller names (SecondMouseAU/OCCTMCP#384).
  *
  * The tools that take such a path are found by walking the registered tools, so that a new one that
- * takes an output path and does not claim it fails here: every path-like input of every tool is
- * listed below as an input, an output, or not a path, and every output is called with each file of
- * the scene, by its name and through a symlink, and must refuse it and change nothing.
+ * takes an output path and does not claim it fails here. The walk reads every string a tool's input
+ * schema can take, at any depth (an object, an array, a union, a `$ref`) and under any name, and every
+ * one is listed below as an input path, an output path, an identifier or not a path, with the reason
+ * for the last (SecondMouseAU/OCCTMCP#394). Every output is called with each file of the scene, by its
+ * name and through a symlink, and must refuse it and change nothing.
  *
  * The fake "occtkit" stands in for the verbs. It logs each call, so that a refusal is shown to come
  * before any work, and makes the file it was asked for. A run that writes an export waits at a gate
@@ -89,13 +91,73 @@ const INPUTS = {
   set_assembly_metadata: ["inputPath"],
 };
 
-/** Inputs that look like a path and are the id of a body in the scene. */
+/**
+ * Strings that are the id of a body of the scene, or the start of one, by the name they have in every
+ * tool that takes them. `outputBodyId` looks like a path to a reader of the names, and is not one.
+ * A name is a leaf as the walk spells it: `bodyIds[]` is each member of the array `bodyIds`.
+ */
+const IDENTIFIER_NAMES = [
+  "bodyId",
+  "bodyIds[]",
+  "aBodyId",
+  "bBodyId",
+  "fromBodyId",
+  "toBodyId",
+  "newBodyId",
+  "outputBodyId",
+];
+
+/** Identifiers that only one tool has, or that are not an id of a body as such. */
 const IDENTIFIERS = {
-  apply_feature: ["outputBodyId"],
-  boolean_op: ["outputBodyId"],
-  heal_shape: ["outputBodyId"],
-  mirror_or_pattern: ["outputBodyId", "outputBodyIdPrefix"],
-  transform_body: ["outputBodyId"],
+  import_file: ["idPrefix"],
+  mirror_or_pattern: ["outputBodyIdPrefix"],
+};
+
+/**
+ * Strings that are neither a path nor an id, with why: an enum or a value of a fixed format is not
+ * one (the walk passes those over on its own), and the rest is said here. A value that a tool takes
+ * of any shape, which the schema does not describe, is `leaf{}`; the reason says what the tool reads
+ * of it.
+ */
+const NOT_PATHS = {
+  apply_feature: {
+    "feature{}": "the fields of a feature: numbers, points, and the ids of other features (`hole_ref`, `left`)",
+  },
+  execute_script: {
+    code: "Swift source, which a script may write files from; no tool reads it as a file name",
+    description: "a short label of what the script makes",
+  },
+  generate_drawing: {
+    "spec{}": "a DrawingSpec; its two paths, `shape` and `output`, are set by the tool over what the caller gave",
+  },
+  measure_distance: {
+    fromRef: "a reference to a face, edge, vertex or point of a body, such as `face[2]` or `point:x,y,z`",
+    toRef: "a reference to a face, edge, vertex or point of a body, such as `face[2]` or `point:x,y,z`",
+  },
+  mirror_or_pattern: {
+    "params.plane": "the name of a plane, 'xy', 'yz' or 'zx'",
+    "params{}": "the numbers and vectors of the pattern",
+  },
+  query_topology: {
+    "filter{}": "what a face, edge or vertex is compared with: a type, an area, a length",
+  },
+  read_brep: {
+    color: "a colour, '#rrggbb'",
+  },
+  render_preview: {
+    "options.background": "a colour",
+  },
+  set_appearance: {
+    name: "a display name",
+  },
+  set_assembly_metadata: {
+    "metadata.title": "text stored in the file",
+    "metadata.drawnBy": "text stored in the file",
+    "metadata.material": "text stored in the file",
+    "metadata.revision": "text stored in the file",
+    "metadata.partNumber": "text stored in the file",
+    "metadata.customAttrs{}": "text stored in the file",
+  },
 };
 
 /**
@@ -264,40 +326,219 @@ function fillScene() {
   writeFileSync(file("highlight_requests/request.json"), "REQUEST");
 }
 
-describe("the tools that take a path (SecondMouseAU/OCCTMCP#384)", () => {
-  it("is every path-like input of every tool, each listed as an input, an output or an identifier", () => {
-    const unlisted = [];
-    for (const tool of catalog.tools) {
-      for (const [property, schema] of Object.entries(tool.inputSchema.properties ?? {})) {
-        if (!/path|file|dir|output|dest|target|save|write|export/i.test(property)) continue;
-        // A number or a flag names no file (`targetReduction`).
-        if (["number", "integer", "boolean"].includes(schema.type)) continue;
-        const listed =
-          INPUTS[tool.name]?.includes(property) ||
-          IDENTIFIERS[tool.name]?.includes(property) ||
-          OUTPUTS[tool.name]?.property === property;
-        if (!listed) unlisted.push(`${tool.name}.${property}`);
-      }
+/** String formats that fix what a value is, so that it is no path. */
+const FIXED_FORMATS = new Set(["date", "date-time", "time", "duration", "email", "uuid", "ipv4", "ipv6", "hostname"]);
+
+/**
+ * Every string that `schema` can take, at any depth and under any name, as `[leaf, schema]`.
+ *
+ * A leaf is spelled as a path into the input: `a.b` for the member `b` of `a`, `a[]` for each item
+ * of the array `a`, `a{}` for the value of any other member of `a`. A union (`anyOf`, `oneOf`,
+ * `allOf`) or a `$ref` adds nothing to it. A value the schema does not describe at all can be a
+ * string, so it is a leaf too. An enum, a constant or a value of a fixed format is not one.
+ */
+function stringLeaves(root) {
+  const found = new Map();
+  const isAnything = (s) =>
+    ["type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf", "properties", "items", "prefixItems", "patternProperties", "additionalProperties", "not", "if"].every(
+      (key) => s[key] === undefined,
+    );
+  const resolve = (ref) =>
+    ref
+      .replace(/^#\/?/, "")
+      .split("/")
+      .filter(Boolean)
+      .reduce((schema, key) => schema?.[decodeURIComponent(key)], root);
+  const visit = (schema, path, refs) => {
+    if (schema === false) return;
+    if (schema === true || (typeof schema === "object" && schema !== null && isAnything(schema))) {
+      found.set(path, schema === true ? {} : schema);
+      return;
     }
+    if (typeof schema !== "object" || schema === null) return;
+    if (typeof schema.$ref === "string" && !refs.includes(schema.$ref)) visit(resolve(schema.$ref), path, [...refs, schema.$ref]);
+    for (const key of ["anyOf", "oneOf", "allOf"]) for (const branch of schema[key] ?? []) visit(branch, path, refs);
+    for (const key of ["if", "then", "else"]) if (schema[key] !== undefined) visit(schema[key], path, refs);
+    const isString = [].concat(schema.type ?? []).includes("string");
+    if (isString && schema.enum === undefined && schema.const === undefined && !FIXED_FORMATS.has(schema.format)) {
+      found.set(path, schema);
+    }
+    for (const [name, member] of Object.entries(schema.properties ?? {})) visit(member, path ? `${path}.${name}` : name, refs);
+    for (const member of Object.values(schema.patternProperties ?? {})) visit(member, `${path}{}`, refs);
+    // Another member of the object takes what `additionalProperties` says, or anything if it is not said.
+    if (schema.additionalProperties !== false && (schema.properties !== undefined || schema.additionalProperties !== undefined)) {
+      visit(schema.additionalProperties ?? true, `${path}{}`, refs);
+    }
+    for (const member of Array.isArray(schema.items) ? schema.items : [schema.items]) {
+      if (member !== undefined) visit(member, `${path}[]`, refs);
+    }
+    for (const member of schema.prefixItems ?? []) visit(member, `${path}[]`, refs);
+  };
+  visit(root, "", []);
+  return found;
+}
+
+/** The leaves of `tool`: `leaf -> schema`. */
+const leavesOf = (tool) => stringLeaves(tool.inputSchema);
+
+/**
+ * How a leaf of a tool is listed, undefined when it is not. A string that could name a file has to be
+ * listed as one thing or another, so that a tool cannot take a new one unseen.
+ */
+function listedAs(tool, leaf) {
+  if (INPUTS[tool]?.includes(leaf)) return "an input path";
+  if (OUTPUTS[tool]?.property === leaf) return "an output path";
+  if (IDENTIFIER_NAMES.includes(leaf) || IDENTIFIERS[tool]?.includes(leaf)) return "an identifier";
+  if (NOT_PATHS[tool]?.[leaf] !== undefined) return "not a path";
+  return undefined;
+}
+
+/** `tool.leaf` of every string of `tools` that is not listed. */
+const unlisted = (tools) =>
+  tools.flatMap((tool) => [...leavesOf(tool).keys()].filter((leaf) => listedAs(tool.name, leaf) === undefined).map((leaf) => `${tool.name}.${leaf}`));
+
+describe("the tools that take a path (SecondMouseAU/OCCTMCP#384, #394)", () => {
+  it("is every string of every tool, each listed as an input path, an output path, an identifier or not a path", () => {
     assert.deepEqual(
-      unlisted,
+      unlisted(catalog.tools),
       [],
       "an input that names a file the tool writes goes through claimOutput (src/caller-output.ts) " +
-        "and is listed in OUTPUTS here; one that is only read is listed in INPUTS",
+        "and is listed in OUTPUTS here; one that is only read is listed in INPUTS; an id is in " +
+        "IDENTIFIER_NAMES or IDENTIFIERS; anything else is in NOT_PATHS with the reason it is no file",
     );
   });
 
-  it("lists only inputs that the tools have", () => {
-    const properties = (name) => Object.keys(catalog.tools.find((t) => t.name === name)?.inputSchema.properties ?? {});
+  it("reads the strings of the real catalog at every depth", () => {
+    const seen = catalog.tools.flatMap((tool) => [...leavesOf(tool).keys()].map((leaf) => `${tool.name}.${leaf}`));
+    // One of each way a string can sit in a schema: top level, an array, an object, a value of any
+    // member, and a value the schema does not describe.
+    for (const expected of [
+      "export_scene.outputPath",
+      "export_scene.bodyIds[]",
+      "render_preview.options.background",
+      "set_assembly_metadata.metadata.title",
+      "set_assembly_metadata.metadata.customAttrs{}",
+      "generate_drawing.spec{}",
+    ]) {
+      assert.ok(seen.includes(expected), `the walk did not find ${expected}`);
+    }
+  });
+
+  describe("sees a string that a tool could take as a path", () => {
+    const tool = (name) => structuredClone(catalog.tools.find((t) => t.name === name));
+    /** An object that takes the members it names and no other. */
+    const object = (properties) => ({ type: "object", properties, additionalProperties: false });
+    /** `export_scene` with `members` added to its input. */
+    const withInput = (members, name = "export_scene") => {
+      const copy = tool(name);
+      Object.assign(copy.inputSchema.properties, members);
+      return copy;
+    };
+
+    it("under a name nothing about a file", () => {
+      assert.deepEqual(unlisted([withInput({ blob: { type: "string" } })]), ["export_scene.blob"]);
+    });
+
+    it("in an array of objects", () => {
+      const extras = { type: "array", items: object({ where: { type: "string" } }) };
+      assert.deepEqual(unlisted([withInput({ extras })]), ["export_scene.extras[].where"]);
+    });
+
+    it("in an object inside an object", () => {
+      const extras = object({ inner: object({ x: { type: "string" } }) });
+      assert.deepEqual(unlisted([withInput({ extras })]), ["export_scene.extras.inner.x"]);
+    });
+
+    it("in an array of arrays of strings", () => {
+      const extras = { type: "array", items: { type: "array", items: { type: "string" } } };
+      assert.deepEqual(unlisted([withInput({ extras })]), ["export_scene.extras[][]"]);
+    });
+
+    it("in a branch of anyOf, oneOf or allOf", () => {
+      for (const union of ["anyOf", "oneOf", "allOf"]) {
+        const extras = { [union]: [{ type: "number" }, object({ where: { type: "string" } })] };
+        assert.deepEqual(unlisted([withInput({ extras })]), ["export_scene.extras.where"], union);
+      }
+    });
+
+    it("behind a $ref, and in a $ref that refers to itself", () => {
+      const copy = withInput({ extras: { $ref: "#/$defs/node" } });
+      copy.inputSchema.$defs = {
+        node: object({ label: { type: "string" }, next: { $ref: "#/$defs/node" } }),
+      };
+      assert.deepEqual(unlisted([copy]), ["export_scene.extras.label"]);
+    });
+
+    it("as the value of an object whose members are not named", () => {
+      const byName = { type: "object", additionalProperties: { type: "string" } };
+      assert.deepEqual(unlisted([withInput({ byName })]), ["export_scene.byName{}"]);
+    });
+
+    it("as a value the schema does not describe", () => {
+      assert.deepEqual(unlisted([withInput({ anything: {} })]), ["export_scene.anything"]);
+      assert.deepEqual(unlisted([withInput({ free: { type: "object", properties: {}, additionalProperties: {} } })]), [
+        "export_scene.free{}",
+      ]);
+      // An object that says nothing of its other members takes anything in them.
+      assert.deepEqual(unlisted([withInput({ open: { type: "object", properties: {} } })]), ["export_scene.open{}"]);
+    });
+
+    it("as a string that may also be null", () => {
+      assert.deepEqual(unlisted([withInput({ maybe: { type: ["string", "null"] } })]), ["export_scene.maybe"]);
+    });
+
+    it("but not in an enum, a constant, a number or an object that takes no other member", () => {
+      const fixed = {
+        mode: { type: "string", enum: ["a", "b"] },
+        always: { const: "x" },
+        count: { type: "integer" },
+        when: { type: "string", format: "date-time" },
+        shut: object({}),
+      };
+      assert.deepEqual(unlisted([withInput(fixed)]), []);
+    });
+
+    it("also in a tool that is not in the catalog", () => {
+      const made = { name: "made_up", inputSchema: object({ target: { type: "string" } }) };
+      assert.deepEqual(unlisted([made]), ["made_up.target"]);
+    });
+  });
+
+  it("lists each string once, and only strings that the tools have", () => {
+    const leaves = (name) => leavesOf(catalog.tools.find((t) => t.name === name) ?? { name, inputSchema: {} });
+    const listed = [];
     for (const [table, rows] of [
       ["INPUTS", INPUTS],
       ["IDENTIFIERS", IDENTIFIERS],
+      ["NOT_PATHS", Object.fromEntries(Object.entries(NOT_PATHS).map(([k, v]) => [k, Object.keys(v)]))],
       ["OUTPUTS", Object.fromEntries(Object.entries(OUTPUTS).map(([k, v]) => [k, [v.property]]))],
     ]) {
       for (const [name, list] of Object.entries(rows)) {
-        for (const property of list) {
-          assert.ok(properties(name).includes(property), `${table}: ${name} has no input ${property}`);
+        for (const leaf of list) {
+          assert.ok(leaves(name).has(leaf), `${table}: ${name} has no string ${leaf}`);
+          listed.push(`${name}.${leaf}`);
         }
+      }
+    }
+    assert.deepEqual(
+      listed.filter((entry, i) => listed.indexOf(entry) !== i),
+      [],
+      "a string is listed as more than one thing",
+    );
+    for (const leaf of IDENTIFIER_NAMES) {
+      assert.ok(
+        catalog.tools.some((t) => leavesOf(t).has(leaf)),
+        `IDENTIFIER_NAMES: no tool has a string ${leaf}`,
+      );
+    }
+    const doubled = catalog.tools.flatMap((t) => (IDENTIFIERS[t.name] ?? []).filter((leaf) => IDENTIFIER_NAMES.includes(leaf)).map((leaf) => `${t.name}.${leaf}`));
+    assert.deepEqual(doubled, [], "IDENTIFIERS repeats a name that IDENTIFIER_NAMES has");
+  });
+
+  it("gives every string that is not a path a reason", () => {
+    for (const [name, leaves] of Object.entries(NOT_PATHS)) {
+      for (const [leaf, reason] of Object.entries(leaves)) {
+        assert.ok(typeof reason === "string" && reason.trim() !== "", `${name}.${leaf} has no reason`);
       }
     }
   });
