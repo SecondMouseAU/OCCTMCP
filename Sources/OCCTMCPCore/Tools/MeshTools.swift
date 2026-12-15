@@ -39,6 +39,16 @@ public enum MeshTools {
         outputPath: String? = nil,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let output: CallerOutput?
+        do {
+            output = try outputPath.map {
+                try CallerOutput(
+                    path: $0, tool: "generate_mesh", argument: "outputPath", store: store)
+            }
+        } catch {
+            return .manifestFailure(error)
+        }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
             loaded = try IntrospectionTools.loadShape(bodyId: bodyId, store: store)
@@ -60,9 +70,13 @@ public enum MeshTools {
             geometry = .init(vertices: flat, indices: mesh.indices)
         }
 
-        if let path = outputPath {
+        if let output {
             do {
-                try writeMesh(mesh: mesh, path: path)
+                try writeMesh(mesh: mesh, to: output)
+            } catch let error as ManifestError {
+                return .manifestFailure(error)
+            } catch let error as BodyFileError {
+                return .manifestFailure(error)
             } catch {
                 return .init("Failed to write mesh: \(error.localizedDescription)", isError: true)
             }
@@ -112,6 +126,14 @@ public enum MeshTools {
         guard ext == "stl" || ext == "obj" else {
             return .init("outputPath must end in .stl or .obj (got .\(ext)).", isError: true)
         }
+        // Never over a file of the scene (#384).
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "simplify_mesh", argument: "outputPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
 
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
@@ -140,7 +162,11 @@ public enum MeshTools {
         let afterMean = meanAspectRatio(of: simplified.mesh)
 
         do {
-            try writeMesh(mesh: simplified.mesh, path: outputPath)
+            try writeMesh(mesh: simplified.mesh, to: output)
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
         } catch {
             return .init("Failed to write mesh: \(error.localizedDescription)", isError: true)
         }
@@ -203,6 +229,13 @@ public enum MeshTools {
 
     static func meanAspectRatio(of mesh: Mesh) -> Double {
         return computeQuality(mesh).meanAspectRatio
+    }
+
+    /// Writes `mesh` to the output's path, as an STL or an OBJ by the path's extension.
+    static func writeMesh(mesh: Mesh, to output: CallerOutput) throws {
+        try output.write(createsDirectory: true) { staged in
+            try writeMesh(mesh: mesh, path: staged)
+        }
     }
 
     static func writeMesh(mesh: Mesh, path: String) throws {

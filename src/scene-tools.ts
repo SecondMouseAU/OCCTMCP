@@ -1,11 +1,12 @@
 import { readFile, writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
-import { isAbsolute, join, resolve } from "path";
+import { resolve } from "path";
+import { claimOutput } from "./caller-output.js";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
 import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
-import { bodiesWrittenBy, requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
+import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { emptyIdRefusal } from "./id-arguments.js";
 import { clearHistory, history } from "./scene-history.js";
 
@@ -261,18 +262,10 @@ function swiftStringLiteral(s: string): string {
 export const EXPORT_RUN_TIMEOUT_MS = 180_000;
 
 /** The scene's bodies an export takes, or the result that says why it takes none. */
-async function bodiesToExport(outputPath: string, bodyIds?: string[]): Promise<Body[] | ToolResult> {
+async function bodiesToExport(bodyIds?: string[]): Promise<Body[] | ToolResult> {
   if (!existsSync(manifestPath())) return noScene();
 
   const m = await readManifest();
-  // An export is not an edit of a body, so it never writes over one's file (#377).
-  const [written] = bodiesWrittenBy(m, outputPath, { hardLinks: true });
-  if (written) {
-    return text(
-      `export_scene: outputPath is the file of body "${written.id ?? written.file}". An export ` +
-        "does not write over a body's file: give another outputPath. Nothing was written."
-    );
-  }
   let bodies = m.bodies;
   if (bodyIds && bodyIds.length > 0) {
     const idSet = new Set(bodyIds);
@@ -326,8 +319,6 @@ export async function exportScene(
   bodyIds?: string[],
   limits: ScriptLimits = {}
 ): Promise<ToolResult> {
-  // Absolute, so that the path checked here is the one the script writes: it runs elsewhere.
-  const outputPath = isAbsolute(requestedPath) ? requestedPath : resolve(requestedPath);
   const fmt = format.toLowerCase();
   const exporter = EXPORTERS[fmt];
   if (!exporter) {
@@ -335,21 +326,26 @@ export async function exportScene(
       `Unknown format: ${format}. Supported: ${Object.keys(EXPORTERS).join(", ")}.`
     );
   }
-  // Checked before anything is built or waited for, so a call that cannot work is answered at once.
-  const asCalled = await bodiesToExport(outputPath, bodyIds);
-  if (!Array.isArray(asCalled)) return asCalled;
+  // An export is not an edit of a body, so it never writes over a file of the scene (#377, #384).
+  // The script writes to a file of its own beside the path, and the result is moved into place under
+  // `manifest.lock` only once it is written, so no other writer waits for the export.
+  const claim = await claimOutput("export_scene", "outputPath", requestedPath);
+  if (typeof claim === "string") return text(claim);
+  const outputPath = claim.path;
 
   const scriptPath = tempScriptPath();
   try {
+    // Checked before anything is built or waited for, so a call that cannot work is answered at once.
+    const asCalled = await bodiesToExport(bodyIds);
+    if (!Array.isArray(asCalled)) return asCalled;
+
     await ensureScriptWorkspace(limits.buildTimeoutMs, limits.lockWaitMs);
     const oc = await resolveOcctkit();
     return await withScriptLock(async (lockFd) => {
       // Read again in this call's turn: a script run it waited for may have replaced the scene.
-      // The script writes outside manifest.lock, so a path that becomes a body's file from here
-      // on is not caught.
-      const bodies = await bodiesToExport(outputPath, bodyIds);
+      const bodies = await bodiesToExport(bodyIds);
       if (!Array.isArray(bodies)) return bodies;
-      await writeFile(scriptPath, exportScript(bodies, outputPath, exporter), "utf-8");
+      await writeFile(scriptPath, exportScript(bodies, claim.stage(), exporter), "utf-8");
 
       const { stdout, stderr } = await limitedExec.execFile(
         oc.command,
@@ -362,24 +358,28 @@ export async function exportScene(
           run: { lockFd },
         }
       );
+      const refusal = await claim.publish();
+      if (refusal !== undefined) return text(refusal);
       let fileSize = 0;
       if (existsSync(outputPath)) {
         const { statSync } = await import("fs");
         fileSize = statSync(outputPath).size;
       }
-      const tail = (stderr || "").trim();
+      const named = (out: string | undefined) => (out ?? "").replaceAll(claim.staged, outputPath).trim();
+      const tail = named(stderr);
       return text(
         `Exported ${bodies.length} bodies → ${outputPath} (${format}, ${fileSize} bytes).\n` +
-          (stdout?.trim() ? `\n${stdout.trim()}` : "") +
+          (named(stdout) ? `\n${named(stdout)}` : "") +
           (tail ? `\n\nstderr:\n${tail}` : "")
       );
     }, limits.lockWaitMs);
   } catch (err: unknown) {
     const e = err as { stdout?: string; stderr?: string; message?: string };
     const out = [e.stdout?.trim(), e.stderr?.trim()].filter(Boolean).join("\n");
-    return text(`Export failed.\n\n${out || e.message || "Unknown error"}`);
+    return text(`Export failed.\n\n${(out || e.message || "Unknown error").replaceAll(claim.staged, outputPath)}`);
   } finally {
     await unlink(scriptPath).catch(() => {});
+    claim.discard();
   }
 }
 

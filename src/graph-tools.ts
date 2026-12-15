@@ -1,20 +1,9 @@
-import { existsSync, realpathSync, renameSync } from "fs";
-import { readFile, unlink } from "fs/promises";
-import { randomUUID } from "crypto";
-import { dirname, join } from "path";
+import { existsSync } from "fs";
+import { readFile } from "fs/promises";
+import { claimOutput } from "./caller-output.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
-import {
-  bodiesWrittenBy,
-  currentScene,
-  isInSceneDirectory,
-  requireUnchanged,
-  SceneRefusal,
-  storedPath,
-  updateManifest,
-  withSceneLock,
-} from "./manifest-store.js";
-import { outputDir } from "./paths.js";
+import { requireUnchanged, storedPath, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -103,50 +92,6 @@ function text(t: string): ToolResult {
   return { content: [{ type: "text" as const, text: t }] };
 }
 
-/** Where a result that concerns the scene goes. */
-type Target = {
-  file: string;
-  /** Set when the file is a body's: what the body names, and what the file held before the run. */
-  body?: { id: string; file: string; madeFrom: Buffer };
-};
-
-/**
- * Where a BREP written to `outputPath` goes: nothing when it is no matter of the scene's, or why it
- * is not written at all. A body's file is taken as an in-place edit takes it (#377).
- */
-async function sceneTarget(outputPath: string): Promise<Target | string | undefined> {
-  const read = await currentScene();
-  const inScene = isInSceneDirectory(outputPath);
-  // Without the manifest, no file in the scene directory is known to be safe to replace.
-  if ("refusal" in read) return inScene ? read.refusal : undefined;
-  const bodies = read.scene ? bodiesWrittenBy(read.scene, outputPath) : [];
-  if (bodies.length === 0) {
-    // A second name of a body's file is renamed over like a file in the scene, never written into.
-    const aside =
-      inScene || (read.scene !== undefined && bodiesWrittenBy(read.scene, outputPath, { hardLinks: true }).length > 0);
-    // The path followed, so that a symlink stays a symlink.
-    return aside ? { file: storedPath(outputPath) } : undefined;
-  }
-  for (const b of bodies as Array<{ id?: string; format?: string }>) {
-    if (b.format !== undefined && !/^(brep|brp)$/i.test(b.format)) {
-      return (
-        `Body "${b.id}" has format "${b.format}". This tool edits brep bodies only, ` +
-        "because it writes its result back as BREP."
-      );
-    }
-  }
-  const [body] = bodies;
-  if (!body.id) return `${outputPath} is the file of a body with no id, so it was not written. Give another path.`;
-  const file = join(outputDir(), body.file);
-  try {
-    // The path followed, so that a symlinked body file stays a symlink.
-    const madeFrom = await readFile(file);
-    return { file: realpathSync(file), body: { id: body.id, file: body.file, madeFrom } };
-  } catch (err) {
-    return `Failed to read BREP at ${outputPath}: ${(err as Error).message}`;
-  }
-}
-
 /** The verb's report, naming `path` as its output rather than the file it was staged in. */
 function reportedAt(stdout: string, path: string): string {
   try {
@@ -157,9 +102,10 @@ function reportedAt(stdout: string, path: string): string {
 }
 
 /**
- * Runs a verb that rebuilds `brepPath` and writes it to `outputPath`. In the scene directory, or
- * over a body's file, the verb writes to one side and the result is moved into place under
- * `manifest.lock`, only while the scene still allows it.
+ * Runs a verb that rebuilds `brepPath` and writes it to `outputPath`. The verb writes to one side
+ * and the result is moved into place under `manifest.lock` where the path is in the scene
+ * directory, only while the scene still allows it (#377, #384). A path that is a body's file takes
+ * the result as an in-place edit does; one that is any other file of the scene is refused.
  */
 async function rewriteBrep(
   verb: "graph-compact" | "graph-dedup",
@@ -168,40 +114,44 @@ async function rewriteBrep(
 ): Promise<ToolResult> {
   const missing = requirePath(brepPath, "BREP file");
   if (missing) return missing;
-  const target = await sceneTarget(outputPath);
-  if (typeof target === "string") return text(target);
-  if (!target) return formatVerbResult(verb, await runVerb(verb, [brepPath, outputPath]));
-
-  const staged = join(dirname(target.file), `.graph-${randomUUID()}.brep`);
+  const claim = await claimOutput(verb.replace("-", "_"), "output_path", outputPath, { editsBody: true });
+  if (typeof claim === "string") return text(claim);
   try {
-    const result = await runVerb(verb, [brepPath, staged]);
+    const body = claim.body;
+    let madeFrom: Buffer | undefined;
+    if (body) {
+      if (body.format !== undefined && !/^(brep|brp)$/i.test(body.format)) {
+        return text(
+          `Body "${body.id}" has format "${body.format}". This tool edits brep bodies only, ` +
+            "because it writes its result back as BREP."
+        );
+      }
+      if (!body.id) return text(`${outputPath} is the file of a body with no id, so it was not written. Give another path.`);
+      try {
+        // The path followed, so that the file is read as it is replaced.
+        madeFrom = await readFile(storedPath(claim.path));
+      } catch (err) {
+        return text(`Failed to read BREP at ${outputPath}: ${(err as Error).message}`);
+      }
+    }
+    const result = await runVerb(verb, [brepPath, claim.stage()]);
     if (!result.ok) {
       return formatVerbResult(verb, {
         ok: false,
-        error: result.error.replaceAll(staged, outputPath),
-        stderr: result.stderr.replaceAll(staged, outputPath),
+        error: result.error.replaceAll(claim.staged, outputPath),
+        stderr: result.stderr.replaceAll(claim.staged, outputPath),
       });
     }
-    const publish = () => renameSync(staged, target.file);
-    const body = target.body;
-    const refusal = body
-      ? await updateManifest((now) => {
-          requireUnchanged(now, body.id, body.file, body.madeFrom);
-          publish();
-        })
-      : await withSceneLock((now) => {
-          const [claimed] = now ? bodiesWrittenBy(now, outputPath) : [];
-          if (claimed) {
-            throw new SceneRefusal(
-              `${outputPath} became the file of body "${claimed.id ?? claimed.file}" while the tool ran. ` +
-                "Nothing was written: run it again."
-            );
-          }
-          publish();
-        });
+    const refusal =
+      body && madeFrom
+        ? await updateManifest((now) => {
+            requireUnchanged(now, body.id as string, body.file, madeFrom);
+            claim.moveIn(now);
+          })
+        : await claim.publish();
     return text(refusal ?? reportedAt(result.stdout, outputPath));
   } finally {
-    await unlink(staged).catch(() => {});
+    claim.discard();
   }
 }
 

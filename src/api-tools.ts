@@ -7,6 +7,7 @@ import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { emptyIdRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
+import { claimOutput } from "./caller-output.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -363,34 +364,48 @@ export async function generateDrawing(
   outputPath: string,
   spec: Record<string, unknown>
 ): Promise<ToolResult> {
-  const m = await readManifest();
-  if (!m) return text("No scene loaded. Run execute_script first.");
-
-  const body = findBody(m, bodyId);
-  if (!body) return text(`Body not found: ${bodyId}`);
-
-  const inputPath = join(outputDir(), body.file);
-  if (!existsSync(inputPath)) return text(`BREP file missing: ${inputPath}`);
-
-  const fullSpec = { ...spec, shape: inputPath, output: outputPath };
-  const specPath = join(tmpdir(), `occtmcp-drawing-${randomUUID()}.json`);
-  await writeFile(specPath, JSON.stringify(fullSpec), "utf-8");
-
+  // Never over a file of the scene (#384): the verb writes to one side, and the drawing is moved
+  // into place once it is written.
+  const claim = await claimOutput("generate_drawing", "outputPath", outputPath);
+  if (typeof claim === "string") return text(claim);
   try {
-    const r = await runVerb("drawing-export", [specPath], 120_000);
-    if (!r.ok) return text(`drawing-export failed.\n\n${r.error}\n${r.stderr}`);
+    const m = await readManifest();
+    if (!m) return text("No scene loaded. Run execute_script first.");
 
-    let size = 0;
+    const body = findBody(m, bodyId);
+    if (!body) return text(`Body not found: ${bodyId}`);
+
+    const inputPath = join(outputDir(), body.file);
+    if (!existsSync(inputPath)) return text(`BREP file missing: ${inputPath}`);
+
+    const fullSpec = { ...spec, shape: inputPath, output: claim.stage() };
+    const specPath = join(tmpdir(), `occtmcp-drawing-${randomUUID()}.json`);
+    await writeFile(specPath, JSON.stringify(fullSpec), "utf-8");
+
     try {
-      size = (await stat(outputPath)).size;
-    } catch {
-      // ignore
-    }
+      const r = await runVerb("drawing-export", [specPath], 120_000);
+      if (!r.ok) {
+        return text(
+          `drawing-export failed.\n\n${r.error}\n${r.stderr}`.replaceAll(claim.staged, claim.path)
+        );
+      }
+      const refusal = await claim.publish();
+      if (refusal !== undefined) return text(refusal);
 
-    return text(
-      `Drawing exported → ${outputPath} (${size} bytes).\n\n${r.stdout}`
-    );
+      let size = 0;
+      try {
+        size = (await stat(claim.path)).size;
+      } catch {
+        // ignore
+      }
+
+      return text(
+        `Drawing exported → ${claim.path} (${size} bytes).\n\n${r.stdout.replaceAll(claim.staged, claim.path)}`
+      );
+    } finally {
+      await unlink(specPath).catch(() => {});
+    }
   } finally {
-    await unlink(specPath).catch(() => {});
+    claim.discard();
   }
 }

@@ -151,8 +151,18 @@ public enum ReconstructTools {
     public static func exportSession(
         sessionId: String,
         path: String? = nil,
-        registry: ReconstructRegistry = .shared
+        registry: ReconstructRegistry = .shared,
+        store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let outPath = path ?? "\(OCCTMCPPaths.outputDir())/reconstruct/\(sessionId).session.json"
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outPath, tool: "reconstruct_export_session", argument: "path", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let snapshot: GraphSnapshot
         do {
             snapshot = try await registry.makeSnapshot(id: sessionId)
@@ -161,14 +171,15 @@ public enum ReconstructTools {
         } catch {
             return .init("reconstruct_export_session failed: \(error)", isError: true)
         }
-        let outPath = path ?? "\(OCCTMCPPaths.outputDir())/reconstruct/\(sessionId).session.json"
         do {
             let data = try GraphSnapshot.canonicalEncoder().encode(snapshot)
-            let url = URL(fileURLWithPath: outPath)
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try data.write(to: url, options: .atomic)
+            try output.write(createsDirectory: true) { staged in
+                try data.write(to: URL(fileURLWithPath: staged), options: .atomic)
+            }
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
         } catch {
             return .init("reconstruct_export_session: write failed: \(error)", isError: true)
         }

@@ -112,16 +112,6 @@ extension ExecuteScriptTool {
         return nil
     }
 
-    /// The files OCCTMCP and an embedding host keep in the scene directory, in lower case.
-    ///
-    /// A stage never replaces them: a script that writes one of these names into its output
-    /// directory is not heard. The match ignores case because the scene may sit on a volume that
-    /// does, where `Annotations.json` is `annotations.json`.
-    static let sceneSidecars: Set<String> = [
-        "annotations.json", "annotations.lock", "zones.json", "provenance.json", "selection.json",
-        "host.lock", "host.json", "manifest.json", "manifest.lock",
-    ]
-
     /// A name with no directory part, not hidden, and not one of the stage's own bookkeeping files.
     static func isPlainFileName(_ name: String) -> Bool {
         !name.isEmpty && name == (name as NSString).lastPathComponent && !name.hasPrefix(".")
@@ -199,45 +189,15 @@ extension ExecuteScriptTool {
             throw error
         }
 
-        var previous: ScriptManifest?
-        do {
-            try store.update { current in
-                previous = current
-                return ScriptManifest(
-                    version: staged.version, timestamp: staged.timestamp,
-                    description: staged.description, bodies: bodies, graphs: graphs,
-                    metadata: staged.metadata)
-            }
-        } catch {
-            discardCopies()
-            throw error
-        }
-
-        // The scene is replaced. What remains is housekeeping, and none of it fails the run. The
-        // previous files go first, so an artefact the stage carries under one of their names (a
-        // `output.step` the old manifest listed) is copied after, not deleted with them.
-        let previousFiles =
-            (previous?.bodies.map(\.file) ?? [])
-            + (previous?.graphs ?? []).flatMap { graph in
-                [graph.file, ((graph.file as NSString).deletingPathExtension) + ".sqlite"]
-            }
+        // What the run left unlisted (`output.step`, a graph's `.sqlite`) replaces its namesake. It is
+        // copied beside the name now, so that the lock is not held for the copy; the rename that
+        // puts it in place is made under the lock with everything else the swap does.
         var warnings: [String] = []
-        for file in Set(previousFiles).sorted() where isPlainFileName(file) {
-            let path = "\(sceneDirectory)/\(file)"
-            do {
-                try fm.removeItem(atPath: path)
-            } catch {
-                // A file that is already gone is what was wanted; one that stays is worth saying.
-                if fm.fileExists(atPath: path) {
-                    warnings.append(
-                        "Could not remove \(file), a file of the previous scene: "
-                            + error.localizedDescription)
-                }
-            }
-        }
+        var artefacts: [(name: String, staged: String)] = []
+        defer { for artefact in artefacts { try? fm.removeItem(atPath: artefact.staged) } }
         let contents = (try? fm.contentsOfDirectory(atPath: stage.path)) ?? []
-        for name in contents where isPlainFileName(name) && renamed[name] == nil {
-            if sceneSidecars.contains(name.lowercased()) {
+        for name in contents.sorted() where isPlainFileName(name) && renamed[name] == nil {
+            if SceneFiles.sidecars.contains(name.lowercased()) {
                 warnings.append(
                     "The script wrote \(name) into its output directory; the scene keeps its own.")
                 continue
@@ -248,16 +208,61 @@ extension ExecuteScriptTool {
                     atPath: stage.appendingPathComponent(name).path, isDirectory: &isDirectory),
                 !isDirectory.boolValue
             else { continue }
-            let destination = "\(sceneDirectory)/\(name)"
+            let partial = "\(sceneDirectory)/.\(UUID().uuidString).partial"
             do {
-                if fm.fileExists(atPath: destination) { try fm.removeItem(atPath: destination) }
-                try fm.copyItem(
-                    atPath: stage.appendingPathComponent(name).path, toPath: destination)
+                try fm.copyItem(atPath: stage.appendingPathComponent(name).path, toPath: partial)
+                artefacts.append((name, partial))
             } catch {
                 warnings.append(
                     "Could not copy \(name) into the scene: \(error.localizedDescription)")
             }
         }
+
+        // The scene is replaced under the lock, and what remains is housekeeping, none of which
+        // can fail the run. It is done before the lock is let go (SecondMouseAU/OCCTMCP#385): a body
+        // that another tool adds once the lock is free may take the name of a previous file, and
+        // would lose its file to a delete made after. The previous files go first, so an artefact
+        // the stage carries under one of their names (a `output.step` the old manifest listed) is
+        // moved in after, not deleted with them.
+        var previous: ScriptManifest?
+        do {
+            try store.update(
+                willWrite: nil,
+                written: { written in
+                    let previousFiles =
+                        (previous?.bodies.map(\.file) ?? [])
+                        + (previous?.graphs ?? []).flatMap { graph in
+                            [graph.file, ((graph.file as NSString).deletingPathExtension) + ".sqlite"]
+                        }
+                    let files = Set(previousFiles).sorted().filter { isPlainFileName($0) }
+                    for stuck in store.deleteUnnamed(files, in: written) {
+                        warnings.append(
+                            "Could not remove \(stuck.file), a file of the previous scene: "
+                                + stuck.reason)
+                    }
+                    for artefact in artefacts {
+                        let destination = "\(sceneDirectory)/\(artefact.name)"
+                        do {
+                            try BodyFileEdit.rename(artefact.staged, over: destination)
+                        } catch {
+                            warnings.append(
+                                "Could not copy \(artefact.name) into the scene: "
+                                    + error.localizedDescription)
+                        }
+                    }
+                },
+                { current in
+                    previous = current
+                    return ScriptManifest(
+                        version: staged.version, timestamp: staged.timestamp,
+                        description: staged.description, bodies: bodies, graphs: graphs,
+                        metadata: staged.metadata)
+                })
+        } catch {
+            discardCopies()
+            throw error
+        }
+
         do {
             try await ProvenanceStore.shared.clear(outputDir: sceneDirectory)
         } catch {

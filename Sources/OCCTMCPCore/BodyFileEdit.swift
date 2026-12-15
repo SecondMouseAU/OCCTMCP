@@ -199,7 +199,8 @@ struct BodyFileEdit {
         "\((path as NSString).deletingLastPathComponent)/.\(UUID().uuidString).partial"
     }
 
-    private static func rename(_ staged: String, over path: String) throws {
+    /// Renames `staged` over `path`.
+    static func rename(_ staged: String, over path: String) throws {
         guard Foundation.rename(staged, path) == 0 else {
             throw BodyFileError.notReplaced(path: path, reason: String(cString: strerror(errno)))
         }
@@ -215,22 +216,10 @@ extension ScriptManifest {
         -> [BodyDescriptor]
     {
         let written = BodyFileEdit.storedPath(path)
-        let inode = hardLinks ? Self.inode(path) : nil
-        return bodies.filter { body in
-            let file = "\(outputDir)/\(body.file)"
-            let stored = BodyFileEdit.storedPath(file)
-            guard FileManager.default.fileExists(atPath: file) else {
-                // A missing file is matched without case: the volume cannot be asked.
-                return stored.lowercased() == written.lowercased()
-            }
-            return stored == written || (inode != nil && Self.inode(file) == inode)
+        let inode = hardLinks ? SceneFiles.inode(path) : nil
+        return bodies.filter {
+            SceneFiles.names($0.file, outputDir: outputDir, written: written, inode: inode)
         }
-    }
-
-    private static func inode(_ path: String) -> [UInt64]? {
-        var status = stat()
-        guard stat(path, &status) == 0 else { return nil }
-        return [UInt64(status.st_dev), UInt64(status.st_ino)]
     }
 }
 
@@ -246,8 +235,14 @@ enum BodyFileError: LocalizedError, CustomStringConvertible {
     case unreadable(path: String, reason: String)
     /// The path is the file of a body that no edit can name.
     case noId(path: String)
-    /// The path was no body's file when the call began, and is one now.
-    case claimed(path: String, bodyId: String)
+    /// The path was none of the scene's files when the call began, and is one now.
+    ///
+    /// `what` says which, as `SceneFiles.Claim.phrase` does.
+    case claimed(path: String, what: String)
+    /// The path a caller gave is a file of the scene, which no tool writes over (#384).
+    case sceneFile(tool: String, argument: String, what: String)
+    /// A file that was made beside the path could not take the path's place.
+    case notWritten(path: String, reason: String)
 
     var description: String {
         switch self {
@@ -261,9 +256,14 @@ enum BodyFileError: LocalizedError, CustomStringConvertible {
         case .noId(let path):
             return "\(path) is the file of a body with no id, so it was not written. "
                 + "Give another path."
-        case .claimed(let path, let bodyId):
-            return "\(path) became the file of body \"\(bodyId)\" while the tool ran. "
+        case .claimed(let path, let what):
+            return "\(path) became \(what) while the tool ran. "
                 + "Nothing was written: run it again."
+        case .sceneFile(let tool, let argument, let what):
+            return "\(tool): \(argument) is \(what). A tool never writes over a file of the "
+                + "scene: give another \(argument). Nothing was written."
+        case .notWritten(let path, let reason):
+            return "Failed to write \(path): \(reason)"
         }
     }
 

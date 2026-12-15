@@ -263,8 +263,17 @@ extension AssemblyTools {
         outputPath: String,
         scope: MetadataScope = .document,
         componentId: Int64? = nil,
-        metadata: AssemblyMetadata
+        metadata: AssemblyMetadata,
+        store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "set_assembly_metadata", argument: "outputPath",
+                store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         guard FileManager.default.fileExists(atPath: inputPath) else {
             return .init("File not found: \(inputPath)", isError: true)
         }
@@ -340,15 +349,24 @@ extension AssemblyTools {
             applied[k] = v
         }
 
-        let outURL = URL(fileURLWithPath: outputPath)
-        try? FileManager.default.createDirectory(
-            at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
         document.defineAllFormats()
         _ = document.setStorageFormat("BinXCAF")
-        let status = document.saveOCAF(to: outURL.path)
-        guard status == .ok else {
-            return .init("Failed to save OCAF document at \(outURL.path): \(status)", isError: true)
+        do {
+            try output.write(createsDirectory: true) { staged in
+                let status = document.saveOCAF(to: staged)
+                guard status == .ok else { throw SaveFailure(status: "\(status)") }
+            }
+        } catch let error as SaveFailure {
+            return .init(
+                "Failed to save OCAF document at \(outputPath): \(error.status)", isError: true)
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
+        } catch {
+            return .init(
+                "Failed to save OCAF document at \(outputPath): \(error.localizedDescription)",
+                isError: true)
         }
 
         return IntrospectionTools.encode(
@@ -357,4 +375,9 @@ extension AssemblyTools {
                 applied: applied
             ))
     }
+}
+
+/// An OCAF save that did not answer `ok`.
+private struct SaveFailure: Error {
+    let status: String
 }

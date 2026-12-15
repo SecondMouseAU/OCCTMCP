@@ -127,6 +127,21 @@ public enum MeshCurvatureTools {
         options: RenderPreviewTool.Options = .init(),
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let outputDir = (store.path as NSString).deletingLastPathComponent
+        let renderOutput: CallerOutput?
+        let chartOutput: CallerOutput?
+        do {
+            renderOutput = try CallerOutput.picture(
+                wanted: render, path: renderPath, default: "\(outputDir)/\(bodyId)_curvature.png",
+                tool: "mesh_curvature", argument: "renderPath", store: store)
+            chartOutput = try CallerOutput.picture(
+                wanted: chart, path: chartPath,
+                default: "\(outputDir)/\(bodyId)_curvature_hist.png",
+                tool: "mesh_curvature", argument: "chartPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
             loaded = try IntrospectionTools.loadShape(bodyId: bodyId, store: store)
@@ -211,31 +226,29 @@ public enum MeshCurvatureTools {
             )
         }
 
-        let outputDir = (store.path as NSString).deletingLastPathComponent
-
         var writtenRenderPath: String? = nil
-        if render {
-            let path = renderPath ?? "\(outputDir)/\(bodyId)_curvature.png"
+        if let renderOutput {
             if let err = renderCurvature(
                 welded: welded, values: colorByValues, colorBy: colorBy, clampValue: clampValue,
-                bodyId: bodyId, outputPath: path, options: options
+                bodyId: bodyId, output: renderOutput, options: options
             ) {
                 warnings.append("Render failed: \(err)")
             } else {
-                writtenRenderPath = path
+                writtenRenderPath = renderOutput.path
             }
         }
 
         var writtenChartPath: String? = nil
-        if chart {
-            let path = chartPath ?? "\(outputDir)/\(bodyId)_curvature_hist.png"
+        if let chartOutput {
             do {
-                try ChartRenderer.histogram(
-                    values: colorByValues, tolerance: nil, bins: 40,
-                    title: "\(bodyId) \(colorBy.rawValue) curvature (1/mm)",
-                    to: URL(fileURLWithPath: path)
-                )
-                writtenChartPath = path
+                try chartOutput.write(createsDirectory: true) { staged in
+                    try ChartRenderer.histogram(
+                        values: colorByValues, tolerance: nil, bins: 40,
+                        title: "\(bodyId) \(colorBy.rawValue) curvature (1/mm)",
+                        to: URL(fileURLWithPath: staged)
+                    )
+                }
+                writtenChartPath = chartOutput.path
             } catch {
                 warnings.append("Chart failed: \(error.localizedDescription)")
             }
@@ -276,7 +289,7 @@ public enum MeshCurvatureTools {
     @MainActor
     private static func renderCurvature(
         welded: Mesh, values: [Double], colorBy: ColorBy, clampValue: Double,
-        bodyId: String, outputPath: String, options: RenderPreviewTool.Options
+        bodyId: String, output: CallerOutput, options: RenderPreviewTool.Options
     ) -> String? {
         let verts = welded.vertices
         let normals = welded.normals
@@ -354,18 +367,20 @@ public enum MeshCurvatureTools {
         )
         ro.cameraState = RenderPreviewTool.makeCameraState(options: options, bodies: bodies)
 
-        let url = URL(fileURLWithPath: outputPath)
-        do {
-            _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
-        } catch {
-            return error.localizedDescription
-        }
         let (minV, maxV): (Double, Double) =
             colorBy == .maxAbs ? (0, clampValue) : (-clampValue, clampValue)
         let unitLabel =
             colorBy == .gaussian ? "\(colorBy.rawValue) 1/mm\u{b2}" : "\(colorBy.rawValue) 1/mm"
-        try? ChartRenderer.overlayColorbar(
-            on: url, minValue: minV, maxValue: maxV, label: unitLabel)
+        do {
+            try output.write { staged in
+                let url = URL(fileURLWithPath: staged)
+                _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+                try? ChartRenderer.overlayColorbar(
+                    on: url, minValue: minV, maxValue: maxV, label: unitLabel)
+            }
+        } catch {
+            return error.localizedDescription
+        }
         return nil
     }
 

@@ -130,6 +130,13 @@ public enum RenderPreviewTool {
         let manifest: ScriptHarness.ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         let outputDir = (store.path as NSString).deletingLastPathComponent
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "render_preview", argument: "outputPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let targets: [BodyDescriptor]
         if let ids = bodyIds, !ids.isEmpty {
             let set = Set(ids)
@@ -197,12 +204,11 @@ public enum RenderPreviewTool {
         renderOptions.cameraState = makeCameraState(options: options, bodies: bodies)
         renderOptions.measurements = measurements
 
-        let url = URL(fileURLWithPath: outputPath)
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
         do {
-            let size = try renderer.renderToPNG(bodies: bodies, url: url, options: renderOptions)
+            let size = try output.write(createsDirectory: true) { staged in
+                try renderer.renderToPNG(
+                    bodies: bodies, url: URL(fileURLWithPath: staged), options: renderOptions)
+            }
             return IntrospectionTools.encode(
                 PreviewReport(
                     outputPath: outputPath,
@@ -211,6 +217,10 @@ public enum RenderPreviewTool {
                     mimeType: "image/png"
                 )
             ).also(extra: "\nFile size: \(size) bytes" + warning)
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
         } catch {
             return .init("Render failed: \(error.localizedDescription)", isError: true)
         }

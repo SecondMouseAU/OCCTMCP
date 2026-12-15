@@ -125,6 +125,17 @@ public enum FitPrimitivesTools {
         registry: ZoneRegistry = .shared,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let renderOutput: CallerOutput?
+        do {
+            renderOutput = try CallerOutput.picture(
+                wanted: render, path: renderPath,
+                default:
+                    "\((store.path as NSString).deletingLastPathComponent)/\(bodyId)_primitives.png",
+                tool: "fit_primitives", argument: "renderPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
             loaded = try IntrospectionTools.loadShape(bodyId: bodyId, store: store)
@@ -249,8 +260,7 @@ public enum FitPrimitivesTools {
 
         // ── optional render (band-group trick, mirrors MeshZoneTools/ZoneSweepTool) ──
         var writtenRenderPath: String? = nil
-        if render {
-            let path = renderPath ?? "\(outputDir)/\(bodyId)_primitives.png"
+        if let renderOutput {
             if regions.count > ChartRenderer.categoricalPalette.count {
                 warnings.append(
                     "\(regions.count) primitives exceed the \(ChartRenderer.categoricalPalette.count)-color palette; colors repeat past #\(ChartRenderer.categoricalPalette.count - 1) and are not visually distinct beyond it."
@@ -258,11 +268,11 @@ public enum FitPrimitivesTools {
             }
             if let err = renderPrimitives(
                 mesh: fitMesh, regions: regions, fits: fits, bodyId: bodyId,
-                outputPath: path, options: options
+                output: renderOutput, options: options
             ) {
                 warnings.append("Render failed: \(err)")
             } else {
-                writtenRenderPath = path
+                writtenRenderPath = renderOutput.path
             }
         }
 
@@ -281,7 +291,7 @@ public enum FitPrimitivesTools {
     @MainActor
     private static func renderPrimitives(
         mesh: Mesh, regions: [MeshRegion], fits: [FittedPrimitive], bodyId: String,
-        outputPath: String,
+        output: CallerOutput,
         options: RenderPreviewTool.Options
     ) -> String? {
         let verts = mesh.vertices
@@ -348,13 +358,15 @@ public enum FitPrimitivesTools {
         )
         ro.cameraState = RenderPreviewTool.makeCameraState(options: options, bodies: bodies)
 
-        let url = URL(fileURLWithPath: outputPath)
         do {
-            _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+            try output.write { staged in
+                let url = URL(fileURLWithPath: staged)
+                _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+                try? ChartRenderer.overlayZoneLegend(on: url, entries: legend)
+            }
         } catch {
             return error.localizedDescription
         }
-        try? ChartRenderer.overlayZoneLegend(on: url, entries: legend)
         return nil
     }
 }

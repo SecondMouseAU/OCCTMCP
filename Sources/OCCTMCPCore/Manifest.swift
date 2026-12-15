@@ -114,7 +114,10 @@ public struct ManifestStore: Sendable {
     }
 
     /// `update`, calling `written` once the manifest is written and before the lock is let go.
-    private func update(
+    ///
+    /// For a write whose housekeeping has to be made while no other writer can have changed the
+    /// scene: a file it removes with `deleteUnnamed` is checked against the manifest it wrote.
+    func update(
         willWrite: ((_ data: Data) throws -> Void)?,
         written: (ScriptManifest) -> Void,
         _ transform: (_ current: ScriptManifest?) throws -> ScriptManifest
@@ -132,30 +135,31 @@ public struct ManifestStore: Sendable {
         }
     }
 
-    /// Deletes each of `files` that no body of `manifest` names.
+    /// Deletes each of `files` that no body or graph of `manifest` reads through.
     ///
-    /// Names are compared ignoring case, since the scene may sit on a volume that does, and a file
-    /// a body reads through a symlink is named too. `unlink` and not a recursive remove: a body
-    /// with an empty file name would name the scene directory.
-    private func deleteUnnamed(_ files: [String], in manifest: ScriptManifest) {
+    /// By where a file really is and ignoring case, since the scene may sit on a volume that does
+    /// (`SceneFiles.readLocations`): a file that a body reads through a symlink, or through a chain
+    /// of them, is kept (SecondMouseAU/OCCTMCP#385), and a link that no body reads through goes and
+    /// leaves what it points at. `unlink` and not a recursive remove: a body with an empty file
+    /// name would name the scene directory.
+    ///
+    /// - Returns: the files that stay though no body reads through them, with why. A file that is
+    ///   already gone is what was wanted, and is not one.
+    @discardableResult
+    func deleteUnnamed(_ files: [String], in manifest: ScriptManifest) -> [(
+        file: String, reason: String
+    )] {
         let directory = (path as NSString).deletingLastPathComponent
-        func url(_ file: String) -> URL {
-            URL(fileURLWithPath: "\(directory)/\(file)").standardizedFileURL
-        }
-        func asWritten(_ file: String) -> String { url(file).path.lowercased() }
-        func followed(_ file: String) -> String {
-            url(file).resolvingSymlinksInPath().path.lowercased()
-        }
-        let named = Set(manifest.bodies.flatMap { [asWritten($0.file), followed($0.file)] })
+        let read = SceneFiles.readLocations(of: manifest, outputDir: directory)
+        var stayed: [(file: String, reason: String)] = []
         for file in files {
-            let target = url(file).path
-            // Deleting a link leaves what it points at, so only its own name is in question.
-            let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: target)) != nil
-            if named.contains(asWritten(file)) || (!isLink && named.contains(followed(file))) {
-                continue
+            let target = "\(directory)/\(file)"
+            if read.contains(SceneFiles.entry(target).lowercased()) { continue }
+            if unlink(target) != 0, errno != ENOENT {
+                stayed.append((file, String(cString: strerror(errno))))
             }
-            _ = unlink(target)
         }
+        return stayed
     }
 
     /// Runs `body` under the manifest lock with the manifest as it is, and writes nothing.

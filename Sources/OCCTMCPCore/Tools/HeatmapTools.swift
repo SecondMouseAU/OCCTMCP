@@ -83,6 +83,14 @@ public enum HeatmapTools {
         options: RenderPreviewTool.Options = .init(),
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "signed_deviation_heatmap", argument: "outputPath",
+                store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let fromShape: Shape
         let refShape: Shape
         do {
@@ -254,16 +262,22 @@ public enum HeatmapTools {
         )
         ro.cameraState = RenderPreviewTool.makeCameraState(options: options, bodies: bodies)
 
-        let url = URL(fileURLWithPath: outputPath)
+        let barLabel = ambiguousTris.isEmpty ? "signed mm" : "signed mm  (grey = sign-ambiguous)"
         do {
-            _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+            try output.write { staged in
+                let url = URL(fileURLWithPath: staged)
+                _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+                // Composite the colorbar legend onto the render.
+                try? ChartRenderer.overlayColorbar(
+                    on: url, minValue: -bound, maxValue: bound, label: barLabel)
+            }
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
         } catch {
             return .init("Render failed: \(error.localizedDescription)", isError: true)
         }
-        // Composite the colorbar legend onto the render.
-        let barLabel = ambiguousTris.isEmpty ? "signed mm" : "signed mm  (grey = sign-ambiguous)"
-        try? ChartRenderer.overlayColorbar(
-            on: url, minValue: -bound, maxValue: bound, label: barLabel)
 
         return IntrospectionTools.encode(
             HeatmapReport(
@@ -296,6 +310,13 @@ public enum HeatmapTools {
         options: RenderPreviewTool.Options = .init(),
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "overlay_render", argument: "outputPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let solidShape: Shape
         let meshShape: Shape
         do {
@@ -336,9 +357,15 @@ public enum HeatmapTools {
         )
         ro.cameraState = RenderPreviewTool.makeCameraState(options: options, bodies: bodies)
 
-        let url = URL(fileURLWithPath: outputPath)
         do {
-            _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+            try output.write { staged in
+                _ = try renderer.renderToPNG(
+                    bodies: bodies, url: URL(fileURLWithPath: staged), options: ro)
+            }
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
         } catch {
             return .init("Render failed: \(error.localizedDescription)", isError: true)
         }
