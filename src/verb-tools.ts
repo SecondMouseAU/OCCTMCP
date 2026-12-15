@@ -399,6 +399,8 @@ async function editBody(edit: {
         file: basename(outputPath),
         format: "brep",
         color: source.color,
+        roughness: source.roughness,
+        metallic: source.metallic,
         name: source.name,
       });
     });
@@ -529,6 +531,8 @@ export async function booleanOp(
         file: basename(outputPath),
         format: "brep",
         color: first!.color,
+        roughness: first!.roughness,
+        metallic: first!.metallic,
         name: first!.name ? `${op} ${first!.name}` : undefined,
       });
     });
@@ -638,6 +642,8 @@ export async function mirrorOrPattern(
           ...instance,
           format: "brep",
           color: source.color,
+          roughness: source.roughness,
+          metallic: source.metallic,
           name: source.name ? `${source.name} (${kind} ${i})` : undefined,
         });
       });
