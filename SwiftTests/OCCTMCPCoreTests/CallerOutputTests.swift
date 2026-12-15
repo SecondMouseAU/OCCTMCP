@@ -132,7 +132,7 @@ struct CallerOutputTests {
     /// Inputs that look like a path and are not one.
     static let notPaths: [String: Set<String>] = [
         "apply_feature": ["outputBodyId"], "transform_body": ["outputBodyId"],
-        "boolean_op": ["outputBodyId"], "mirror_or_pattern": ["outputBodyId"],
+        "boolean_op": ["outputBodyId"], "mirror_or_pattern": ["outputBodyId", "outputBodyIdPrefix"],
         "heal_shape": ["outputBodyId"], "import_file": ["idPrefix"],
         "find_correspondences": ["targetBodyId"], "highlight_selection": ["target"],
     ]
