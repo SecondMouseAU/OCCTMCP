@@ -10,6 +10,13 @@ servers are held to it: `SwiftTests/OCCTMCPCoreTests/BodyIDRuleTests.swift` and
 `tests/unit/body-ids.test.mjs` (SecondMouseAU/OCCTMCP#382). Add an id to it when a rule changes, and
 change `IDArguments.swift` and `src/id-arguments.ts` together.
 
+`removed-body-sidecars.json` is what `remove_body` and `clear_scene` leave in `zones.json`,
+`provenance.json` and `annotations.json`: the sidecars before, after removing one body and after
+clearing the scene, and which anchors name which body. Both servers are held to it:
+`SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift` and
+`tests/unit/removed-body-sidecars.test.mjs` (SecondMouseAU/OCCTMCP#393, SecondMouseAU/OCCTMCP#395).
+Change `SceneSidecars.swift` and `src/scene-sidecars.ts` together, with this file.
+
 `cylinder.brep` is the starter body of the Node end-to-end suite
 (`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
 its base at the origin, as OCCT BREP text (three faces). The suite copies it into a

@@ -8,6 +8,7 @@ import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
 import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { idRefusal } from "./id-arguments.js";
+import { dropSidecarRecords } from "./scene-sidecars.js";
 import { clearHistory, history } from "./scene-history.js";
 
 export { clearHistory, snapshotScene } from "./scene-history.js";
@@ -68,7 +69,10 @@ export async function removeBody(bodyId: string): Promise<ToolResult> {
   });
   if (refusal !== undefined) return text(refusal);
 
-  return text(`Removed body "${bodyId}" (file: ${file}). Remaining: ${remaining}.`);
+  // What the body leaves in the sidecars goes too, once the manifest, which is the scene, has changed
+  // (#393, #395): a file that cannot be changed is a warning, as in the Swift server.
+  const warnings = await dropSidecarRecords(bodyId);
+  return text(`Removed body "${bodyId}" (file: ${file}). Remaining: ${remaining}.${warnings}`);
 }
 
 // ── clear_scene ─────────────────────────────────────────────────────────────
@@ -83,9 +87,10 @@ export async function clearScene(keepHistory: boolean): Promise<ToolResult> {
   });
   if (refusal !== undefined) return text(refusal);
 
+  const warnings = await dropSidecarRecords(undefined);
   if (!keepHistory) clearHistory();
 
-  return text(`Cleared ${removedCount} bodies from scene.${keepHistory ? "" : " History reset."}`);
+  return text(`Cleared ${removedCount} bodies from scene.${keepHistory ? "" : " History reset."}${warnings}`);
 }
 
 // ── rename_body ─────────────────────────────────────────────────────────────

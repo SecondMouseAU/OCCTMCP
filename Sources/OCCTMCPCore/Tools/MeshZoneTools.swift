@@ -135,7 +135,7 @@ public enum MeshZoneTools {
         // The zones are recorded in a sidecar that cannot be replaced unread (#383): say so before
         // the segmentation is run, not after.
         do {
-            try await registry.loadSidecarIfNeeded(store: zonesStore)
+            try await registry.refresh(store: zonesStore)
         } catch {
             return .zonesFailure(error)
         }
@@ -481,13 +481,16 @@ public enum MeshZoneTools {
                         try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
                     }
                     // A source that has gone leaves its zones pointing at nothing, so they go too.
+                    var zonesWarning = ""
                     if case ManifestError.bodyNotFound = error {
-                        _ = try? await registry.clear(bodyId: bodyId, store: zonesStore)
+                        zonesWarning = await dropZonesOfGoneSource(
+                            bodyId, registry: registry, store: zonesStore)
                     }
                     let reason = ToolText.manifestFailure(error).text
                     let stop = reason.hasSuffix(".") ? "" : "."
                     return .init(
-                        "\(reason)\(stop) No zone bodies were registered.", isError: true)
+                        "\(reason)\(stop) No zone bodies were registered.\(zonesWarning)",
+                        isError: true)
                 }
             }
             registeredBodyIds = ids
@@ -500,6 +503,23 @@ public enum MeshZoneTools {
                 zones: entries, renderPath: writtenRenderPath, registeredBodyIds: registeredBodyIds,
                 warnings: warnings
             ))
+    }
+
+    /// Drops the zones of `bodyId`, a source that has gone, from `zones.json`.
+    ///
+    /// Answers the warning that ends the reply when they could not be dropped, so that a reply
+    /// does not say only that no zone bodies were registered while the zones are still listed
+    /// (SecondMouseAU/OCCTMCP#393), and an empty string when they are gone.
+    static func dropZonesOfGoneSource(
+        _ bodyId: String, registry: ZoneRegistry, store: ZonesStore
+    ) async -> String {
+        do {
+            try await registry.clear(bodyId: bodyId, store: store)
+            return ""
+        } catch {
+            return " Warning: the zones of \"\(bodyId)\" were not removed from zones.json: "
+                + error.localizedDescription
+        }
     }
 
     // MARK: - Rendering (band-group trick, mirrors HeatmapTools)

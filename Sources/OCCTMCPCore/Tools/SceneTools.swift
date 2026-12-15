@@ -62,7 +62,8 @@ public enum SceneTools {
     public static func removeBody(
         bodyId: String,
         store: ManifestStore = ManifestStore(),
-        history: SceneHistory = .shared
+        history: SceneHistory = .shared,
+        zones: ZoneRegistry = .shared
     ) async -> ToolText {
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
@@ -86,14 +87,11 @@ public enum SceneTools {
         } catch {
             return .manifestFailure(error)
         }
-        // Best effort by design: the manifest write above is what removed the body, and a stale
-        // provenance record for an absent body is harmless. Report it rather than fail (#236).
-        var warning = ""
-        do {
-            try await ProvenanceStore.shared.remove(bodyId: bodyId, outputDir: outputDir)
-        } catch {
-            warning = " Warning: failed to update provenance.json: \(error.localizedDescription)"
-        }
+        // Best effort by design: the manifest write above is what removed the body, and the records
+        // of an absent body in the sidecars are only stale. Report a file that cannot be cleaned
+        // rather than fail (#236, #393, #395).
+        let warning = await SceneSidecars.dropRecords(
+            of: bodyId, outputDir: outputDir, zones: zones)
         return .init(
             "Removed body \"\(bodyId)\" (file: \(file)). Remaining: \(updated.bodies.count)."
                 + warning
@@ -105,7 +103,8 @@ public enum SceneTools {
     public static func clearScene(
         keepHistory: Bool = false,
         store: ManifestStore = ManifestStore(),
-        history: SceneHistory = .shared
+        history: SceneHistory = .shared,
+        zones: ZoneRegistry = .shared
     ) async -> ToolText {
         do { _ = try store.requireScene() } catch { return .manifestFailure(error) }
 
@@ -123,12 +122,7 @@ public enum SceneTools {
             return .manifestFailure(error)
         }
         // Best effort by design, as in remove_body: the scene is already cleared (#236).
-        var warning = ""
-        do {
-            try await ProvenanceStore.shared.clear(outputDir: outputDir)
-        } catch {
-            warning = " Warning: failed to clear provenance.json: \(error.localizedDescription)"
-        }
+        let warning = await SceneSidecars.dropRecords(of: nil, outputDir: outputDir, zones: zones)
         if !keepHistory {
             await history.clear()
         }

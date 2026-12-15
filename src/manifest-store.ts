@@ -69,8 +69,11 @@ export function requireUnchanged<S extends Scene>(
   return body;
 }
 
-/** Takes `manifest.lock`, or answers undefined where there is no flock(1) to take it with. */
-async function lockManifest(path: string, waitMs: number): Promise<FileHandle | undefined> {
+/**
+ * Takes `manifest.lock`, or the lock of a sidecar (`zones.lock`, `provenance.lock`, `annotations.lock`,
+ * named `name` in the refusal), or answers undefined where there is no flock(1) to take it with.
+ */
+export async function lockManifest(path: string, waitMs: number, name = "manifest"): Promise<FileHandle | undefined> {
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
@@ -80,7 +83,7 @@ async function lockManifest(path: string, waitMs: number): Promise<FileHandle | 
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw err;
     }
-    if (Date.now() >= deadline) throw new SceneRefusal(`Timed out waiting for the manifest lock ${path}.`);
+    if (Date.now() >= deadline) throw new SceneRefusal(`Timed out waiting for the ${name} lock ${path}.`);
     await sleep(20);
   }
 }
@@ -140,7 +143,7 @@ export async function withSceneLock<M extends Scene>(
 }
 
 /** Writes beside `path` and renames over it, so that a reader never sees half a manifest. */
-function replaceFile(path: string, contents: string): void {
+export function replaceFile(path: string, contents: string): void {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, contents, "utf-8");
