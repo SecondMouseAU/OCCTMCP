@@ -194,7 +194,7 @@ Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto t
 
 ## `mirror_or_pattern`
 
-Mirror a body through a plane, or create a linear or circular pattern, producing a single (possibly compound) new body in the scene.
+Mirror a body through a plane, or create a linear or circular pattern. The Swift server adds a single (possibly compound) new body to the scene; the Node server adds one body per instance.
 
 **Server:** Swift + Node
 
@@ -205,7 +205,8 @@ Mirror a body through a plane, or create a linear or circular pattern, producing
 | `bodyId` | string | yes | ID of the source body to mirror or copy. |
 | `kind` | string | yes | Pattern type: `"mirror"`, `"linear"`, or `"circular"`. |
 | `params` | object | yes | Kind-specific parameters. Mirror: `planeNormal` (required), `planeOrigin` (optional). Linear: `direction`, `spacing`, `count`. Circular: `axisOrigin`, `axisDirection`, `totalCount`, `totalAngle` (optional, radians; omitted is a full circle, divided equally). A partial `totalAngle` steps the copies in `totalCount - 1` equal steps, so the last copy lands at that angle; before OCCTSwift 4.0.0 it stopped one step short. On the Swift server `count` and `totalCount` are whole numbers from 1 to 10000. |
-| `outputBodyId` | string | no | ID for the result body, `<kind>-<bodyId>` when left out; not empty. The Node server takes `outputBodyIdPrefix` instead and numbers its bodies from it. |
+| `outputBodyId` | string | no | ID for the result, `<kind>-<bodyId>` when left out; not empty, and [usable as a file name](README.md). The Swift server adds one body of this id. The Node server adds one body per instance and numbers them from it: `<outputBodyId>-0`, `<outputBodyId>-1`, so a mirror is `<outputBodyId>-0` there. |
+| `outputBodyIdPrefix` | string | no | The Node server's name for `outputBodyId` before both servers took the same one. Both servers still accept it as the same argument; sending both is an error unless they are equal. |
 
 **Returns**: Updated scene manifest with the new pattern body added. For mirrors, the mirror plane is written to `provenance.json` in the output directory so [`find_correspondences`](selection.md#find_correspondences) can recover the transform automatically.
 

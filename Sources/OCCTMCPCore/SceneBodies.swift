@@ -9,7 +9,8 @@ import ScriptHarness
 
 /// Why a body could not be added to the scene.
 public enum SceneBodiesError: Error, CustomStringConvertible, Equatable {
-    /// The body id is empty, starts with a dot, or contains a path separator.
+    /// The body id cannot be a file name: it is empty or blank, starts with a dot, contains a path
+    /// separator, a colon or a control character, or is too long (`IDArguments.unusableReason`).
     case invalidBodyId(String)
     /// The shape could not be written as BREP.
     case writeFailed(underlying: String)
@@ -21,9 +22,7 @@ public enum SceneBodiesError: Error, CustomStringConvertible, Equatable {
     public var description: String {
         switch self {
         case .invalidBodyId(let id):
-            return
-                "Invalid body id \"\(id)\": it names the body's file, so it must not be empty, "
-                + "start with a dot, or contain \"/\"."
+            return IDArguments.invalidMessage(id) ?? "Invalid body id \"\(id)\"."
         case .writeFailed(let underlying):
             return "Failed to write BREP: \(underlying)"
         case .cannotCreateSceneDirectory(let path, let underlying):
@@ -93,7 +92,7 @@ public enum SceneBodies {
         let fallbackDescription = description ?? "Added by an embedding host"
         // The prefix is the stem of every generated id, so it must be usable as one.
         let requested = bodyId ?? idPrefix
-        guard !requested.isEmpty, !requested.hasPrefix("."), !requested.contains("/") else {
+        guard IDArguments.unusableReason(requested) == nil else {
             throw SceneBodiesError.invalidBodyId(requested)
         }
         // Fail before anything is written: a malformed manifest, or an id already in the scene.

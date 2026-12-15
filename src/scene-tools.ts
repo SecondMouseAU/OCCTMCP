@@ -6,7 +6,7 @@ import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occt
 import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
 import { bodiesWrittenBy, requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
-import { emptyIdRefusal } from "./id-arguments.js";
+import { idRefusal } from "./id-arguments.js";
 import { clearHistory, history } from "./scene-history.js";
 
 export { clearHistory, snapshotScene } from "./scene-history.js";
@@ -93,8 +93,8 @@ export async function renameBody(
   bodyId: string,
   newBodyId: string
 ): Promise<ToolResult> {
-  const empty = emptyIdRefusal(newBodyId, "rename_body", "newBodyId", "Give the body's new id.");
-  if (empty !== undefined) return text(empty);
+  const refused = idRefusal(newBodyId, "rename_body", "newBodyId", "Give the body's new id.");
+  if (refused !== undefined) return text(refused);
   const refusal = await updateManifest<Manifest>((now) => {
     const body = requireBody(now, bodyId);
     if (now.bodies.some((b) => b.id === newBodyId)) {

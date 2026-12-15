@@ -43,12 +43,40 @@ member (`apply_feature`'s `feature`, which OCCTSwift decodes, does
 take the default: `signMode`, `samplingDensity`, `set_assembly_metadata`'s `scope`, `import_file`'s
 `format` and `options.background`.
 
-**Empty ids.** An empty string is not a way to leave out the id of a body a tool is to make: both
+**Ids.** An empty string is not a way to leave out the id of a body a tool is to make: both
 servers refuse it, naming the argument, and write nothing (SecondMouseAU/OCCTMCP#373). This is
-`outputBodyId` on `apply_feature`, `transform_body`, `boolean_op`, `mirror_or_pattern` (the Node
-server calls it `outputBodyIdPrefix`) and `heal_shape`, `newBodyId` on `rename_body`, `bodyId` on
-`read_brep` and `idPrefix` on `import_file`. Before this a server replaced the source body, or gave a
-body the id `""`.
+`outputBodyId` on `apply_feature`, `transform_body`, `boolean_op`, `mirror_or_pattern` and
+`heal_shape`, `newBodyId` on `rename_body`, `bodyId` on `read_brep` and `idPrefix` on `import_file`.
+Before this a server replaced the source body, or gave a body the id `""`.
+
+An id names the body's file (`<id>.brep`) and is the stem of the files and ids a tool makes from it, so
+**both servers refuse an id that is not usable as a file name, before anything is written**
+(SecondMouseAU/OCCTMCP#382): `cannot be used as an id: <reason>`. The Node server took `../x` and moved
+the verb's file to `<scene>/../x.brep`, which a later `remove_body` deleted; both servers built the
+name of a new file from the id of `transform_body`, `heal_shape`, `apply_feature`, `boolean_op` and
+`mirror_or_pattern`, so `/../../x` wrote outside the scene directory. An id is refused when it:
+
+| reason | why |
+|--------|-----|
+| is empty (the argument's own message) or blank, which is white space only | an id nobody can read back |
+| starts with a dot | `.` and `..` are directories, and a file named for the id is hidden |
+| contains `/` or `\` | a path separator, on any platform the Node server runs on |
+| contains `:` | a drive on Windows (`C:x`), and a separator in some file managers |
+| contains a control character, NUL included | it ends a path early or is not shown |
+| is longer than 200 bytes of UTF-8 | a file name holds 255, and the tools add up to 24 around the id |
+
+The first reason in that order is the one given, and each is a rule for the id as a whole: `a..b` and
+`a b` are fine. The Swift server used to refuse only an empty id, a leading dot and `/` (and only
+`read_brep`, `import_file` and an `ExtraTool` handler's `SceneBodies.add` did); the Node server refused
+none. The rule is the same code in two languages, `IDArguments.swift` and `src/id-arguments.ts`, and it does
+not depend on the volume the scene is on (a leading space or a case-only difference is not a reason,
+since whether they clash is the volume's business, and an import checks the file names itself).
+`tests/fixtures/body-ids.json` lists ids both servers accept and refuse, and both are tested against
+it. A body already in a scene, such as one a script named, is not checked: only an id a tool is given.
+
+`mirror_or_pattern` takes `outputBodyId` in both servers; the Node server's older name,
+`outputBodyIdPrefix`, is accepted by both as the same argument, and two that differ are refused
+(SecondMouseAU/OCCTMCP#387).
 
 This complements the other docs:
 - [Cookbook](../guides/cookbook/): *task-oriented* recipes that chain these tools.
