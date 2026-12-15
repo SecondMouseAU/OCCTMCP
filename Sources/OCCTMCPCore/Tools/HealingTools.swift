@@ -139,13 +139,16 @@ public enum HealingTools {
             unrecorded = error
         }
 
+        // A heal into a new body leaves the source as it was, so the source's graph must not learn
+        // of the result: `remap_selection` answered with the new body's indices under the source's
+        // id (#372). The new body gets a graph of its own.
         let recordedBodyId = isInPlace ? bodyId : (outputBodyId ?? bodyId)
         let historyRecorded = await HistoryRegistry.shared.commit(
             bodyId: recordedBodyId,
             fingerprint: published ?? HistoryRegistry.fingerprint(atPath: outputPath),
             output: healed,
-            ref: healHistory,
-            from: (lineage.graph, lineage.root),
+            ref: isInPlace ? healHistory : nil,
+            from: isInPlace ? (lineage.graph, lineage.root) : nil,
             operationName: "heal_shape"
         )
         if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
@@ -157,7 +160,7 @@ public enum HealingTools {
             warnings.append(
                 "Shape.healed() reported no structural change; before/after may be identical")
         }
-        if !historyRecorded {
+        if isInPlace, !historyRecorded {
             warnings.append(
                 "Heal history unavailable or absorbed no records: remap_selection will fall back to the centroid heuristic for selections on this body."
             )

@@ -21,13 +21,11 @@
 // identity gap surfacing despite currentInput's best effort), it falls back to a generation reset:
 // a fresh graph built from the output alone, exactly today's behaviour.
 //
-// BRepGraph is a reference type (`final class`), so a graph object shared across two LineageEntry
-// keys (a two-input boolean's `outId` plus `aBodyId`; apply_feature's output body plus its
-// unchanged source body) mutates in place the instant `add(_:absorbing:...)` runs for either. No
-// second write is needed for the side whose on-disk file didn't change. `absorb(into:root:...)`
-// exists precisely for that side: it runs the absorb without touching the registry, so a bodyId
-// whose file is unmodified never gets its liveShape/fingerprint overwritten with the OTHER side's
-// output, which would silently corrupt the next read of that body.
+// BRepGraph is a reference type (`final class`): `add(_:absorbing:...)` changes it for every entry
+// that holds it. So history is absorbed into a graph only when no body that stays as it was still
+// answers from it. A kept input of a boolean, or the source of a feature or heal that writes a new
+// body, would otherwise have `remap_selection` report the result's indices under its own id
+// (SecondMouseAU/OCCTMCP#372). The new body gets a graph of its own.
 //
 // SecondMouseAU/OCCTSwift#336 (retracted in v1.15.2, not a bug): a two-hop chain (a second
 // *WithFullHistory op onto the output of a prior one, rather than a freshly-loaded Shape) was
@@ -261,10 +259,8 @@ public actor HistoryRegistry {
 
     /// Absorb `ref` into `graph` (mutates it in place) WITHOUT touching the registry.
     ///
-    /// Used for the
-    /// side of a shared-graph mutation whose own on-disk file is unchanged, e.g. the b-side of a
-    /// two-input boolean, so its entry's liveShape/fingerprint never gets overwritten with the
-    /// other side's output. Returns the added result's topology-root node (re-resolved via
+    /// For all but the last of a feature's histories, and the second input of a boolean that
+    /// removes both, whose entry is not written. Returns the added result's topology-root node (re-resolved via
     /// `trackableRoot`, not the raw return value from `add()`; see that function's doc), or nil
     /// if the add failed or absorbed zero records (the TShape-identity gap, see file header).
     @discardableResult
@@ -289,9 +285,8 @@ public actor HistoryRegistry {
     /// Commit a mutation's output as the new lineage state for `bodyId`: the file at `path` now
     /// contains `output`.
     ///
-    /// Only call this for the body whose file was actually (over)written; a
-    /// body sharing the same graph object but whose own file is unchanged should use `absorb`
-    /// instead (see `recordBooleanHistory`).
+    /// Only call this for the body whose file was actually (over)written, and pass `from` only
+    /// when no body left as it was answers from that graph.
     ///
     /// Decision tree: when `ref` and `from` are both present, absorb into `from`'s graph; success
     /// (absorbed AND historyRecordCount grew) is a CONTINUATION, writing an entry that keeps
@@ -386,16 +381,12 @@ extension HistoryRegistry {
     /// one `add(_:absorbing:...)` call per side. `add()` requires the input and result to live in
     /// ONE graph instance, so a two-input boolean needs two independent graphs.
     ///
-    /// The a-side graph becomes `outId`'s canonical graph too (arbitrary but consistent "primary"
-    /// choice: `outId` resolves through the a-side graph for history purposes) via `commit`, which
-    /// writes `outId`'s entry. The b-side only needs `absorb`: `bBodyId`'s own file is unchanged by
-    /// a boolean (only `outId`'s output file is new), so writing a `commit`-style entry for it
-    /// would overwrite its liveShape/fingerprint with `output` and corrupt the next read of that
-    /// body. `bGraph`'s mutation is visible through `bBodyId`'s existing entry automatically since
-    /// BRepGraph is a reference type.
+    /// Call it only when both inputs leave the scene. An input that stays is unchanged, and a graph
+    /// that has learnt of the result would answer for it with the result's indices (#372).
     ///
-    /// The "a side" is whichever input is primary: `boolean_op` passes its second input as the a
-    /// side when the result takes that input's id (#364).
+    /// The a-side graph becomes `outId`'s graph (via `commit`, which writes `outId`'s entry); the
+    /// b-side only absorbs. The "a side" is whichever input is primary: `boolean_op` passes its
+    /// second input as the a side when the result takes that input's id (#364).
     @discardableResult
     public func recordBooleanHistory(
         outId: String,

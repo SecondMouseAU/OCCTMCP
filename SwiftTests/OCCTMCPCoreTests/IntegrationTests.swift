@@ -492,6 +492,8 @@ struct IntegrationTests {
         #expect(value > 0, "dimension between two picked points was \(value)")
     }
 
+    // Inputs removed and the result under `a`'s id: a kept input is unchanged and records nothing
+    // (SecondMouseAU/OCCTMCP#372).
     @Test("history-based remap survives boolean_op via per-input history")
     func historyRemapAcrossBooleanOp() async throws {
         guard let binary = Self.binaryURL else {
@@ -566,7 +568,8 @@ struct IntegrationTests {
                     "op": .string("union"),
                     "aBodyId": .string("a"),
                     "bBodyId": .string("b"),
-                    "outputBodyId": .string("merged"),
+                    "outputBodyId": .string("a"),
+                    "removeInputs": .bool(true),
                 ]),
             ])
         ))
@@ -2241,7 +2244,8 @@ struct IntegrationTests {
                     "op": .string("subtract"),
                     "aBodyId": .string("part"),
                     "bBodyId": .string("tool"),
-                    "outputBodyId": .string("slotted"),
+                    "outputBodyId": .string("part"),
+                    "removeInputs": .bool(true),
                 ]),
             ])
         ))
@@ -2344,7 +2348,8 @@ struct IntegrationTests {
                     "op": .string("subtract"),
                     "aBodyId": .string("part"),
                     "bBodyId": .string("tool"),
-                    "outputBodyId": .string("halved"),
+                    "outputBodyId": .string("part"),
+                    "removeInputs": .bool(true),
                 ]),
             ])
         ))

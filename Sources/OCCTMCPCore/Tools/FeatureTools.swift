@@ -258,23 +258,18 @@ public enum FeatureTools {
             unrecorded = error
         }
 
-        // Per-feature history (#90/#93): absorb into the source body's
-        // retained graph. Only one feature is submitted per apply_feature
-        // call (`features: [feature]` above), so result.histories almost
-        // always has at most one entry; the rare multi-entry case chains
-        // each absorb against the previous one's resulting root.
+        // Per-feature history (#90/#93): absorb into the body's retained
+        // graph. Only one feature is submitted per apply_feature call
+        // (`features: [feature]` above), so result.histories almost always
+        // has at most one entry; the rare multi-entry case chains each
+        // absorb against the previous one's resulting root.
         //
-        // Absorb ONCE per graph object and write ONLY mutatedBodyId's
-        // entry: when it differs from bodyId (a new output body), bodyId's
-        // own entry already shares the SAME graph object (BRepGraph is
-        // a reference type) and sees the absorbed history for free.
-        // Writing a second entry for it would overwrite its liveShape/
-        // fingerprint with the output and corrupt the next read of the
-        // source body, which is exactly the double-absorb-into-one-graph
-        // hazard retention introduces (harmless when each side built its
-        // own disposable graph, as it did pre-retention).
-        let mutatedBodyId = (isInPlace || outputBodyId == nil) ? bodyId : outputBodyId!
-        let refs = result.histories.sorted { $0.key < $1.key }.map(\.value)
+        // In place only. A new output body leaves the source as it was, so
+        // the source's graph must not learn of the result:
+        // `remap_selection` answered with the new body's indices under the
+        // source's id (#372). The new body gets a graph of its own.
+        let mutatedBodyId = isInPlace ? bodyId : outputBodyId!
+        let refs = isInPlace ? result.histories.sorted { $0.key < $1.key }.map(\.value) : []
         let fingerprint = published ?? HistoryRegistry.fingerprint(atPath: outputPath)
         if refs.isEmpty {
             await HistoryRegistry.shared.commit(

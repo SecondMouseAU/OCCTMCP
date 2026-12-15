@@ -416,14 +416,11 @@ public enum ConstructionTools {
 
         // Only a write that succeeded is history: a refused call leaves the inputs' graphs alone.
         //
-        // Per-input history (#90/#93): absorb into both input sides'
-        // retained graphs so remap_selection resolves selections on either
-        // input body via findDerived rather than the centroid heuristic.
-        // outId shares the a-side graph (arbitrary but consistent "primary"
-        // choice); see HistoryRegistry.recordBooleanHistory. No-history
-        // fallback still registers a fresh generation for outId so it has
-        // a lineage to build on for a later mutation.
-        if let hist = historyRef {
+        // History goes to an input's graph only when the result takes that input's id, and so
+        // answers for the selections made on it (#90/#93). A kept input is unchanged, so its graph
+        // must not learn of the result: `remap_selection` answered with the result's indices under
+        // the input's id (#372). Otherwise the result gets a graph of its own, to build on.
+        if let hist = historyRef, freed.contains(outId) {
             // A result that takes the second input's id takes its graph too, so that a selection
             // made on that input still resolves against its own lineage (#364).
             let takesB = outId == bBodyId && outId != aBodyId
@@ -442,7 +439,7 @@ public enum ConstructionTools {
             // Selections made on the input whose id the result takes now name the result. A union
             // of disjoint bodies records nothing for them, and a new graph would answer by index,
             // with another body's face.
-            if !continued, freed.contains(outId) {
+            if !continued {
                 await HistoryRegistry.shared.continueUnchanged(
                     bodyId: outId, path: outputPath, input: takesB ? bShape : aShape,
                     output: output, graph: primary.graph)
