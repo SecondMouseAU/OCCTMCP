@@ -36,7 +36,7 @@ public enum CoreTools {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let files =
             ((try? FileManager.default.contentsOfDirectory(atPath: outputDir)) ?? [])
-            .filter { $0 != "manifest.lock" }
+            .filter { $0 != "manifest.lock" && $0 != "annotations.lock" }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

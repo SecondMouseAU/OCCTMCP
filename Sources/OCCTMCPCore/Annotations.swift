@@ -4,6 +4,10 @@
 // is a contained extension; render_preview reads the sidecar if
 // present, OCCTSwiftViewport could later opt-in too.
 //
+// A change is read, made and written under `annotations.lock` beside it (`AnnotationsStore.update`),
+// so overlapping calls, in this process or another, each take effect. That lock is only ever taken
+// last: nothing holding it takes `manifest.lock`, so the two cannot wait for each other.
+//
 // File layout: <output_dir>/annotations.json
 //
 // {
@@ -128,31 +132,113 @@ public enum AnyCodable: Codable, Sendable {
 
 public struct AnnotationsStore: Sendable {
     public let path: String
-    public init(outputDir: String = OCCTMCPPaths.outputDir()) {
+
+    /// How long `update` and `write` wait for another writer's lock before throwing.
+    public let lockTimeout: TimeInterval
+
+    public init(outputDir: String = OCCTMCPPaths.outputDir(), lockTimeout: TimeInterval = 30) {
         self.path = "\(outputDir)/annotations.json"
+        self.lockTimeout = lockTimeout
     }
-    public init(path: String) {
+    public init(path: String, lockTimeout: TimeInterval = 30) {
         self.path = path
+        self.lockTimeout = lockTimeout
     }
 
+    /// Path of the advisory lock file, next to the sidecar.
+    public var lockPath: String {
+        URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(
+            "annotations.lock"
+        ).path
+    }
+
+    /// The sidecar, empty when the file is absent or cannot be read.
+    ///
+    /// Use `load()` to tell those two apart, and `update(_:)` to change it.
     public func read() -> AnnotationsSidecar {
-        guard FileManager.default.fileExists(atPath: path),
-            let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-            let decoded = try? JSONDecoder().decode(AnnotationsSidecar.self, from: data)
-        else {
-            return AnnotationsSidecar()
-        }
-        return decoded
+        (try? load()) ?? AnnotationsSidecar()
     }
 
+    /// The sidecar, empty when the file is absent.
+    ///
+    /// Throws `AnnotationsError.unreadable` when the file is there and cannot be read or decoded.
+    public func load() throws -> AnnotationsSidecar {
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            return try JSONDecoder().decode(AnnotationsSidecar.self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return AnnotationsSidecar()
+        } catch {
+            throw AnnotationsError.unreadable(path: path, reason: error.localizedDescription)
+        }
+    }
+
+    /// Replaces the sidecar, under the annotations lock.
+    ///
+    /// A file that cannot be read is not replaced: it throws `AnnotationsError.unreadable`.
     public func write(_ sidecar: AnnotationsSidecar) throws {
+        try withLock {
+            _ = try load()
+            try commit(try encoded(sidecar))
+        }
+    }
+
+    /// Reads the sidecar, has `change` alter it and writes it back, all under the annotations lock.
+    ///
+    /// Nothing is written when `change` leaves the sidecar as it was, or when it throws. A file that
+    /// cannot be read throws `AnnotationsError.unreadable` and is left as it is. `change` must not
+    /// write the manifest or this sidecar.
+    @discardableResult
+    public func update<T>(_ change: (inout AnnotationsSidecar) throws -> T) throws -> T {
+        try withLock {
+            var sidecar = try load()
+            let before = try encoded(sidecar)
+            let result = try change(&sidecar)
+            let after = try encoded(sidecar)
+            if after != before { try commit(after) }
+            return result
+        }
+    }
+
+    private func encoded(_ sidecar: AnnotationsSidecar) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(sidecar)
-        let url = URL(fileURLWithPath: path)
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try data.write(to: url, options: .atomic)
+        return try encoder.encode(sidecar)
     }
+
+    private func commit(_ data: Data) throws {
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
+    private func withLock<T>(_ body: () throws -> T) throws -> T {
+        try FileLock.holding(
+            lockPath, timeout: lockTimeout,
+            failure: { code in
+                guard let code else { return AnnotationsError.lockTimeout(path: lockPath) }
+                return AnnotationsError.lockFailed(path: lockPath, errno: code)
+            }, body)
+    }
+}
+
+/// Why the annotations sidecar could not be read or locked.
+///
+/// The file was not modified.
+public enum AnnotationsError: Error, LocalizedError, CustomStringConvertible, Equatable {
+    case unreadable(path: String, reason: String)
+    case lockTimeout(path: String)
+    case lockFailed(path: String, errno: Int32)
+
+    public var description: String {
+        switch self {
+        case .unreadable(let path, let reason):
+            return "Annotations file \(path) exists but could not be read (\(reason)). "
+                + "It was not modified."
+        case .lockTimeout(let path):
+            return "Timed out waiting for the annotations lock \(path)."
+        case .lockFailed(let path, let code):
+            return "Could not lock \(path): \(String(cString: strerror(code)))."
+        }
+    }
+
+    public var errorDescription: String? { description }
 }

@@ -197,7 +197,7 @@ export async function getScene(): Promise<{
   // only the manifest is the scene, and a replace can leave an earlier scene's files behind.
   const dir = outputDir();
   const files = existsSync(dir)
-    ? (await readdir(dir)).filter((f) => f !== "manifest.lock").sort()
+    ? (await readdir(dir)).filter((f) => f !== "manifest.lock" && f !== "annotations.lock").sort()
     : [];
   const named = new Set<string>([
     ...((manifest.bodies ?? []) as Array<{ file?: string }>).map((b) => b.file ?? ""),
