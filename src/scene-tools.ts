@@ -1,10 +1,14 @@
-import { readFile, writeFile, unlink, readdir } from "fs/promises";
+import { readFile, writeFile, unlink } from "fs/promises";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 import { outputDir, manifestPath, scriptEnvironment, tempScriptPath } from "./paths.js";
 import { ensureScriptWorkspace, resolveOcctkit, type ScriptLimits } from "./occtkit.js";
 import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
+import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
+import { clearHistory, history } from "./scene-history.js";
+
+export { clearHistory, snapshotScene } from "./scene-history.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -27,46 +31,10 @@ type Manifest = {
   metadata?: object;
 };
 
-// ── history ring buffer (in-memory) ─────────────────────────────────────────
-
-const MAX_SNAPSHOTS = 10;
-const history: Manifest[] = [];
-
-export function pushSnapshot(m: Manifest): void {
-  history.push(structuredClone(m));
-  if (history.length > MAX_SNAPSHOTS) history.shift();
-}
-
-/**
- * Snapshot the current manifest into the history ring. No-op if the manifest
- * doesn't exist. Called pre-mutation by the scene tools and the imports, and by
- * `executeScript` so each run leaves a checkpoint. A tool that runs a verb before
- * it writes records the scene its change is made to, in `updateManifest`.
- */
-export async function snapshotScene(): Promise<void> {
-  const mp = manifestPath();
-  if (!existsSync(mp)) return;
-  try {
-    const m = JSON.parse(await readFile(mp, "utf-8")) as Manifest;
-    pushSnapshot(m);
-  } catch {
-    // ignore — bad manifest at snapshot time is not the snapshotter's problem
-  }
-}
-
-export function clearHistory(): void {
-  history.length = 0;
-}
-
 // ── manifest helpers ────────────────────────────────────────────────────────
 
 async function readManifest(): Promise<Manifest> {
   return JSON.parse(await readFile(manifestPath(), "utf-8")) as Manifest;
-}
-
-async function writeManifest(m: Manifest): Promise<void> {
-  m.timestamp = new Date().toISOString();
-  await writeFile(manifestPath(), JSON.stringify(m, null, 2), "utf-8");
 }
 
 function noScene(): ToolResult {
@@ -84,45 +52,34 @@ function text(t: string): ToolResult {
   return { content: [{ type: "text" as const, text: t }] };
 }
 
-function findBody(m: Manifest, id: string): { idx: number; body: Body } | null {
-  const idx = m.bodies.findIndex((b) => b.id === id);
-  if (idx < 0) return null;
-  return { idx, body: m.bodies[idx]! };
-}
-
 // ── remove_body ─────────────────────────────────────────────────────────────
 
 export async function removeBody(bodyId: string): Promise<ToolResult> {
-  if (!existsSync(manifestPath())) return noScene();
-  await snapshotScene();
+  let file = "";
+  let remaining = 0;
+  const refusal = await updateManifest<Manifest>((now, drop) => {
+    const body = requireBody(now, bodyId);
+    now.bodies.splice(now.bodies.indexOf(body), 1);
+    drop(body.file);
+    file = body.file;
+    remaining = now.bodies.length;
+  });
+  if (refusal !== undefined) return text(refusal);
 
-  const m = await readManifest();
-  const found = findBody(m, bodyId);
-  if (!found) return text(`Body not found: ${bodyId}`);
-
-  const filePath = join(outputDir(), found.body.file);
-  m.bodies.splice(found.idx, 1);
-  await writeManifest(m);
-  await unlink(filePath).catch(() => {});
-
-  return text(`Removed body "${bodyId}" (file: ${found.body.file}). Remaining: ${m.bodies.length}.`);
+  return text(`Removed body "${bodyId}" (file: ${file}). Remaining: ${remaining}.`);
 }
 
 // ── clear_scene ─────────────────────────────────────────────────────────────
 
 export async function clearScene(keepHistory: boolean): Promise<ToolResult> {
-  if (!existsSync(manifestPath())) return noScene();
-  await snapshotScene();
-
-  const m = await readManifest();
-  const removedCount = m.bodies.length;
-  const filesToDelete = m.bodies.map((b) => join(outputDir(), b.file));
-
-  m.bodies = [];
-  m.description = "(cleared)";
-  await writeManifest(m);
-
-  await Promise.all(filesToDelete.map((p) => unlink(p).catch(() => {})));
+  let removedCount = 0;
+  const refusal = await updateManifest<Manifest>((now, drop) => {
+    removedCount = now.bodies.length;
+    for (const body of now.bodies) drop(body.file);
+    now.bodies = [];
+    now.description = "(cleared)";
+  });
+  if (refusal !== undefined) return text(refusal);
 
   if (!keepHistory) clearHistory();
 
@@ -135,19 +92,14 @@ export async function renameBody(
   bodyId: string,
   newBodyId: string
 ): Promise<ToolResult> {
-  if (!existsSync(manifestPath())) return noScene();
-  await snapshotScene();
-
-  const m = await readManifest();
-  const found = findBody(m, bodyId);
-  if (!found) return text(`Body not found: ${bodyId}`);
-
-  if (m.bodies.some((b) => b.id === newBodyId)) {
-    return text(`Cannot rename: a body with id "${newBodyId}" already exists.`);
-  }
-
-  found.body.id = newBodyId;
-  await writeManifest(m);
+  const refusal = await updateManifest<Manifest>((now) => {
+    const body = requireBody(now, bodyId);
+    if (now.bodies.some((b) => b.id === newBodyId)) {
+      throw new SceneRefusal(`Cannot rename: a body with id "${newBodyId}" already exists.`);
+    }
+    body.id = newBodyId;
+  });
+  if (refusal !== undefined) return text(refusal);
 
   return text(`Renamed "${bodyId}" → "${newBodyId}".`);
 }
@@ -162,46 +114,43 @@ export async function setAppearance(
   metallic?: number,
   name?: string
 ): Promise<ToolResult> {
-  if (!existsSync(manifestPath())) return noScene();
-  await snapshotScene();
-
-  const m = await readManifest();
-  const found = findBody(m, bodyId);
-  if (!found) return text(`Body not found: ${bodyId}`);
-
   const applied: Record<string, unknown> = {};
-  if (color !== undefined) {
-    if (color.length !== 3 && color.length !== 4) {
-      return text(`color must be [r,g,b] or [r,g,b,a]; got length ${color.length}.`);
+  const refusal = await updateManifest<Manifest>((now) => {
+    const body = requireBody(now, bodyId);
+    if (color !== undefined) {
+      if (color.length !== 3 && color.length !== 4) {
+        throw new SceneRefusal(`color must be [r,g,b] or [r,g,b,a]; got length ${color.length}.`);
+      }
+      const rgba = color.length === 3 ? [...color, body.color?.[3] ?? 1] : color;
+      body.color = rgba;
+      applied.color = rgba;
     }
-    const rgba = color.length === 3 ? [...color, found.body.color?.[3] ?? 1] : color;
-    found.body.color = rgba;
-    applied.color = rgba;
-  }
-  if (opacity !== undefined) {
-    const c = found.body.color ?? [0.7, 0.7, 0.7, 1];
-    c[3] = opacity;
-    found.body.color = c;
-    applied.opacity = opacity;
-  }
-  if (roughness !== undefined) {
-    found.body.roughness = roughness;
-    applied.roughness = roughness;
-  }
-  if (metallic !== undefined) {
-    found.body.metallic = metallic;
-    applied.metallic = metallic;
-  }
-  if (name !== undefined) {
-    found.body.name = name;
-    applied.name = name;
-  }
+    if (opacity !== undefined) {
+      const c = body.color ?? [0.7, 0.7, 0.7, 1];
+      c[3] = opacity;
+      body.color = c;
+      applied.opacity = opacity;
+    }
+    if (roughness !== undefined) {
+      body.roughness = roughness;
+      applied.roughness = roughness;
+    }
+    if (metallic !== undefined) {
+      body.metallic = metallic;
+      applied.metallic = metallic;
+    }
+    if (name !== undefined) {
+      body.name = name;
+      applied.name = name;
+    }
+    if (Object.keys(applied).length === 0) {
+      throw new SceneRefusal(
+        `No appearance fields provided. Pass at least one of: color, opacity, roughness, metallic, name.`
+      );
+    }
+  });
+  if (refusal !== undefined) return text(refusal);
 
-  if (Object.keys(applied).length === 0) {
-    return text(`No appearance fields provided. Pass at least one of: color, opacity, roughness, metallic, name.`);
-  }
-
-  await writeManifest(m);
   return text(
     `Updated appearance of "${bodyId}":\n${JSON.stringify(applied, null, 2)}`
   );
@@ -283,7 +232,7 @@ export async function compareVersions(since: number): Promise<ToolResult> {
         `Make at least ${since} state changes (execute_script or scene-mutation tools) before comparing.`
     );
   }
-  const prev = history[idx]!;
+  const prev = history[idx] as Manifest;
   const diff = diffManifests(prev, current, since);
   diff.available = history.length;
   return text(JSON.stringify(diff, null, 2));

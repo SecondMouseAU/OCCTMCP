@@ -44,6 +44,11 @@ A file that parses but holds nothing with a bounding box (an empty or null shape
 { "bodyId": "part", "name": "part", "path": "/Users/me/output/part.brep" }
 ```
 
+Both servers add the body under `manifest.lock`, to the scene as it is then, so an import does not
+write over what another call or server did meanwhile. The Node server skips a body whose id the scene
+already has, gives a body file a new name when the name is taken, and creates the output directory
+when it is not there.
+
 **Notes**: Set `allowInvalid: true` when loading a mesh-reconstructed solid that has open shells or non-manifold edges; the shape is added as-is so you can immediately call `validate_geometry` to inspect its defects or `measure_deviation` to certify it against a reference mesh. The validity gate is re-applied on the next `export_scene` call. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
 ---
