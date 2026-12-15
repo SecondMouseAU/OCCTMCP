@@ -6,6 +6,7 @@ import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
+import { emptyIdRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -383,16 +384,14 @@ export async function transformBody(
   inPlace?: boolean,
   outputBodyId?: string
 ): Promise<ToolResult> {
-  const m = await readManifest();
-  if (!m) return text("No scene loaded. Run execute_script first.");
-  const body = findBody(m, bodyId);
-  if (!body) return text(`Body not found: ${bodyId}`);
-
+  // The arguments are checked before the scene is read, in the Swift server's order.
   const isInPlace = inPlace ?? !outputBodyId;
   // The new body needs a name (#361).
   if (!isInPlace && !outputBodyId) {
     return text("transform_body: `outputBodyId` is required when `inPlace` is false.");
   }
+  const empty = emptyIdRefusal(outputBodyId, "transform_body", "outputBodyId", REPLACE_OR_ADD);
+  if (empty !== undefined) return text(empty);
   // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
   if (inPlace && outputBodyId) {
     return text(
@@ -400,6 +399,11 @@ export async function transformBody(
         "leave `outputBodyId` out. To keep it and add the result as a new body, leave `inPlace` out or send `false`."
     );
   }
+
+  const m = await readManifest();
+  if (!m) return text("No scene loaded. Run execute_script first.");
+  const body = findBody(m, bodyId);
+  if (!body) return text(`Body not found: ${bodyId}`);
   if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
@@ -435,6 +439,13 @@ export async function booleanOp(
   outputBodyId?: string,
   removeInputs?: boolean
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(
+    outputBodyId,
+    "boolean_op",
+    "outputBodyId",
+    "Give the result an id, or leave `outputBodyId` out for `<op>-<aBodyId>-<bBodyId>`."
+  );
+  if (empty !== undefined) return text(empty);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const a = findBody(m, aBodyId);
@@ -515,6 +526,13 @@ export async function mirrorOrPattern(
   params: PatternParams,
   outputBodyIdPrefix?: string
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(
+    outputBodyIdPrefix,
+    "mirror_or_pattern",
+    "outputBodyIdPrefix",
+    "Give a prefix, or leave `outputBodyIdPrefix` out for `<kind>-<bodyId>`."
+  );
+  if (empty !== undefined) return text(empty);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
@@ -607,6 +625,8 @@ export async function healShape(
   },
   outputBodyId?: string
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(outputBodyId, "heal_shape", "outputBodyId", REPLACE_OR_ADD);
+  if (empty !== undefined) return text(empty);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
@@ -729,6 +749,8 @@ export async function readBrep(
   color?: string,
   allowInvalid?: boolean
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(bodyId, "read_brep", "bodyId", "Give the body an id, or leave `bodyId` out.");
+  if (empty !== undefined) return text(empty);
   if (!existsSync(inputPath)) return text(`BREP file not found: ${inputPath}`);
   const req: Record<string, unknown> = { inputBrep: inputPath };
   if (bodyId !== undefined) req.id = bodyId;
@@ -747,6 +769,8 @@ export async function importFile(
   healOnImport?: boolean,
   allowInvalid?: boolean
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(idPrefix, "import_file", "idPrefix", "Give a prefix, or leave `idPrefix` out.");
+  if (empty !== undefined) return text(empty);
   if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
 
   // occtkit's `import` verb only handles STEP / IGES / STL / OBJ; BREP has its
@@ -778,11 +802,18 @@ export async function inspectAssembly(
   inputPath?: string,
   depth?: number
 ): Promise<ToolResult> {
+  // Neither wins silently (#373).
+  if (bodyId !== undefined && inputPath !== undefined) {
+    return text(
+      "inspect_assembly: `bodyId` and `inputPath` do not go together. To inspect a scene body's own file, " +
+        "leave `inputPath` out. To inspect a file on disk, leave `bodyId` out."
+    );
+  }
   let path: string;
-  if (inputPath) {
+  if (inputPath !== undefined) {
     if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
     path = inputPath;
-  } else if (bodyId) {
+  } else if (bodyId !== undefined) {
     const m = await readManifest();
     if (!m) return text("No scene loaded. Run execute_script first.");
     const body = findBody(m, bodyId);
