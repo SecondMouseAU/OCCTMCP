@@ -105,6 +105,10 @@ A body mutated twice in a row by history-bearing tools (e.g. `apply_feature` cal
 correctly chains the connecting history across both mutations; the second mutation absorbs into
 the same retained graph as the first, not a fresh disposable one.
 
+A tool that leaves a body as it was leaves that body's `selectionId`s on its own faces and edges:
+`boolean_op` with the inputs kept, and `apply_feature` or `heal_shape` into a new `outputBodyId`.
+Use [`find_correspondences`](#find_correspondences) to find the matching entity on another body.
+
 **Server:** Swift only
 
 **Parameters**

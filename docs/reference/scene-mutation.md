@@ -23,9 +23,9 @@ writes without the lock on a system with no `flock(1)`.
 
 ## `remove_body`
 
-Delete a single body from the scene by id. Removes the body's BREP file from the output directory
-and re-emits the manifest. The Node server keeps the file when another body names it too, here and in
-`clear_scene` and `boolean_op`.
+Delete a single body from the scene by id. Re-emits the manifest and removes the body's BREP file
+from the output directory, unless another body names that file too, in which case it is kept.
+`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule.
 
 **Server:** Swift + Node
 
@@ -179,7 +179,6 @@ on `clear_scene` to retain snapshots across a scene reset. On the Swift server `
 snapshot each time a run's output replaces an existing scene (a failed run, a run that wrote no
 manifest, and a first run into an empty scene add none). On the Node server it adds one before every
 run that starts with a scene, a failed run included. Each tool that writes the scene adds one too
-(rename, set_appearance, an import, etc.). On the Node server such a tool adds none when it is refused
-or fails; the Swift server's `remove_body`, `rename_body` and `set_appearance` add one even then. On
-the Swift server a run writes its body files under new names, so the bodies it emits again are reported
-under `fileChanged` even when their geometry is the same.
+(rename, set_appearance, an import, etc.), and adds none when it is refused or fails. On the Swift
+server a run writes its body files under new names, so the bodies it emits again are reported under
+`fileChanged` even when their geometry is the same.
