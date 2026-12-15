@@ -89,7 +89,7 @@ Change a body's id in the scene manifest. Fails if the new id is already in use.
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | Current id of the body to rename. |
-| `newBodyId` | string | yes | The replacement id. Must not already exist in the scene. |
+| `newBodyId` | string | yes | The replacement id. Must not already exist in the scene, and must not be empty. |
 
 **Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken.
 

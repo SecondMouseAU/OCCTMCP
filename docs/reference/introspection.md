@@ -478,9 +478,13 @@ Walk an XCAF assembly hierarchy and return the component tree with transforms.
 
 | name | type | required | description |
 |------|------|:--------:|-------------|
-| `bodyId` | string | no | Scene body. The tool reads the body's own file, and the file's extension decides the answer: a `.step` / `.stp` body gives the full tree, a `.brep` body a single node. |
+| `bodyId` | string | no | Scene body. The tool reads the body's own file, and the file's extension decides the answer: a `.step` / `.stp` body gives the full tree, a `.brep` body a single node. Not together with `inputPath`. |
 | `inputPath` | string | no | Absolute path to a STEP (`.step`, `.stp`), XBF (`.xbf`) or BREP (`.brep`) file. Any other extension is an error. |
 | `depth` | integer (≥0) | no | Maximum tree depth to traverse. Default: unlimited. |
+
+Give one of `bodyId` and `inputPath`. A call with both is refused by both servers, whatever they
+hold, and reads neither (SecondMouseAU/OCCTMCP#373); before this `inputPath` was used and `bodyId`
+dropped without a word.
 
 **Returns**: JSON assembly tree: each node has `name`, `shape` (if a leaf), `transform` (4×4 matrix), and a `children` array. A `.brep` file, whether named by `inputPath` or by the file of a `bodyId`, returns a single-node tree, because a BREP carries no XCAF metadata. A `.step` / `.stp` file, named either way, returns the full tree: a STEP assembly body is not a single-node answer, and a large assembly's tree is large (a 95-part assembly measured about 60 KB in SecondMouseAU/OCCTMCP#299), so pass `depth` to cut it. The counts (`totalComponents` and the rest) count the nodes the walk reached, so a `depth` cut lowers them.
 

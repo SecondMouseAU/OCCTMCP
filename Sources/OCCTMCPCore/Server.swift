@@ -578,7 +578,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "inspect_assembly",
             description:
-                "Walk an XCAF assembly hierarchy. Pass either a scene bodyId or an inputPath: the file's extension decides the answer either way, and a bodyId reads that body's own file. A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly body gives the whole tree, which can be large (pass depth to cut it); a .brep file carries no XCAF metadata and gives a single-node answer; any other extension is an error. import_file writes BREP bodies, so to see an imported assembly's tree pass the original STEP file as inputPath.",
+                "Walk an XCAF assembly hierarchy. Pass either a scene bodyId or an inputPath (both together are refused): the file's extension decides the answer either way, and a bodyId reads that body's own file. A STEP (.step, .stp) or XBF (.xbf) file gives the full tree, so a STEP assembly body gives the whole tree, which can be large (pass depth to cut it); a .brep file carries no XCAF metadata and gives a single-node answer; any other extension is an error. import_file writes BREP bodies, so to see an imported assembly's tree pass the original STEP file as inputPath.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

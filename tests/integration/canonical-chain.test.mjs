@@ -16,9 +16,10 @@
  * inspect_assembly, apply_feature, generate_drawing, remove_body,
  * clear_scene, compare_versions.
  *
- * Tools NOT exercised here: read_brep / import_file (would clobber if
- * mis-pointed; covered once we have a fixture STEP), set_assembly_metadata
- * (writes XBF; covered once we have a multi-component fixture).
+ * Tools NOT exercised here: read_brep (would clobber if mis-pointed; covered
+ * once we have a fixture STEP), import_file (see import-file.test.mjs),
+ * set_assembly_metadata (writes XBF; covered once we have a multi-component
+ * fixture).
  */
 
 import { describe, it, before, after } from "node:test";
