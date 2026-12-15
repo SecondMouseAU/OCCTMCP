@@ -6,6 +6,8 @@ import { randomUUID } from "crypto";
 import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
+import { emptyIdRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
+import { nextFreeName, renamedReport, shiftedNumbers, type Renaming } from "./import-ids.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -383,16 +385,14 @@ export async function transformBody(
   inPlace?: boolean,
   outputBodyId?: string
 ): Promise<ToolResult> {
-  const m = await readManifest();
-  if (!m) return text("No scene loaded. Run execute_script first.");
-  const body = findBody(m, bodyId);
-  if (!body) return text(`Body not found: ${bodyId}`);
-
+  // The arguments are checked before the scene is read, in the Swift server's order.
   const isInPlace = inPlace ?? !outputBodyId;
   // The new body needs a name (#361).
   if (!isInPlace && !outputBodyId) {
     return text("transform_body: `outputBodyId` is required when `inPlace` is false.");
   }
+  const empty = emptyIdRefusal(outputBodyId, "transform_body", "outputBodyId", REPLACE_OR_ADD);
+  if (empty !== undefined) return text(empty);
   // `inPlace` replaces the source and `outputBodyId` keeps it: neither wins silently (#366).
   if (inPlace && outputBodyId) {
     return text(
@@ -400,6 +400,11 @@ export async function transformBody(
         "leave `outputBodyId` out. To keep it and add the result as a new body, leave `inPlace` out or send `false`."
     );
   }
+
+  const m = await readManifest();
+  if (!m) return text("No scene loaded. Run execute_script first.");
+  const body = findBody(m, bodyId);
+  if (!body) return text(`Body not found: ${bodyId}`);
   if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
@@ -435,6 +440,13 @@ export async function booleanOp(
   outputBodyId?: string,
   removeInputs?: boolean
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(
+    outputBodyId,
+    "boolean_op",
+    "outputBodyId",
+    "Give the result an id, or leave `outputBodyId` out for `<op>-<aBodyId>-<bBodyId>`."
+  );
+  if (empty !== undefined) return text(empty);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const a = findBody(m, aBodyId);
@@ -515,6 +527,13 @@ export async function mirrorOrPattern(
   params: PatternParams,
   outputBodyIdPrefix?: string
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(
+    outputBodyIdPrefix,
+    "mirror_or_pattern",
+    "outputBodyIdPrefix",
+    "Give a prefix, or leave `outputBodyIdPrefix` out for `<kind>-<bodyId>`."
+  );
+  if (empty !== undefined) return text(empty);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
@@ -607,6 +626,8 @@ export async function healShape(
   },
   outputBodyId?: string
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(outputBodyId, "heal_shape", "outputBodyId", REPLACE_OR_ADD);
+  if (empty !== undefined) return text(empty);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
@@ -661,11 +682,15 @@ function moveFile(from: string, to: string): void {
  * dir, and the bodies they emit there are added to the scene as it is when the run has ended: the
  * ids and file names are checked, the files moved in and the manifest written in one change under
  * `manifest.lock` (#363).
+ *
+ * A body whose id the scene has is left out and reported. With `numbered` it takes the next number
+ * instead (#378), as `import_file` does.
  */
 async function mergeStagedImport(
   verb: "load-brep" | "import",
   req: Record<string, unknown>,
-  timeoutMs: number
+  timeoutMs: number,
+  numbered = false
 ): Promise<ToolResult> {
   const staging = join(tmpdir(), `occtmcp-${verb}-${randomUUID()}`);
   mkdirSync(staging, { recursive: true });
@@ -683,22 +708,37 @@ async function mergeStagedImport(
       return text(`${verb} did not emit a manifest at ${stagedManifestPath}.\n\n${r.stdout}`);
     }
     const staged = JSON.parse(await readFile(stagedManifestPath, "utf-8")) as Manifest;
+    // load-brep names a body by the file's name up to its first dot: nothing, when it starts with one.
+    if (staged.bodies.some((b) => b.id === "")) {
+      return text(
+        "The file's name starts with a dot, so it gives the body no id. Give one, with `bodyId` " +
+          "on read_brep or `idPrefix` on import_file."
+      );
+    }
 
     const importedIds: string[] = [];
     const conflicts: string[] = [];
+    let rename: Renaming = (id) => id;
     const refusal = await updateManifest<Manifest>(
       (now) => {
+        if (numbered) {
+          const sceneIds = new Set(now.bodies.flatMap((b) => (b.id ? [b.id] : [])));
+          const stagedIds = staged.bodies.flatMap((b) => (b.id ? [b.id] : []));
+          rename = verb === "import" ? shiftedNumbers(sceneIds, stagedIds, r.stdout) : nextFreeName(sceneIds);
+        }
         for (const sb of staged.bodies) {
-          if (sb.id && now.bodies.some((x) => x.id === sb.id)) {
-            conflicts.push(sb.id);
+          const id = sb.id && rename(sb.id);
+          if (id && now.bodies.some((x) => x.id === id)) {
+            conflicts.push(id);
             continue;
           }
-          const file = freeBodyFile(now, sb.file);
+          // A renumbered body's file is named for the id it got.
+          const file = freeBodyFile(now, id === sb.id ? sb.file : `${id}${extname(sb.file)}`);
           // Listed before the move, so that a copy that fails part way is removed too.
           placed.push(join(sceneDir, file));
           moveFile(join(staging, sb.file), join(sceneDir, file));
-          now.bodies.push({ ...sb, file });
-          if (sb.id) importedIds.push(sb.id);
+          now.bodies.push({ ...sb, id, file });
+          if (id) importedIds.push(id);
         }
       },
       { newScene: () => ({ version: 1, timestamp: "", bodies: [] }) }
@@ -712,7 +752,7 @@ async function mergeStagedImport(
     if (conflicts.length > 0) {
       summary.push(`Skipped (id conflict): ${conflicts.join(", ")}.`);
     }
-    return text(`${summary.join(" ")}\n\n${r.stdout}`);
+    return text(`${summary.join(" ")}\n\n${renamedReport(r.stdout, rename)}`);
   } finally {
     // finally, not a tail call: an occtkit failure or missing-manifest return above
     // must still remove the whole staging dir, not just the manifest file inside it.
@@ -729,6 +769,8 @@ export async function readBrep(
   color?: string,
   allowInvalid?: boolean
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(bodyId, "read_brep", "bodyId", "Give the body an id, or leave `bodyId` out.");
+  if (empty !== undefined) return text(empty);
   if (!existsSync(inputPath)) return text(`BREP file not found: ${inputPath}`);
   const req: Record<string, unknown> = { inputBrep: inputPath };
   if (bodyId !== undefined) req.id = bodyId;
@@ -747,6 +789,8 @@ export async function importFile(
   healOnImport?: boolean,
   allowInvalid?: boolean
 ): Promise<ToolResult> {
+  const empty = emptyIdRefusal(idPrefix, "import_file", "idPrefix", "Give a prefix, or leave `idPrefix` out.");
+  if (empty !== undefined) return text(empty);
   if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
 
   // occtkit's `import` verb only handles STEP / IGES / STL / OBJ; BREP has its
@@ -759,7 +803,7 @@ export async function importFile(
     const brepReq: Record<string, unknown> = { inputBrep: inputPath };
     if (idPrefix !== undefined) brepReq.id = idPrefix;
     if (allowInvalid !== undefined) brepReq.allowInvalid = allowInvalid;
-    return mergeStagedImport("load-brep", brepReq, 60_000);
+    return mergeStagedImport("load-brep", brepReq, 60_000, true);
   }
 
   const req: Record<string, unknown> = { inputPath };
@@ -768,7 +812,7 @@ export async function importFile(
   if (preserveAssembly !== undefined) req.preserveAssembly = preserveAssembly;
   if (healOnImport !== undefined) req.healOnImport = healOnImport;
   if (allowInvalid !== undefined) req.allowInvalid = allowInvalid;
-  return mergeStagedImport("import", req, 240_000);
+  return mergeStagedImport("import", req, 240_000, true);
 }
 
 // ── inspect_assembly ──────────────────────────────────────────────────────
@@ -778,11 +822,18 @@ export async function inspectAssembly(
   inputPath?: string,
   depth?: number
 ): Promise<ToolResult> {
+  // Neither wins silently (#373).
+  if (bodyId !== undefined && inputPath !== undefined) {
+    return text(
+      "inspect_assembly: `bodyId` and `inputPath` do not go together. To inspect a scene body's own file, " +
+        "leave `inputPath` out. To inspect a file on disk, leave `bodyId` out."
+    );
+  }
   let path: string;
-  if (inputPath) {
+  if (inputPath !== undefined) {
     if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
     path = inputPath;
-  } else if (bodyId) {
+  } else if (bodyId !== undefined) {
     const m = await readManifest();
     if (!m) return text("No scene loaded. Run execute_script first.");
     const body = findBody(m, bodyId);

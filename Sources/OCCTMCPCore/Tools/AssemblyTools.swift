@@ -36,6 +36,14 @@ public enum AssemblyTools {
         depth: Int? = nil,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Neither wins silently (#373).
+        if bodyId != nil, inputPath != nil {
+            return .init(
+                "inspect_assembly: `bodyId` and `inputPath` do not go together. To inspect a "
+                    + "scene body's own file, leave `inputPath` out. To inspect a file on disk, "
+                    + "leave `bodyId` out.",
+                isError: true)
+        }
         let path: String
         if let p = inputPath {
             guard FileManager.default.fileExists(atPath: p) else {

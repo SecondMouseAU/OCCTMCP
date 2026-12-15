@@ -29,6 +29,12 @@ public enum IOTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let refusal = IDArguments.emptyRefusal(
+            bodyId, tool: "read_brep", argument: "bodyId",
+            instead: "Give the body an id, or leave `bodyId` out.")
+        {
+            return refusal
+        }
         guard FileManager.default.fileExists(atPath: inputPath) else {
             return .init("BREP file not found: \(inputPath)", isError: true)
         }
@@ -170,6 +176,12 @@ public enum IOTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let refusal = IDArguments.emptyRefusal(
+            idPrefix, tool: "import_file", argument: "idPrefix",
+            instead: "Give a prefix, or leave `idPrefix` out.")
+        {
+            return refusal
+        }
         guard FileManager.default.fileExists(atPath: inputPath) else {
             return .init("File not found: \(inputPath)", isError: true)
         }
