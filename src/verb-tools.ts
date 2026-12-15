@@ -7,6 +7,7 @@ import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { emptyIdRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
+import { nextFreeName, renamedReport, shiftedNumbers, type Renaming } from "./import-ids.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -681,11 +682,15 @@ function moveFile(from: string, to: string): void {
  * dir, and the bodies they emit there are added to the scene as it is when the run has ended: the
  * ids and file names are checked, the files moved in and the manifest written in one change under
  * `manifest.lock` (#363).
+ *
+ * A body whose id the scene has is left out and reported. With `numbered` it takes the next number
+ * instead (#378), as `import_file` does.
  */
 async function mergeStagedImport(
   verb: "load-brep" | "import",
   req: Record<string, unknown>,
-  timeoutMs: number
+  timeoutMs: number,
+  numbered = false
 ): Promise<ToolResult> {
   const staging = join(tmpdir(), `occtmcp-${verb}-${randomUUID()}`);
   mkdirSync(staging, { recursive: true });
@@ -706,19 +711,27 @@ async function mergeStagedImport(
 
     const importedIds: string[] = [];
     const conflicts: string[] = [];
+    let rename: Renaming = (id) => id;
     const refusal = await updateManifest<Manifest>(
       (now) => {
+        if (numbered) {
+          const sceneIds = new Set(now.bodies.flatMap((b) => (b.id ? [b.id] : [])));
+          const stagedIds = staged.bodies.flatMap((b) => (b.id ? [b.id] : []));
+          rename = verb === "import" ? shiftedNumbers(sceneIds, stagedIds, r.stdout) : nextFreeName(sceneIds);
+        }
         for (const sb of staged.bodies) {
-          if (sb.id && now.bodies.some((x) => x.id === sb.id)) {
-            conflicts.push(sb.id);
+          const id = sb.id && rename(sb.id);
+          if (id && now.bodies.some((x) => x.id === id)) {
+            conflicts.push(id);
             continue;
           }
-          const file = freeBodyFile(now, sb.file);
+          // A renumbered body's file is named for the id it got.
+          const file = freeBodyFile(now, id === sb.id ? sb.file : `${id}${extname(sb.file)}`);
           // Listed before the move, so that a copy that fails part way is removed too.
           placed.push(join(sceneDir, file));
           moveFile(join(staging, sb.file), join(sceneDir, file));
-          now.bodies.push({ ...sb, file });
-          if (sb.id) importedIds.push(sb.id);
+          now.bodies.push({ ...sb, id, file });
+          if (id) importedIds.push(id);
         }
       },
       { newScene: () => ({ version: 1, timestamp: "", bodies: [] }) }
@@ -732,7 +745,7 @@ async function mergeStagedImport(
     if (conflicts.length > 0) {
       summary.push(`Skipped (id conflict): ${conflicts.join(", ")}.`);
     }
-    return text(`${summary.join(" ")}\n\n${r.stdout}`);
+    return text(`${summary.join(" ")}\n\n${renamedReport(r.stdout, rename)}`);
   } finally {
     // finally, not a tail call: an occtkit failure or missing-manifest return above
     // must still remove the whole staging dir, not just the manifest file inside it.
@@ -783,7 +796,7 @@ export async function importFile(
     const brepReq: Record<string, unknown> = { inputBrep: inputPath };
     if (idPrefix !== undefined) brepReq.id = idPrefix;
     if (allowInvalid !== undefined) brepReq.allowInvalid = allowInvalid;
-    return mergeStagedImport("load-brep", brepReq, 60_000);
+    return mergeStagedImport("load-brep", brepReq, 60_000, true);
   }
 
   const req: Record<string, unknown> = { inputPath };
@@ -792,7 +805,7 @@ export async function importFile(
   if (preserveAssembly !== undefined) req.preserveAssembly = preserveAssembly;
   if (healOnImport !== undefined) req.healOnImport = healOnImport;
   if (allowInvalid !== undefined) req.allowInvalid = allowInvalid;
-  return mergeStagedImport("import", req, 240_000);
+  return mergeStagedImport("import", req, 240_000, true);
 }
 
 // ── inspect_assembly ──────────────────────────────────────────────────────

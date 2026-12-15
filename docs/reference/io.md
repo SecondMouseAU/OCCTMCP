@@ -45,9 +45,9 @@ A file that parses but holds nothing with a bounding box (an empty or null shape
 ```
 
 Both servers add the body under `manifest.lock`, to the scene as it is then, so an import does not
-write over what another call or server did meanwhile. The Node server skips a body whose id the scene
-already has, gives a body file a new name when the name is taken, and creates the output directory
-when it is not there.
+write over what another call or server did meanwhile. The Node server's `read_brep` skips a body
+whose id the scene already has (its `import_file` [numbers it](#import_file)). The Node server gives a
+body file a new name when the name is taken, and creates the output directory when it is not there.
 
 **Notes**: Set `allowInvalid: true` when loading a mesh-reconstructed solid that has open shells or non-manifold edges; the shape is added as-is so you can immediately call `validate_geometry` to inspect its defects or `measure_deviation` to certify it against a reference mesh. The validity gate is re-applied on the next `export_scene` call. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
@@ -57,7 +57,8 @@ when it is not there.
 
 Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shape as a single body.
 
-**Server:** Swift (STL / OBJ mesh formats are Swift-only)
+**Server:** Swift + Node. The Node server runs `occtkit import`, which skips the validity check only
+with `allowInvalid: true`; the Swift server skips it for every STL and OBJ.
 
 **Parameters**
 
@@ -80,6 +81,15 @@ Multi-format CAD import (STEP / IGES / BREP / STL / OBJ). Adds the imported shap
 // example result
 { "added": [{ "bodyId": "bracket_0", "name": "bracket_0" }] }
 ```
+
+**Ids.** Importing the same thing twice adds two sets of bodies. The Swift server calls its body
+`idPrefix` (`imported` when left out), then `idPrefix_1`, `idPrefix_2`. The Node server keeps the name
+`occtkit` gives: `<idPrefix>_0` for STEP, IGES, STL and OBJ (`imported_0` without an `idPrefix`), and
+`idPrefix` or the file's name for a BREP. When the scene has that id it takes the next number:
+`imported_1`, `imported_2`; `part_1` for a BREP. A STEP assembly imported with `preserveAssembly`
+moves all of its numbers up together, and the report's `addedBodyIds` and `assembly` tree carry the
+ids the scene got. Before SecondMouseAU/OCCTMCP#378 the Node server skipped a second import and added
+nothing.
 
 **Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. STEP assemblies with multiple solids produce one body per solid, each prefixed with `idPrefix`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
