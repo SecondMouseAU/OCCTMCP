@@ -41,12 +41,16 @@ struct OutsideSceneDeleteTests {
             try? FileManager.default.removeItem(at: root)
         }
 
-        /// The scene `bodies`, each `(id, file)`.
-        func scene(_ bodies: [(id: String, file: String)]) throws {
+        /// The scene `bodies`, each `(id, file)`, and `graphs` of the same kind if there are any.
+        func scene(
+            _ bodies: [(id: String, file: String)], graphs: [(id: String, file: String)] = []
+        ) throws {
             try store.write(
                 ScriptManifest(
                     description: "outside",
-                    bodies: bodies.map { BodyDescriptor(id: $0.id, file: $0.file) }))
+                    bodies: bodies.map { BodyDescriptor(id: $0.id, file: $0.file) },
+                    graphs: graphs.isEmpty
+                        ? nil : graphs.map { GraphDescriptor(id: $0.id, file: $0.file) }))
         }
     }
 
@@ -246,6 +250,59 @@ struct OutsideSceneDeleteTests {
         #expect(reply == "Removed body \"a\" (file: ../nothing.brep). Remaining: 0.")
     }
 
+    @Test("a file named by two bodies, in one spelling or two, is named once")
+    func namedOnce() async throws {
+        let place = try place()
+        defer { place.remove() }
+        try FileManager.default.createDirectory(
+            atPath: place.path("sub"), withIntermediateDirectories: true)
+        try place.write(place.beside("x.brep"), "OUTSIDE")
+        try place.scene([("a", "../x.brep"), ("b", "../x.brep"), ("c", "sub/../../x.brep")])
+
+        let reply = await clear(place)
+
+        #expect(place.contents(place.beside("x.brep")) == "OUTSIDE")
+        #expect(reply == "Cleared 3 bodies from scene." + note("../x.brep", SceneFiles.outsideReason))
+    }
+
+    // MARK: - A `..` after a link, or after a directory that is not there
+
+    // The kernel looks `link/..` up as the parent of what the link points at, and a name that goes
+    // through a directory that is not there is not there. A lexical tidy of the name does neither.
+
+    @Test("`link/..` is the parent of what the link points at: that file is left, the scene's is not")
+    func dotDotAfterALink() async throws {
+        let place = try place()
+        defer { place.remove() }
+        let elsewhere = place.beside("elsewhere")
+        try FileManager.default.createDirectory(
+            atPath: "\(elsewhere)/deep", withIntermediateDirectories: true)
+        try place.write("\(elsewhere)/x.brep", "OUTSIDE")
+        try place.write(place.path("x.brep"), "SCENE")
+        try FileManager.default.createSymbolicLink(
+            atPath: place.path("link"), withDestinationPath: "\(elsewhere)/deep")
+        try place.scene([("a", "link/../x.brep")])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.contents("\(elsewhere)/x.brep") == "OUTSIDE")
+        #expect(place.contents(place.path("x.brep")) == "SCENE", "a file of the scene was deleted")
+        #expect(reply.contains(note("link/../x.brep", SceneFiles.outsideReason)), "\(reply)")
+    }
+
+    @Test("a directory that is not there before the `..` makes the name nothing", arguments: ["gone/../x.brep", "gone/.."])
+    func dotDotAfterNothing(name: String) async throws {
+        let place = try place()
+        defer { place.remove() }
+        try place.write(place.path("x.brep"), "SCENE")
+        try place.scene([("a", name)])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.contents(place.path("x.brep")) == "SCENE", "\(name) deleted a file of the scene")
+        #expect(reply == "Removed body \"a\" (file: \(name)). Remaining: 0.")
+    }
+
     // MARK: - Inside
 
     @Test("a file in a directory of the scene is deleted")
@@ -299,6 +356,94 @@ struct OutsideSceneDeleteTests {
         #expect(reply.contains(note(name, SceneFiles.sidecarReason)), "\(reply)")
     }
 
+    /// Whether the volume of `place` gives the file `name` the name `other` too.
+    private func sameFile(_ name: String, _ other: String, in place: Place) throws -> Bool {
+        try place.write(place.path(name), "KEPT")
+        return place.exists(other)
+    }
+
+    @Test("a name the volume holds as the one file of a sidecar does not delete it")
+    func sidecarByAnotherName() async throws {
+        let place = try place()
+        defer { place.remove() }
+        // `ſ` (a long s) is an `s` to a volume that folds case as Unicode does, as APFS does.
+        guard try sameFile("annotations.json", "annotationſ.json", in: place) else { return }
+        try place.scene([("a", "annotationſ.json")])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.contents(place.path("annotations.json")) == "KEPT", "annotations.json was deleted")
+        #expect(reply.contains(note("annotationſ.json", SceneFiles.sidecarReason)), "\(reply)")
+        try FileManager.default.removeItem(atPath: place.path("annotations.json"))
+        try place.scene([("a", "manifest.jſon")])
+
+        let again = await removeBody("a", place)
+
+        #expect(place.exists("manifest.json"), "the manifest was deleted")
+        #expect(again.contains(note("manifest.jſon", SceneFiles.sidecarReason)), "\(again)")
+    }
+
+    @Test("a hard link to a sidecar is another name of it, and is not deleted")
+    func sidecarByHardLink() async throws {
+        let place = try place()
+        defer { place.remove() }
+        try place.write(place.path("annotations.json"), "KEPT")
+        try FileManager.default.linkItem(
+            atPath: place.path("annotations.json"), toPath: place.path("second.json"))
+        try place.scene([("a", "second.json")])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.exists("second.json"))
+        #expect(reply.contains(note("second.json", SceneFiles.sidecarReason)), "\(reply)")
+    }
+
+    @Test("a file inside a directory that the viewport host reads is not deleted")
+    func insideAHostDirectory() async throws {
+        let place = try place()
+        defer { place.remove() }
+        try FileManager.default.createDirectory(
+            atPath: place.path("highlight_requests"), withIntermediateDirectories: true)
+        try place.write(place.path("highlight_requests/request.json"), "REQUEST")
+        try place.scene([("a", "highlight_requests/request.json")])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.contents(place.path("highlight_requests/request.json")) == "REQUEST")
+        #expect(
+            reply.contains(note("highlight_requests/request.json", SceneFiles.sidecarReason)),
+            "\(reply)")
+    }
+
+    @Test("a graph's SQLite export is the graph's, and a body that names it does not take it")
+    func graphCompanion() async throws {
+        let place = try place()
+        defer { place.remove() }
+        try place.write(place.path("g.sqlite"), "GRAPH")
+        try place.scene([("a", "g.sqlite")], graphs: [("g", "g.json")])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.contents(place.path("g.sqlite")) == "GRAPH")
+        #expect(reply == "Removed body \"a\" (file: g.sqlite). Remaining: 0.")
+    }
+
+    @Test("a body that names the other spelling of a file's name keeps it")
+    func otherSpelling() async throws {
+        let place = try place()
+        defer { place.remove() }
+        let composed = "caf\u{e9}.brep"
+        let decomposed = "cafe\u{301}.brep"
+        // A volume that holds the two spellings of `é` as one name holds one file for both.
+        guard try sameFile(composed, decomposed, in: place) else { return }
+        try place.scene([("a", composed), ("b", decomposed)])
+
+        let reply = await removeBody("a", place)
+
+        #expect(place.contents(place.path(composed)) == "KEPT", "b still names it")
+        #expect(reply == "Removed body \"a\" (file: \(composed)). Remaining: 1.")
+    }
+
     // MARK: - A file that cannot be deleted
 
     @Test(
@@ -321,6 +466,21 @@ struct OutsideSceneDeleteTests {
         #expect(!place.exists("b.brep"), "the other files go")
         #expect(try place.store.read()?.bodies.isEmpty == true)
         #expect(reply == "Cleared 2 bodies from scene." + note("sub/a.brep", "Permission denied"))
+    }
+
+    @Test("a failed delete is said in the words of `strerror`, which Node words as the Swift server")
+    func nameTooLong() async throws {
+        let place = try place()
+        defer { place.remove() }
+        let name = String(repeating: "a", count: 300) + ".brep"
+        try place.scene([("a", name)])
+
+        let reply = await removeBody("a", place)
+
+        #expect(
+            reply
+                == "Removed body \"a\" (file: \(name)). Remaining: 0."
+                + note(name, "File name too long"))
     }
 
     // MARK: - The words

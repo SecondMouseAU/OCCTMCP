@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -53,14 +54,15 @@ const exists = (name) => existsSync(file(name));
 const beside = (name) => join(root, name);
 const manifest = () => JSON.parse(readFileSync(file("manifest.json"), "utf-8"));
 
-/** A scene of `bodies`, each `[id, file]`, with the manifest written. */
-function sceneOf(bodies) {
+/** A scene of `bodies`, each `[id, file]`, with the manifest written, and `graphs` if there are any. */
+function sceneOf(bodies, graphs) {
   writeFileSync(
     file("manifest.json"),
     JSON.stringify({
       version: 1,
       timestamp: "t",
       bodies: bodies.map(([id, name]) => ({ id, file: name, format: "brep" })),
+      ...(graphs ? { graphs } : {}),
     }),
   );
 }
@@ -188,6 +190,42 @@ describe("a file the manifest names outside the scene directory", () => {
     const reply = text(await sceneTools.removeBody("a"));
     assert.equal(reply, 'Removed body "a" (file: ../nothing.brep). Remaining: 0.');
   });
+
+  it("is named once when two bodies name it, by the same name or by two", async () => {
+    writeFileSync(beside("x.brep"), "OUTSIDE");
+    sceneOf([["a", "../x.brep"], ["b", "../x.brep"], ["c", "sub/../../x.brep"]]);
+    mkdirSync(file("sub"));
+    const reply = text(await sceneTools.clearScene(true));
+    assert.equal(readFileSync(beside("x.brep"), "utf-8"), "OUTSIDE");
+    assert.equal(reply, `Cleared 3 bodies from scene.${note("../x.brep", notes.reasons.outside)}`);
+  });
+});
+
+describe("a name that has `..` after a link or after a directory that is not there", () => {
+  // The kernel looks `link/..` up as the parent of what the link points at, and a name that goes
+  // through a directory that is not there is not there. A lexical tidy of the name does neither.
+  it("is the parent of what the link points at: that file is left, and the scene's own is not touched", async () => {
+    const elsewhere = mkdtempSync(join(root, "elsewhere-"));
+    mkdirSync(join(elsewhere, "deep"));
+    writeFileSync(join(elsewhere, "x.brep"), "OUTSIDE");
+    writeFileSync(file("x.brep"), "SCENE");
+    symlinkSync(join(elsewhere, "deep"), file("link"));
+    sceneOf([["a", "link/../x.brep"]]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(readFileSync(join(elsewhere, "x.brep"), "utf-8"), "OUTSIDE");
+    assert.equal(readFileSync(file("x.brep"), "utf-8"), "SCENE", "a file of the scene that no body names was deleted");
+    assert.ok(reply.includes(note("link/../x.brep", notes.reasons.outside)), reply);
+  });
+
+  it("is nothing when the directory before the `..` is not there", async () => {
+    writeFileSync(file("x.brep"), "SCENE");
+    for (const name of ["gone/../x.brep", "gone/.."]) {
+      sceneOf([["a", name]]);
+      const reply = text(await sceneTools.removeBody("a"));
+      assert.equal(readFileSync(file("x.brep"), "utf-8"), "SCENE", `${name} deleted a file of the scene`);
+      assert.equal(reply, `Removed body "a" (file: ${name}). Remaining: 0.`, name);
+    }
+  });
 });
 
 describe("a file that is inside the scene directory", () => {
@@ -224,6 +262,65 @@ describe("a file the scene keeps", () => {
   }
 });
 
+describe("a file the scene keeps, named another way", () => {
+  /** Whether the volume of the scene gives `other` the file of `name`: one that folds case, or normalisation. */
+  const sameFile = (name, other) => {
+    writeFileSync(file(name), "KEPT");
+    return existsSync(file(other));
+  };
+
+  it("is not deleted by another name of it that the volume holds as one file", async (t) => {
+    // `ſ` (a long s) is an `s` to a volume that folds case as Unicode does, as APFS does.
+    if (!sameFile("annotations.json", "annotationſ.json")) return t.skip("the volume does not fold this name");
+    sceneOf([["a", "annotationſ.json"]]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(readFileSync(file("annotations.json"), "utf-8"), "KEPT", "annotations.json was deleted");
+    assert.ok(reply.includes(note("annotationſ.json", notes.reasons.sidecar)), reply);
+    rmSync(file("annotations.json"));
+    sceneOf([["a", "manifest.jſon"]]);
+    const again = text(await sceneTools.removeBody("a"));
+    assert.equal(existsSync(file("manifest.json")), true, "the manifest was deleted");
+    assert.ok(again.includes(note("manifest.jſon", notes.reasons.sidecar)), again);
+  });
+
+  it("is not deleted by a hard link to it, which is another name of the same file", async () => {
+    writeFileSync(file("annotations.json"), "KEPT");
+    linkSync(file("annotations.json"), file("second.json"));
+    sceneOf([["a", "second.json"]]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(exists("second.json"), true);
+    assert.ok(reply.includes(note("second.json", notes.reasons.sidecar)), reply);
+  });
+
+  it("is not deleted from inside a directory that the viewport host reads", async () => {
+    mkdirSync(file("highlight_requests"));
+    writeFileSync(file("highlight_requests/request.json"), "REQUEST");
+    sceneOf([["a", "highlight_requests/request.json"]]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(readFileSync(file("highlight_requests/request.json"), "utf-8"), "REQUEST");
+    assert.ok(reply.includes(note("highlight_requests/request.json", notes.reasons.sidecar)), reply);
+  });
+
+  it("is a graph's SQLite export, which a body that names it does not take with it", async () => {
+    writeFileSync(file("g.sqlite"), "GRAPH");
+    sceneOf([["a", "g.sqlite"]], [{ id: "g", file: "g.json" }]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(readFileSync(file("g.sqlite"), "utf-8"), "GRAPH");
+    assert.equal(reply, 'Removed body "a" (file: g.sqlite). Remaining: 0.', "the graph still reads it, and nothing was going to be deleted");
+  });
+
+  it("is kept when another body names it in the other spelling of its name", async (t) => {
+    // A volume that holds the two spellings of `é` as one name holds one file for both.
+    const composed = "caf\u00e9.brep";
+    const decomposed = "cafe\u0301.brep";
+    if (!sameFile(composed, decomposed)) return t.skip("the volume treats the two spellings as two files");
+    sceneOf([["a", composed], ["b", decomposed]]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(readFileSync(file(composed), "utf-8"), "KEPT", "b still names it");
+    assert.equal(reply, `Removed body "a" (file: ${composed}). Remaining: 1.`);
+  });
+});
+
 describe("a file that cannot be deleted", () => {
   // A directory that cannot be written to stops an unlink in it, but not for the superuser.
   const skip = process.platform === "win32" || process.getuid?.() === 0;
@@ -243,6 +340,14 @@ describe("a file that cannot be deleted", () => {
     } finally {
       chmodSync(file("sub"), 0o755);
     }
+  });
+
+  it("is said in the words of `strerror`, which the system's own text differs from", async () => {
+    // A name past the limit of one: `lstat` and `unlink` fail with ENAMETOOLONG, which libuv words as "name too long".
+    const name = `${"a".repeat(300)}.brep`;
+    sceneOf([["a", name]]);
+    const reply = text(await sceneTools.removeBody("a"));
+    assert.equal(reply, `Removed body "a" (file: ${name}). Remaining: 0.${note(name, "File name too long")}`);
   });
 });
 

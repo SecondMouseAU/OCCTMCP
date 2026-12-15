@@ -31,6 +31,9 @@ type SceneFile = { id?: string; file: string };
  */
 export type SceneFiles = { bodies: Array<SceneFile & { format?: string }>; graphs?: unknown[] };
 
+/** The SQLite export beside a graph's file, which belongs to the graph. */
+const companionOf = (file: string): string => file.replace(/\.[^./]*$/, "") + ".sqlite";
+
 /** The entries of the manifest's graphs that name a file. */
 function graphsOf(scene: SceneFiles | undefined): SceneFile[] {
   return (scene?.graphs ?? []).filter(
@@ -153,8 +156,7 @@ export function sceneFileAt(
     if (typeof body.file === "string" && namesFile(body.file, written, inode)) return { kind: "body", body };
   }
   for (const graph of graphsOf(scene)) {
-    const companion = graph.file.replace(/\.[^./]*$/, "") + ".sqlite";
-    if (namesFile(graph.file, written, inode) || namesFile(companion, written, inode)) {
+    if (namesFile(graph.file, written, inode) || namesFile(companionOf(graph.file), written, inode)) {
       return { kind: "graph", graph };
     }
   }
@@ -175,11 +177,29 @@ export function sceneFileAt(
   return undefined;
 }
 
-/** The place a directory entry is: its directory's links followed, its own name left as it is. */
-function entry(path: string): string {
-  const absolute = resolve(path);
-  return join(storedPath(dirname(absolute)), basename(absolute));
+/**
+ * The place a directory entry is: its directory looked up as the kernel does, links followed and a
+ * `..` after a link the parent of what the link points at, and its own name left as it is. `path`
+ * is not tidied first, since `a/link/../x` is not `a/x`. Undefined when the directory is not there.
+ */
+function entry(path: string): string | undefined {
+  let whole = path;
+  while (whole.length > 1 && (whole.endsWith("/") || whole.endsWith(sep))) whole = whole.slice(0, -1);
+  const directory = dirname(whole);
+  let stored: string;
+  try {
+    stored = realpathSync.native(directory);
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    // It cannot be looked up for another reason: whatever is done to the entry says why.
+    stored = storedPath(directory);
+  }
+  return (stored.endsWith(sep) ? stored : stored + sep) + basename(whole);
 }
+
+/** What places are compared by: in lower case, and one spelling of what a volume takes as one name. */
+const keyOf = (place: string): string => place.normalize("NFC").toLowerCase();
 
 /** The longest chain of links followed, as the kernel's own limit. */
 const MAX_LINKS = 40;
@@ -190,17 +210,18 @@ const MAX_LINKS = 40;
  */
 export function placesRead(path: string): string[] {
   const places: string[] = [];
-  let current = resolve(path);
+  let current = path;
   for (let hop = 0; hop < MAX_LINKS; hop++) {
     const place = entry(current);
-    places.push(place.toLowerCase());
+    if (place === undefined) break;
+    places.push(keyOf(place));
     let target: string;
     try {
-      target = readlinkSync(current);
+      target = readlinkSync(place);
     } catch {
       break;
     }
-    current = isAbsolute(target) ? target : join(dirname(place), target);
+    current = isAbsolute(target) ? target : dirname(place) + sep + target;
   }
   return places;
 }
@@ -224,9 +245,30 @@ export function leftoverNote(left: Leftover[], owner: string): string {
     .join("");
 }
 
+/**
+ * What `strerror` says of the errors a delete can meet, as the Swift server (macOS) words them. Node's
+ * own text is libuv's, which differs ("name too long").
+ */
+const STRERROR: Readonly<Record<string, string>> = {
+  EACCES: "Permission denied",
+  EPERM: "Operation not permitted",
+  EROFS: "Read-only file system",
+  EBUSY: "Resource busy",
+  EIO: "Input/output error",
+  EISDIR: "Is a directory",
+  ENOTEMPTY: "Directory not empty",
+  ENAMETOOLONG: "File name too long",
+  ELOOP: "Too many levels of symbolic links",
+  EXDEV: "Cross-device link",
+  EMFILE: "Too many open files",
+  ENFILE: "Too many open files in system",
+  ETXTBSY: "Text file busy",
+};
+
 /** What the system says of a failed delete, in the words `strerror` has for it: "Permission denied". */
 function failureReason(err: unknown): string {
-  const { errno, message } = err as NodeJS.ErrnoException;
+  const { code, errno, message } = err as NodeJS.ErrnoException;
+  if (code !== undefined && STRERROR[code] !== undefined) return STRERROR[code];
   const text = (errno === undefined ? undefined : getSystemErrorMap().get(errno)?.[1]) ?? message;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -242,17 +284,41 @@ function isThere(place: string): boolean {
   }
 }
 
+/** The device and file number of the directory entry `place`, a link counting as what it is. */
+function entryInode(place: string): string | undefined {
+  try {
+    const { dev, ino } = lstatSync(place, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Why the entry at `place` (as `entry` gives it) may not be deleted, undefined when it may.
  *
  * It is kept if it is not inside `scene` (the scene directory, as `storedPath` gives it), by the
  * directory it is in with links followed and not by its name: a link in the scene to a file outside
- * is an entry of the scene, and goes. It is also kept if it is a file the scene keeps.
+ * is an entry of the scene, and goes. A name that is the directory itself, or its parent, is not a
+ * file inside it. It is also kept if it is a file the scene keeps: a sidecar, by its name or, where
+ * the volume gives one file more names than that, by being the same entry; or anything inside a
+ * directory that a viewport host reads. The files that a write refuses, `sceneFileAt`.
  */
 function whyKept(place: string, scene: string): string | undefined {
+  const name = basename(place);
   const directory = dirname(place);
-  if (directory !== scene && !directory.startsWith(scene + sep)) return LEFT_OUTSIDE;
-  if (directory === scene && SCENE_SIDECARS.has(basename(place).toLowerCase())) return LEFT_SIDECAR;
+  const inside = directory === scene || directory.startsWith(scene + sep);
+  if (name === "" || name === "." || name === ".." || !inside) return LEFT_OUTSIDE;
+  if (directory === scene) {
+    if (SCENE_SIDECARS.has(name.toLowerCase())) return LEFT_SIDECAR;
+    const own = entryInode(place);
+    if (own !== undefined && [...SCENE_SIDECARS].some((sidecar) => entryInode(join(scene, sidecar)) === own)) {
+      return LEFT_SIDECAR;
+    }
+  } else {
+    const top = directory.slice(scene.length + 1).split(sep)[0].toLowerCase();
+    if (HOST_DIRECTORIES.includes(top)) return LEFT_SIDECAR;
+  }
   return undefined;
 }
 
@@ -265,24 +331,28 @@ function whyKept(place: string, scene: string): string | undefined {
  *
  * A file that is not inside the scene directory, or is one the scene keeps, is left alone, though a
  * manifest names it (#391). The entry that is checked is the one that is unlinked: the directory it
- * is in with its links followed, and its own name.
+ * is in with its links followed, and its own name. A file named twice is named once.
  *
  * @returns The files that stayed though no body reads through them, with why. A file that is
  *   already gone is what was wanted, and is not one.
  */
 export function deleteUnnamed(scene: SceneFiles, files: string[]): Leftover[] {
-  const read = new Set(
-    [...scene.bodies, ...graphsOf(scene)].flatMap((b) =>
-      typeof b.file === "string" ? placesRead(join(outputDir(), b.file)) : []
-    )
-  );
+  const at = (file: string): string => {
+    const directory = outputDir();
+    return (directory.endsWith(sep) ? directory : directory + sep) + file;
+  };
+  // A graph's SQLite export is the graph's, as a write to it is refused.
+  const named = [...scene.bodies, ...graphsOf(scene).flatMap((g) => [g, { file: companionOf(g.file) }])];
+  const read = new Set(named.flatMap((b) => (typeof b.file === "string" ? placesRead(at(b.file)) : [])));
   const left: Leftover[] = [];
+  const done = new Set<string>();
   const directory = storedPath(outputDir());
   for (const file of files) {
     // A manifest another program wrote can hold a body with no file, and this runs after the write.
     if (typeof file !== "string") continue;
-    const place = entry(join(outputDir(), file));
-    if (!isThere(place) || read.has(place.toLowerCase())) continue;
+    const place = entry(at(file));
+    if (place === undefined || !isThere(place) || read.has(keyOf(place)) || done.has(keyOf(place))) continue;
+    done.add(keyOf(place));
     const reason = whyKept(place, directory);
     if (reason !== undefined) {
       left.push({ file, reason });

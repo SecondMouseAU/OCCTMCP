@@ -152,7 +152,8 @@ public struct ManifestStore: Sendable {
     ///
     /// A file that is not inside the scene directory, or is one the scene keeps, is left alone,
     /// though a manifest names it (SecondMouseAU/OCCTMCP#391). The entry that is checked is the one
-    /// that is unlinked: the directory it is in with its links followed, and its own name.
+    /// that is unlinked: the directory it is in with its links followed, and its own name. A file
+    /// named twice is named once.
     ///
     /// - Returns: the files that stay though no body reads through them, with why. A file that is
     ///   already gone is what was wanted, and is not one.
@@ -162,9 +163,12 @@ public struct ManifestStore: Sendable {
         let read = SceneFiles.readLocations(of: manifest, outputDir: directory)
         let scene = BodyFileEdit.storedPath(directory)
         var left: [SceneFiles.Leftover] = []
+        var done: Set<String> = []
         for file in files {
-            let place = SceneFiles.entry("\(directory)/\(file)")
-            guard SceneFiles.isThere(place), !read.contains(place.lowercased()) else { continue }
+            guard let place = SceneFiles.entry("\(directory)/\(file)"),
+                SceneFiles.isThere(place), !read.contains(SceneFiles.key(place)),
+                done.insert(SceneFiles.key(place)).inserted
+            else { continue }
             if let reason = SceneFiles.whyKept(place, inScene: scene) {
                 left.append((file, reason))
             } else if unlink(place) != 0, errno != ENOENT {
