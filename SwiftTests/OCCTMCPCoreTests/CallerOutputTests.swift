@@ -141,7 +141,10 @@ enum SchemaStrings {
         func resolve(_ ref: String) -> Value? {
             var current: Value? = root
             for part in ref.drop(while: { $0 == "#" }).split(separator: "/") {
-                current = current?.objectValue?[String(part)]
+                // RFC 6901: `~1` is `/` and `~0` is `~`, in that order.
+                let key = String(part).replacingOccurrences(of: "~1", with: "/")
+                    .replacingOccurrences(of: "~0", with: "~")
+                current = current?.objectValue?[key]
             }
             return current
         }
@@ -544,6 +547,16 @@ struct CallerOutputTests {
         let tool = try withInput(["extras": .object(["$ref": "#/$defs/node"])])
         var schema = try #require(tool.inputSchema.objectValue)
         schema["$defs"] = .object(["node": node])
+        let copy = Tool(
+            name: tool.name, description: tool.description, inputSchema: .object(schema))
+        #expect(Self.unlisted([copy]) == ["export_scene.extras.label"])
+    }
+
+    @Test("a string behind a $ref to a name that holds a slash or a tilde is seen (RFC 6901)")
+    func behindAnEscapedRef() throws {
+        let tool = try withInput(["extras": .object(["$ref": "#/$defs/a~1b~0c"])])
+        var schema = try #require(tool.inputSchema.objectValue)
+        schema["$defs"] = .object(["a/b~c": object(["label": string])])
         let copy = Tool(
             name: tool.name, description: tool.description, inputSchema: .object(schema))
         #expect(Self.unlisted([copy]) == ["export_scene.extras.label"])

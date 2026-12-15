@@ -351,7 +351,8 @@ function stringLeaves(root) {
       .replace(/^#\/?/, "")
       .split("/")
       .filter(Boolean)
-      .reduce((schema, key) => schema?.[decodeURIComponent(key)], root);
+      // RFC 6901: the fragment is percent-decoded, then `~1` is `/` and `~0` is `~`.
+      .reduce((schema, key) => schema?.[decodeURIComponent(key).replaceAll("~1", "/").replaceAll("~0", "~")], root);
   const visit = (schema, path, refs) => {
     if (schema === false) return;
     if (schema === true || (typeof schema === "object" && schema !== null && isAnything(schema))) {
@@ -484,6 +485,12 @@ describe("the tools that take a path (SecondMouseAU/OCCTMCP#384, #394)", () => {
       copy.inputSchema.$defs = {
         node: object({ label: { type: "string" }, next: { $ref: "#/$defs/node" } }),
       };
+      assert.deepEqual(unlisted([copy]), ["export_scene.extras.label"]);
+    });
+
+    it("behind a $ref to a name that holds a slash or a tilde (RFC 6901)", () => {
+      const copy = withInput({ extras: { $ref: "#/$defs/a~1b~0c" } });
+      copy.inputSchema.$defs = { "a/b~c": object({ label: { type: "string" } }) };
       assert.deepEqual(unlisted([copy]), ["export_scene.extras.label"]);
     });
 
