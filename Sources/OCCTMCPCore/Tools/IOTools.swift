@@ -235,8 +235,14 @@ public enum IOTools {
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         let outputDir = (store.path as NSString).deletingLastPathComponent
-        if let refused = exportRefusal(outputPath, manifest, outputDir: outputDir) {
-            return refused
+        // An export is not an edit of a body, so it never writes over a file of the scene
+        // (#377, #384).
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "export_scene", argument: "outputPath", store: store)
+        } catch {
+            return .manifestFailure(error)
         }
         let bodies: [BodyDescriptor]
         if let ids = bodyIds, !ids.isEmpty {
@@ -276,28 +282,15 @@ public enum IOTools {
             return .init("Failed to build compound for \(shapes.count) bodies.", isError: true)
         }
 
-        let outURL = URL(fileURLWithPath: outputPath)
-        try? FileManager.default.createDirectory(
-            at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // In the scene directory another call can make the path a body's file while this one runs, so
-        // there the look and the write are both made under the manifest lock. Other writers wait for
-        // the write. It is not staged and renamed: glTF names its buffer file after the output.
+        // The export is written beside the path and moved into place under the manifest lock, so
+        // that no other writer waits for the write (#384).
         do {
-            if BodyFileEdit.isPath(outputPath, inside: outputDir) {
-                let refused = try store.locked { current -> ToolText? in
-                    if let current,
-                        let refused = exportRefusal(outputPath, current, outputDir: outputDir)
-                    {
-                        return refused
-                    }
-                    try write(combined, as: format, to: outURL)
-                    return nil
-                }
-                if let refused { return refused }
-            } else {
-                try write(combined, as: format, to: outURL)
+            try output.write(createsDirectory: true) { staged in
+                try write(combined, as: format, to: URL(fileURLWithPath: staged))
             }
         } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
             return .manifestFailure(error)
         } catch {
             return .init("Export failed: \(error.localizedDescription)", isError: true)
@@ -314,20 +307,6 @@ public enum IOTools {
     }
 
     // ── helpers ────────────────────────────────────────────────────────
-
-    /// The error for an `outputPath` that is a body's file.
-    ///
-    /// An export is not an edit of a body, so it never writes over one's file (#377).
-    private static func exportRefusal(
-        _ outputPath: String, _ manifest: ScriptManifest, outputDir: String
-    ) -> ToolText? {
-        let bodies = manifest.bodies(writtenBy: outputPath, outputDir: outputDir, hardLinks: true)
-        guard let body = bodies.first else { return nil }
-        return .init(
-            "export_scene: outputPath is the file of body \"\(body.id ?? body.file)\". An export "
-                + "does not write over a body's file: give another outputPath. Nothing was written.",
-            isError: true)
-    }
 
     private static func write(_ shape: Shape, as format: ExportFormat, to url: URL) throws {
         switch format {

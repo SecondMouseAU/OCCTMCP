@@ -433,6 +433,29 @@ public enum ZoneSweepTool {
         guard stations >= 2 else { return .init("stations must be >= 2.", isError: true) }
         let lateralTol = lateralToleranceMm ?? toleranceMm
 
+        // Never over a file of the scene (#384).
+        let renderOutput: CallerOutput?
+        let chartOutput: CallerOutput?
+        do {
+            let sceneDirectory = (store.path as NSString).deletingLastPathComponent
+            let zoneSuffix =
+                zoneId.map {
+                    "_"
+                        + $0.replacingOccurrences(of: ":", with: "_")
+                        .replacingOccurrences(of: "#", with: "_")
+                } ?? ""
+            renderOutput = try CallerOutput.picture(
+                wanted: render, path: renderPath,
+                default: "\(sceneDirectory)/\(bodyId)\(zoneSuffix)_sweep.png",
+                tool: "zone_continuity_sweep", argument: "renderPath", store: store)
+            chartOutput = try CallerOutput.picture(
+                wanted: chart, path: chartPath,
+                default: "\(sceneDirectory)/\(bodyId)_sweep_chart.png",
+                tool: "zone_continuity_sweep", argument: "chartPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
+
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
             loaded = try IntrospectionTools.loadShape(bodyId: bodyId, store: store)
@@ -608,37 +631,35 @@ public enum ZoneSweepTool {
 
         // ── optional render: zone/body triangles colored by nearest-station verdict ──
         var writtenRenderPath: String? = nil
-        if render {
-            let path =
-                renderPath
-                ?? "\(outputDir)/\(bodyId)\(zoneId.map { "_" + $0.replacingOccurrences(of: ":", with: "_").replacingOccurrences(of: "#", with: "_") } ?? "")_sweep.png"
+        if let renderOutput {
             if let err = renderVerdicts(
                 mesh: sliceMesh, axis: axisUnit,
                 stationAxisCoords: stationAxisCoords,
-                verdicts: verdicts, bodyId: bodyId, outputPath: path, options: options
+                verdicts: verdicts, bodyId: bodyId, output: renderOutput, options: options
             ) {
                 warnings.append("Render failed: \(err)")
             } else {
-                writtenRenderPath = path
+                writtenRenderPath = renderOutput.path
             }
         }
 
         // ── optional strip chart ─────────────────────────────────────────
         var writtenChartPath: String? = nil
-        if chart {
-            let path = chartPath ?? "\(outputDir)/\(bodyId)_sweep_chart.png"
+        if let chartOutput {
             let series = stationEntries.compactMap { e -> (axisCoord: Double, value: Double)? in
                 guard let rms = e.profileRmsMm else { return nil }
                 return (e.axisCoord, rms)
             }
             do {
-                try ChartRenderer.stripChart(
-                    stations: series, tolerance: toleranceMm,
-                    title: "profileRmsMm vs axisCoord (\(zoneId ?? bodyId))",
-                    yLabel: "profileRmsMm",
-                    to: URL(fileURLWithPath: path)
-                )
-                writtenChartPath = path
+                try chartOutput.write(createsDirectory: true) { staged in
+                    try ChartRenderer.stripChart(
+                        stations: series, tolerance: toleranceMm,
+                        title: "profileRmsMm vs axisCoord (\(zoneId ?? bodyId))",
+                        yLabel: "profileRmsMm",
+                        to: URL(fileURLWithPath: staged)
+                    )
+                }
+                writtenChartPath = chartOutput.path
             } catch {
                 warnings.append("Chart failed: \(error.localizedDescription)")
             }
@@ -659,7 +680,7 @@ public enum ZoneSweepTool {
     private static func renderVerdicts(
         mesh: Mesh, axis: SIMD3<Double>,
         stationAxisCoords: [Double], verdicts: [Verdict],
-        bodyId: String, outputPath: String, options: RenderPreviewTool.Options
+        bodyId: String, output: CallerOutput, options: RenderPreviewTool.Options
     ) -> String? {
         let verts = mesh.vertices
         let normals = mesh.normals
@@ -744,17 +765,19 @@ public enum ZoneSweepTool {
             width: options.width, height: options.height, displayMode: .shaded,
             backgroundColor: options.background.color)
         ro.cameraState = RenderPreviewTool.makeCameraState(options: options, bodies: bodies)
-        let url = URL(fileURLWithPath: outputPath)
-        do {
-            _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
-        } catch {
-            return error.localizedDescription
-        }
         let legend: [(label: String, color: SIMD4<Float>)] = [
             ("constant", colors[.constant]!), ("deviating", colors[.deviating]!),
             ("missed/sparse", colors[.missed]!),
         ]
-        try? ChartRenderer.overlayZoneLegend(on: url, entries: legend)
+        do {
+            try output.write { staged in
+                let url = URL(fileURLWithPath: staged)
+                _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+                try? ChartRenderer.overlayZoneLegend(on: url, entries: legend)
+            }
+        } catch {
+            return error.localizedDescription
+        }
         return nil
     }
 }

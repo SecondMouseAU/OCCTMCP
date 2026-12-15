@@ -7,6 +7,7 @@ import { outputDir, manifestPath } from "./paths.js";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { stripVTControlCharacters } from "util";
+import { claimOutput } from "./caller-output.js";
 import { idRefusal, invalidIdMessage, oneSpelling, REPLACE_OR_ADD } from "./id-arguments.js";
 import { DEFAULT_PREFIX, defaultBodyId, importedNames, nextFreeName, renamedReport, type Renaming } from "./import-ids.js";
 import { requireBody, requireFreeId, requireUnchanged, SceneRefusal, updateManifest } from "./manifest-store.js";
@@ -99,6 +100,15 @@ function passthroughResult(
     return text(`occtkit ${verb} failed.\n\n${r.error}\n${r.stderr}`);
   }
   return text(r.stdout);
+}
+
+/** A verb's answer, naming a caller's path where the verb names the file it was told to write instead. */
+function namedAt(
+  r: Awaited<ReturnType<typeof runVerbJSON>>,
+  claim: { staged: string; path: string }
+): Awaited<ReturnType<typeof runVerbJSON>> {
+  const named = (t: string) => t.replaceAll(claim.staged, claim.path);
+  return r.ok ? { ...r, stdout: named(r.stdout) } : { ...r, error: named(r.error), stderr: named(r.stderr) };
 }
 
 function freshBrepPath(stem: string): string {
@@ -246,18 +256,31 @@ export async function generateMesh(
   returnGeometry?: boolean,
   outputPath?: string
 ): Promise<ToolResult> {
-  const m = await readManifest();
-  if (!m) return text("No scene loaded. Run execute_script first.");
-  const body = findBody(m, bodyId);
-  if (!body) return text(`Body not found: ${bodyId}`);
+  // Never over a file of the scene (#384): the verb writes to one side, and the mesh is moved into
+  // place once it is written.
+  const claim = outputPath === undefined ? undefined : await claimOutput("generate_mesh", "outputPath", outputPath, { createsDirectory: true });
+  if (typeof claim === "string") return text(claim);
+  try {
+    const m = await readManifest();
+    if (!m) return text("No scene loaded. Run execute_script first.");
+    const body = findBody(m, bodyId);
+    if (!body) return text(`Body not found: ${bodyId}`);
 
-  const req: Record<string, unknown> = { inputBrep: bodyPath(body) };
-  if (linearDeflection !== undefined) req.linearDeflection = linearDeflection;
-  if (angularDeflection !== undefined) req.angularDeflection = angularDeflection;
-  if (parallel !== undefined) req.parallel = parallel;
-  if (returnGeometry !== undefined) req.returnGeometry = returnGeometry;
-  if (outputPath !== undefined) req.outputPath = outputPath;
-  return passthroughResult("mesh", await runVerbJSON("mesh", req, 240_000));
+    const req: Record<string, unknown> = { inputBrep: bodyPath(body) };
+    if (linearDeflection !== undefined) req.linearDeflection = linearDeflection;
+    if (angularDeflection !== undefined) req.angularDeflection = angularDeflection;
+    if (parallel !== undefined) req.parallel = parallel;
+    if (returnGeometry !== undefined) req.returnGeometry = returnGeometry;
+    if (claim) req.outputPath = claim.stage();
+    const r = await runVerbJSON("mesh", req, 240_000);
+    if (claim && r.ok) {
+      const refusal = await claim.publish();
+      if (refusal !== undefined) return text(refusal);
+    }
+    return passthroughResult("mesh", claim ? namedAt(r, claim) : r);
+  } finally {
+    claim?.discard();
+  }
 }
 
 // ── simplify_mesh ──────────────────────────────────────────────────────────
@@ -296,17 +319,30 @@ export async function simplifyMesh(
     return text(`simplify_mesh: outputPath must end in .stl or .obj (got ${outputPath}).`);
   }
 
-  const m = await readManifest();
-  if (!m) return text("No scene loaded. Run execute_script first.");
-  const body = findBody(m, bodyId);
-  if (!body) return text(`Body not found: ${bodyId}`);
+  // Never over a file of the scene (#384): the verb writes to one side, and the mesh is moved into
+  // place once it is written. The staged file keeps the name, so the format still goes by it.
+  const claim = await claimOutput("simplify_mesh", "outputPath", outputPath, { createsDirectory: true });
+  if (typeof claim === "string") return text(claim);
+  try {
+    const m = await readManifest();
+    if (!m) return text("No scene loaded. Run execute_script first.");
+    const body = findBody(m, bodyId);
+    if (!body) return text(`Body not found: ${bodyId}`);
 
-  const req: Record<string, unknown> = {
-    inputBrep: bodyPath(body),
-    outputPath,
-    ...options,
-  };
-  return passthroughResult("simplify-mesh", await runVerbJSON("simplify-mesh", req, 240_000));
+    const req: Record<string, unknown> = {
+      inputBrep: bodyPath(body),
+      outputPath: claim.stage(),
+      ...options,
+    };
+    const r = await runVerbJSON("simplify-mesh", req, 240_000);
+    if (r.ok) {
+      const refusal = await claim.publish();
+      if (refusal !== undefined) return text(refusal);
+    }
+    return passthroughResult("simplify-mesh", namedAt(r, claim));
+  } finally {
+    claim.discard();
+  }
 }
 
 // ── transform_body and heal_shape ──────────────────────────────────────────
@@ -897,22 +933,36 @@ export async function setAssemblyMetadata(
   componentId: number | undefined,
   metadata: AssemblyMetadata
 ): Promise<ToolResult> {
-  if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
-
-  const req: Record<string, unknown> = { inputPath, outputPath, ...metadata };
-  if (scope !== undefined) req.scope = scope;
-  if (componentId !== undefined) req.componentId = componentId;
-
-  const r = await runVerbJSON("set-metadata", req);
-  if (!r.ok) return text(`occtkit set-metadata failed.\n\n${r.error}\n${r.stderr}`);
-
-  let size = 0;
+  // Never over a file of the scene (#384): the verb writes to one side, and the document is moved
+  // into place once it is written.
+  const claim = await claimOutput("set_assembly_metadata", "outputPath", outputPath, { createsDirectory: true });
+  if (typeof claim === "string") return text(claim);
   try {
-    size = (await stat(outputPath)).size;
-  } catch {
-    // ignore
+    if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
+
+    const req: Record<string, unknown> = { inputPath, outputPath: claim.stage(), ...metadata };
+    if (scope !== undefined) req.scope = scope;
+    if (componentId !== undefined) req.componentId = componentId;
+
+    const r = await runVerbJSON("set-metadata", req);
+    if (!r.ok) {
+      return text(
+        `occtkit set-metadata failed.\n\n${r.error}\n${r.stderr}`.replaceAll(claim.staged, claim.path)
+      );
+    }
+    const refusal = await claim.publish();
+    if (refusal !== undefined) return text(refusal);
+
+    let size = 0;
+    try {
+      size = (await stat(claim.path)).size;
+    } catch {
+      // ignore
+    }
+    return text(`Wrote metadata → ${claim.path} (${size} bytes).\n\n${r.stdout.replaceAll(claim.staged, claim.path)}`);
+  } finally {
+    claim.discard();
   }
-  return text(`Wrote metadata → ${outputPath} (${size} bytes).\n\n${r.stdout}`);
 }
 
 // ── render_preview ─────────────────────────────────────────────────────────
@@ -931,33 +981,47 @@ export async function renderPreview(
     background?: string;
   }
 ): Promise<ToolResult> {
-  const m = await readManifest();
-  if (!m) return text("No scene loaded. Run execute_script first.");
-
-  const targets = bodyIds && bodyIds.length > 0
-    ? bodyIds.map((id) => {
-        const b = findBody(m, id);
-        if (!b) throw new Error(`Body not found: ${id}`);
-        return bodyPath(b);
-      })
-    : m.bodies.map(bodyPath);
-
-  if (targets.length === 0) return text("No bodies to render.");
-
-  const req: Record<string, unknown> = {
-    inputs: targets,
-    outputPath,
-    ...(options ?? {}),
-  };
-
-  const r = await runVerbJSON("render-preview", req, 120_000);
-  if (!r.ok) return text(`occtkit render-preview failed.\n\n${r.error}\n${r.stderr}`);
-
-  let size = 0;
+  // Never over a file of the scene (#384): the verb writes to one side, and the picture is moved
+  // into place once it is written.
+  const claim = await claimOutput("render_preview", "outputPath", outputPath, { createsDirectory: true });
+  if (typeof claim === "string") return text(claim);
   try {
-    size = (await stat(outputPath)).size;
-  } catch {
-    // ignore
+    const m = await readManifest();
+    if (!m) return text("No scene loaded. Run execute_script first.");
+
+    const targets = bodyIds && bodyIds.length > 0
+      ? bodyIds.map((id) => {
+          const b = findBody(m, id);
+          if (!b) throw new Error(`Body not found: ${id}`);
+          return bodyPath(b);
+        })
+      : m.bodies.map(bodyPath);
+
+    if (targets.length === 0) return text("No bodies to render.");
+
+    const req: Record<string, unknown> = {
+      inputs: targets,
+      outputPath: claim.stage(),
+      ...(options ?? {}),
+    };
+
+    const r = await runVerbJSON("render-preview", req, 120_000);
+    if (!r.ok) {
+      return text(
+        `occtkit render-preview failed.\n\n${r.error}\n${r.stderr}`.replaceAll(claim.staged, claim.path)
+      );
+    }
+    const refusal = await claim.publish();
+    if (refusal !== undefined) return text(refusal);
+
+    let size = 0;
+    try {
+      size = (await stat(claim.path)).size;
+    } catch {
+      // ignore
+    }
+    return text(`Rendered → ${claim.path} (${size} bytes).\n\n${r.stdout.replaceAll(claim.staged, claim.path)}`);
+  } finally {
+    claim.discard();
   }
-  return text(`Rendered → ${outputPath} (${size} bytes).\n\n${r.stdout}`);
 }

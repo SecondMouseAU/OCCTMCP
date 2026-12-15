@@ -1,6 +1,8 @@
 // A tool that writes to a path its caller named must not write onto a body's file without the
 // checks an in-place edit makes (SecondMouseAU/OCCTMCP#377): graph_compact and graph_dedup replace
-// the file as such an edit does, and export_scene does not write over it at all.
+// the file as such an edit does, and export_scene does not write over it at all. Every such tool
+// writes to a file of its own beside the path and moves it into place at the end, under
+// manifest.lock only for that (SecondMouseAU/OCCTMCP#384).
 
 import Foundation
 import OCCTSwift
@@ -45,6 +47,12 @@ struct BodyFileWriteTests {
         func staged() throws -> [String] {
             try FileManager.default.contentsOfDirectory(atPath: directory)
                 .filter { $0.hasSuffix(".partial") }
+        }
+        /// The files a call has written to one side and not yet moved into place.
+        func stagedFiles() throws -> [String] {
+            try staged().flatMap {
+                try FileManager.default.contentsOfDirectory(atPath: "\(directory)/\($0)")
+            }
         }
         /// The manifest is replaced whole on a write, so a write gives it another inode.
         func manifestIdentity() throws -> UInt64 {
@@ -346,8 +354,8 @@ struct BodyFileWriteTests {
     // MARK: - export_scene
 
     private static func refusal(_ id: String) -> String {
-        "export_scene: outputPath is the file of body \"\(id)\". An export does not write over a "
-            + "body's file: give another outputPath. Nothing was written."
+        "export_scene: outputPath is the file of body \"\(id)\". A tool never writes over a file of "
+            + "the scene: give another outputPath. Nothing was written."
     }
 
     @Test(
@@ -392,7 +400,7 @@ struct BodyFileWriteTests {
         #expect(try fixture.bytes("a.brep") == before)
     }
 
-    @Test("export_scene looks again under manifest.lock before it writes in the scene")
+    @Test("export_scene looks again under manifest.lock before it moves the export into the scene")
     func exportWaitsForTheManifestLock() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
@@ -410,16 +418,81 @@ struct BodyFileWriteTests {
         let call = Task(executorPreference: SingleThreadExecutor()) {
             await IOTools.exportScene(format: .brep, outputPath: made, store: fixture.store)
         }
-        try await Task.sleep(for: .milliseconds(500))
+        // The export is written to a file of its own, without the lock, and waits to be moved in.
+        let deadline = Date().addingTimeInterval(20)
+        while try fixture.stagedFiles().isEmpty, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(100))
         #expect(!FileManager.default.fileExists(atPath: made), "written while the lock was held")
+        #expect(try !fixture.stagedFiles().isEmpty, "the export was not written before the lock")
         try writeTheirs(made)
         try theirs.bytes("manifest.json")
             .write(to: URL(fileURLWithPath: fixture.store.path), options: .atomic)
         try #require(flock(descriptor, LOCK_UN) == 0)
         let result = await call.value
 
-        #expect(result.text == Self.refusal("made"), "\(result.text)")
+        #expect(result.isError)
+        #expect(
+            result.text
+                == "\(made) became the file of body \"made\" while the tool ran. "
+                + "Nothing was written: run it again.",
+            "\(result.text)")
         #expect(abs(try volume(made) - 105) < 1e-6)
+        #expect(try fixture.staged().isEmpty)
+    }
+
+    @Test("export_scene refuses every file the scene keeps, by name, link and case")
+    func exportOntoTheSidecars() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let names = Array(SceneFiles.sidecars).sorted()
+        for name in names where name != "manifest.json" {
+            try Data("KEPT \(name)".utf8).write(to: URL(fileURLWithPath: fixture.path(name)))
+        }
+        let manifestBefore = try fixture.bytes("manifest.json")
+        var spellings: [(String, String)] = []
+        for name in names {
+            spellings.append((name, fixture.path(name)))
+            let link = fixture.path("via-\(name).step")
+            try FileManager.default.createSymbolicLink(
+                atPath: link, withDestinationPath: fixture.path(name))
+            spellings.append(("link to \(name)", link))
+        }
+        let hard = NSTemporaryDirectory() + "occtmcp-hard-\(UUID().uuidString).step"
+        defer { try? FileManager.default.removeItem(atPath: hard) }
+        try FileManager.default.linkItem(atPath: fixture.path("annotations.json"), toPath: hard)
+        spellings.append(("hard link to annotations.json", hard))
+
+        for (label, path) in spellings {
+            let result = await IOTools.exportScene(
+                format: .step, outputPath: path, store: fixture.store)
+            #expect(result.isError, "\(label)")
+            #expect(result.text.contains("Nothing was written"), "\(label): \(result.text)")
+        }
+        #expect(try fixture.bytes("manifest.json") == manifestBefore)
+        for name in names where name != "manifest.json" {
+            #expect(try fixture.bytes(name) == Data("KEPT \(name)".utf8), "\(name) was written")
+        }
+        #expect(try fixture.staged().isEmpty)
+    }
+
+    @Test(
+        "export_scene makes the directory of a path that is not there, and leaves nothing beside it"
+    )
+    func exportIntoANewDirectory() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let outside = NSTemporaryDirectory() + "occtmcp-new-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: outside) }
+
+        let result = await IOTools.exportScene(
+            format: .step, outputPath: "\(outside)/deeper/out.step", store: fixture.store)
+
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: "\(outside)/deeper") == ["out.step"]
+        )
     }
 
     @Test("export_scene still writes another file in the scene")

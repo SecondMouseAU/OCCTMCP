@@ -43,6 +43,13 @@ public enum DrawingTools {
                 "generate_drawing requires `bodyId` or a non-empty `bodyIds`.", isError: true)
         }
         let outputDir = (store.path as NSString).deletingLastPathComponent
+        let output: CallerOutput
+        do {
+            output = try CallerOutput(
+                path: outputPath, tool: "generate_drawing", argument: "outputPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
 
         // Resolve + load every requested body.
         var loaded: [(id: String, name: String, shape: Shape)] = []
@@ -91,7 +98,13 @@ public enum DrawingTools {
             return .init("Composer.render failed: \(error.localizedDescription)", isError: true)
         }
         do {
-            try result.writer.write(to: URL(fileURLWithPath: outputPath))
+            try output.write { staged in
+                try result.writer.write(to: URL(fileURLWithPath: staged))
+            }
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
+        } catch let error as BodyFileError {
+            return .manifestFailure(error)
         } catch {
             return .init("DXF write failed: \(error.localizedDescription)", isError: true)
         }

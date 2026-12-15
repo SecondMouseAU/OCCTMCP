@@ -1,0 +1,159 @@
+// Which files of the scene directory belong to the scene (SecondMouseAU/OCCTMCP#384, #385).
+//
+// A file the manifest names is never overwritten or deleted by anything but the edit rules, so every
+// tool that writes to a caller's path (`CallerOutput`), and every delete of a body's file
+// (`ManifestStore.deleteUnnamed`), asks here. Paths are compared by where they really are: links
+// followed, the volume's spelling of a name, and a second name of the same file. The Node server's
+// `src/scene-files.ts` holds the same two rules.
+//
+// May a write land on `path`? Not if the file it ends at is a body's, a graph's or a sidecar's
+// file, or another name of one of them (`claim(on:in:outputDir:hardLinks:)`).
+//
+// May the file `f` be deleted? Not if a body reads through it: `f` is the body's file, or a link on
+// the way to it, or the file it ends at (`readLocations(of:outputDir:)`). A link that no body reads
+// through can go, and leaves what it points at.
+
+import Foundation
+import ScriptHarness
+
+enum SceneFiles {
+    /// The files OCCTMCP and an embedding host keep in the scene directory, in lower case.
+    ///
+    /// The match ignores case because the scene may sit on a volume that does, where
+    /// `Annotations.json` is `annotations.json`. The Node server's `SCENE_SIDECARS`, which a test
+    /// holds equal.
+    static let sidecars: Set<String> = [
+        "annotations.json", "annotations.lock", "zones.json", "zones.lock", "provenance.json",
+        "provenance.lock", "selection.json", "host.lock", "host.json", "manifest.json",
+        "manifest.lock",
+    ]
+
+    /// Directories of the scene directory that a viewport host reads: nothing is written inside.
+    static let hostDirectories: [String] = ["highlight_requests"]
+
+    /// What a write to a path would land on.
+    enum Claim {
+        case body(BodyDescriptor)
+        case graph(GraphDescriptor)
+        case sidecar(String)
+        case host(String)
+
+        /// How a refusal names it.
+        var phrase: String {
+            switch self {
+            case .body(let body): return "the file of body \"\(body.id ?? body.file)\""
+            case .graph(let graph): return "the file of graph \"\(graph.id)\""
+            case .sidecar(let name): return "\(name), a file the scene keeps"
+            case .host(let directory): return "inside \(directory)/, which the viewport host reads"
+            }
+        }
+    }
+
+    // MARK: Writes
+
+    /// What a write to `path` would land on in the scene, nil when it is none of the scene's files.
+    ///
+    /// A body's, a graph's (and the SQLite export beside it) or a sidecar's file, by the file it ends
+    /// at or, with `hardLinks`, by another name of one of them, and anything inside a host's
+    /// directory. `manifest` is nil when there is none, which leaves the sidecars and the host's
+    /// directories.
+    static func claim(
+        on path: String, in manifest: ScriptManifest?, outputDir: String, hardLinks: Bool = true
+    ) -> Claim? {
+        let written = BodyFileEdit.storedPath(path)
+        let inode = hardLinks ? Self.inode(path) : nil
+        for body in manifest?.bodies ?? []
+        where names(body.file, outputDir: outputDir, written: written, inode: inode) {
+            return .body(body)
+        }
+        for graph in manifest?.graphs ?? [] {
+            let companion = (graph.file as NSString).deletingPathExtension + ".sqlite"
+            if names(graph.file, outputDir: outputDir, written: written, inode: inode)
+                || names(companion, outputDir: outputDir, written: written, inode: inode)
+            {
+                return .graph(graph)
+            }
+        }
+        let directory = BodyFileEdit.storedPath(outputDir)
+        let prefix = directory.lowercased() + "/"
+        let lowered = written.lowercased()
+        if lowered.hasPrefix(prefix) {
+            let parts = lowered.dropFirst(prefix.count).split(separator: "/").map(String.init)
+            if parts.count == 1, sidecars.contains(parts[0]) { return .sidecar(parts[0]) }
+            if parts.count > 1, hostDirectories.contains(parts[0]) { return .host(parts[0]) }
+        }
+        if let inode {
+            for name in sidecars.sorted() where Self.inode("\(directory)/\(name)") == inode {
+                return .sidecar(name)
+            }
+        }
+        return nil
+    }
+
+    /// Whether the scene's file `file` is the one at `written` (a stored path), or with `inode`,
+    /// another name of it.
+    static func names(_ file: String, outputDir: String, written: String, inode: [UInt64]?)
+        -> Bool
+    {
+        let path = "\(outputDir)/\(file)"
+        let stored = BodyFileEdit.storedPath(path)
+        guard FileManager.default.fileExists(atPath: path) else {
+            // A missing file is matched without case: the volume cannot be asked.
+            return stored.lowercased() == written.lowercased()
+        }
+        return stored == written || (inode != nil && Self.inode(path) == inode)
+    }
+
+    /// The device and file number of `path`, nil when it is not there.
+    static func inode(_ path: String) -> [UInt64]? {
+        var status = stat()
+        guard stat(path, &status) == 0 else { return nil }
+        return [UInt64(status.st_dev), UInt64(status.st_ino)]
+    }
+
+    // MARK: Deletes
+
+    /// The longest chain of links followed, as the kernel's own limit.
+    private static let maxLinks = 40
+
+    /// The place a directory entry is: its directory's links followed, its own name left as it is.
+    static func entry(_ path: String) -> String {
+        let url = URL(fileURLWithPath: path)
+        let directory = BodyFileEdit.storedPath(url.deletingLastPathComponent().path)
+        return "\(directory)/\(url.lastPathComponent)"
+    }
+
+    /// Every place that reading `path` goes through, in lower case: its own, each symlink it passes
+    /// through and the file it ends at.
+    static func placesRead(_ path: String) -> [String] {
+        var places: [String] = []
+        var current = path
+        for _ in 0..<maxLinks {
+            let place = entry(current)
+            places.append(place.lowercased())
+            guard
+                let target = try? FileManager.default.destinationOfSymbolicLink(atPath: current)
+            else { break }
+            let directory = (place as NSString).deletingLastPathComponent
+            current =
+                target.hasPrefix("/")
+                ? target
+                : URL(
+                    fileURLWithPath: target,
+                    relativeTo: URL(fileURLWithPath: directory, isDirectory: true)
+                ).standardized.path
+        }
+        return places
+    }
+
+    /// Every place that a body or graph of `manifest` reads through, in lower case.
+    ///
+    /// A file of the scene directory is deleted only if its own place (`entry(_:)`, in lower case) is
+    /// not in this set. Its own place and not where it leads: deleting a link leaves what it points
+    /// at, and a file that a link reads through is the body's. The set holds the links on the way
+    /// as well as the file at the end, so a chain of two links is covered.
+    static func readLocations(of manifest: ScriptManifest, outputDir: String) -> Set<String> {
+        let files = manifest.bodies.map(\.file) + (manifest.graphs ?? []).map(\.file)
+        return Set(files.flatMap { placesRead("\(outputDir)/\($0)") })
+    }
+}

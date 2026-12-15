@@ -116,6 +116,17 @@ public enum MeshFeatureTools {
         registry: ZoneRegistry = .shared,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let renderOutput: CallerOutput?
+        do {
+            renderOutput = try CallerOutput.picture(
+                wanted: render, path: renderPath,
+                default:
+                    "\((store.path as NSString).deletingLastPathComponent)/\(bodyId)_features.png",
+                tool: "detect_mesh_features", argument: "renderPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
             loaded = try IntrospectionTools.loadShape(bodyId: bodyId, store: store)
@@ -263,19 +274,18 @@ public enum MeshFeatureTools {
 
         // ── optional render ──────────────────────────────────────────────
         var writtenRenderPath: String? = nil
-        if render {
-            let path = renderPath ?? "\(outputDir)/\(bodyId)_features.png"
+        if let renderOutput {
             if rings.count > ChartRenderer.categoricalPalette.count {
                 warnings.append(
                     "\(rings.count) rings exceed the \(ChartRenderer.categoricalPalette.count)-color palette; colors repeat past #\(ChartRenderer.categoricalPalette.count - 1) and are not visually distinct beyond it."
                 )
             }
             if let err = renderFeatures(
-                welded: welded, rings: rings, bodyId: bodyId, outputPath: path, options: options
+                welded: welded, rings: rings, bodyId: bodyId, output: renderOutput, options: options
             ) {
                 warnings.append("Render failed: \(err)")
             } else {
-                writtenRenderPath = path
+                writtenRenderPath = renderOutput.path
             }
         }
 
@@ -291,7 +301,7 @@ public enum MeshFeatureTools {
 
     @MainActor
     private static func renderFeatures(
-        welded: Mesh, rings: [CreaseRing], bodyId: String, outputPath: String,
+        welded: Mesh, rings: [CreaseRing], bodyId: String, output: CallerOutput,
         options: RenderPreviewTool.Options
     ) -> String? {
         let verts = welded.vertices
@@ -357,14 +367,16 @@ public enum MeshFeatureTools {
         )
         ro.cameraState = RenderPreviewTool.makeCameraState(options: options, bodies: bodies)
 
-        let url = URL(fileURLWithPath: outputPath)
         do {
-            _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+            try output.write { staged in
+                let url = URL(fileURLWithPath: staged)
+                _ = try renderer.renderToPNG(bodies: bodies, url: url, options: ro)
+                if !legend.isEmpty {
+                    try? ChartRenderer.overlayZoneLegend(on: url, entries: legend)
+                }
+            }
         } catch {
             return error.localizedDescription
-        }
-        if !legend.isEmpty {
-            try? ChartRenderer.overlayZoneLegend(on: url, entries: legend)
         }
         return nil
     }

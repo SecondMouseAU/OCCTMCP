@@ -89,6 +89,16 @@ public enum DeviationHistogramTool {
         outputPath: String? = nil,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let output: CallerOutput?
+        do {
+            output = try outputPath.map {
+                try CallerOutput(
+                    path: $0, tool: "deviation_histogram", argument: "outputPath", store: store)
+            }
+        } catch {
+            return .manifestFailure(error)
+        }
         let fromShape: Shape
         let refShape: Shape
         do {
@@ -190,15 +200,21 @@ public enum DeviationHistogramTool {
 
         // Optional PNG, only when there's a signed distribution to draw.
         var imagePath: String? = nil
-        if let outputPath, let mean, let std {
+        if let output, let mean, let std {
             do {
-                try ChartRenderer.histogram(
-                    values: signed, tolerance: tolerance, bins: nb,
-                    title:
-                        "signed deviation  \(fromBodyId) → \(referenceBodyId)  (μ=\(String(format: "%.3g", mean)), σ=\(String(format: "%.3g", std)))",
-                    to: URL(fileURLWithPath: outputPath)
-                )
-                imagePath = outputPath
+                try output.write(createsDirectory: true) { staged in
+                    try ChartRenderer.histogram(
+                        values: signed, tolerance: tolerance, bins: nb,
+                        title:
+                            "signed deviation  \(fromBodyId) → \(referenceBodyId)  (μ=\(String(format: "%.3g", mean)), σ=\(String(format: "%.3g", std)))",
+                        to: URL(fileURLWithPath: staged)
+                    )
+                }
+                imagePath = output.path
+            } catch let error as ManifestError {
+                return .manifestFailure(error)
+            } catch let error as BodyFileError {
+                return .manifestFailure(error)
             } catch {
                 return .init("Histogram render failed: \(error)", isError: true)
             }

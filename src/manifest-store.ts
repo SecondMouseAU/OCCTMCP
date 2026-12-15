@@ -8,30 +8,23 @@
  */
 
 import { randomUUID } from "crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import type { FileHandle } from "fs/promises";
-import { basename, dirname, join, resolve, sep } from "path";
+import { dirname, join } from "path";
 import { setTimeout as sleep } from "timers/promises";
 import { manifestPath, outputDir } from "./paths.js";
+import { deleteUnnamed } from "./scene-files.js";
 import { pushSnapshot } from "./scene-history.js";
 import { tryLock } from "./script-lock.js";
+
+export { bodiesWrittenBy, inodeOf, isInSceneDirectory, storedPath } from "./scene-files.js";
 
 /** How long a write waits for another writer's `manifest.lock`, as long as the Swift server does. */
 const LOCK_WAIT_MS = 30_000;
 
 const NO_SCENE = "No scene loaded. Run execute_script first.";
 
-type Scene = { timestamp: string; bodies: Array<{ id?: string; file: string }> };
+type Scene = { timestamp: string; bodies: Array<{ id?: string; file: string }>; graphs?: unknown[] };
 
 /** A change that was not made. The message is the tool's answer. */
 export class SceneRefusal extends Error {}
@@ -74,57 +67,6 @@ export function requireUnchanged<S extends Scene>(
     throw new SceneRefusal(`Body "${bodyId}" changed while the tool ran. Nothing was written: run it again.`);
   }
   return body;
-}
-
-/** `path` with its symlinks followed and, where the volume ignores case, spelled as stored. */
-export function storedPath(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    // Nothing is there yet: go by the directory it would be in.
-    const absolute = resolve(path);
-    try {
-      return join(realpathSync.native(dirname(absolute)), basename(absolute));
-    } catch {
-      return absolute;
-    }
-  }
-}
-
-function inodeOf(path: string): string | undefined {
-  try {
-    const { dev, ino } = statSync(path, { bigint: true });
-    return `${dev}:${ino}`;
-  } catch {
-    return undefined;
-  }
-}
-
-export function isInSceneDirectory(path: string): boolean {
-  return storedPath(path).startsWith(storedPath(outputDir()) + sep);
-}
-
-/**
- * The bodies of `scene` whose file a write to `path` would land on, however `path` names it (#377).
- * With `hardLinks`, also those whose file is another name of the one at `path`, which a write into
- * the file changes and a rename over it does not.
- */
-export function bodiesWrittenBy<S extends Scene>(
-  scene: S,
-  path: string,
-  { hardLinks = false }: { hardLinks?: boolean } = {}
-): S["bodies"] {
-  const written = storedPath(path);
-  const inode = hardLinks ? inodeOf(path) : undefined;
-  return scene.bodies.filter((body) => {
-    // A manifest another program wrote can hold a body with no file.
-    if (typeof body.file !== "string") return false;
-    const file = join(outputDir(), body.file);
-    const stored = storedPath(file);
-    // A missing file is matched without case: the volume cannot be asked.
-    if (!existsSync(file)) return stored.toLowerCase() === written.toLowerCase();
-    return stored === written || (inode !== undefined && inodeOf(file) === inode);
-  });
 }
 
 /** Takes `manifest.lock`, or answers undefined where there is no flock(1) to take it with. */
@@ -209,31 +151,15 @@ function replaceFile(path: string, contents: string): void {
 }
 
 /**
- * Deletes each of `files` that no body of `scene` names, ignoring case as the Swift server does,
- * since the scene may sit on a volume that does.
- */
-function deleteUnnamed(scene: Scene, files: string[]): void {
-  // `?.` because a manifest another program wrote can hold a body with no file, and this runs after
-  // the write.
-  const named = new Set(scene.bodies.map((b) => b.file?.toLowerCase()));
-  for (const file of files) {
-    if (named.has(file?.toLowerCase())) continue;
-    try {
-      unlinkSync(join(outputDir(), file));
-    } catch {
-      // Already gone, or it will not go: the scene no longer names it.
-    }
-  }
-}
-
-/**
  * Reads the manifest, has `change` alter it, and replaces it, all under `manifest.lock`.
  *
  * `change` is synchronous, so no other call in this process runs between the read and the write. It
  * also moves any file that goes into the scene with the change, and passes `drop` the file of any
  * body it takes out. Those are deleted once the manifest is written, so a failed write costs no
  * file, and before the lock is let go, so that no writer has taken the name meanwhile: the Swift
- * server's `SceneBodies.add` writes over a file that no body names.
+ * server's `SceneBodies.add` writes over a file that no body names. A file that a body or graph of
+ * the written manifest reads is kept, by where it really is, so a link to it, or a chain of links,
+ * counts (`deleteUnnamed`, SecondMouseAU/OCCTMCP#385).
  *
  * With `newScene` a manifest that is not there is made from it, as an import into an empty directory
  * needs. Without it that is a refusal.

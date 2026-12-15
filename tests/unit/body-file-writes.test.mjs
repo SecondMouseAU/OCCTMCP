@@ -1,7 +1,8 @@
 /**
  * A tool that writes to a path its caller named must not write onto a body's file without the checks
  * an in-place edit makes (SecondMouseAU/OCCTMCP#377): graph_compact and graph_dedup replace the file
- * as such an edit does, and export_scene does not write over it at all.
+ * as such an edit does, and export_scene does not write over it at all. Every such tool writes to a
+ * file of its own beside the path and moves it into place at the end (SecondMouseAU/OCCTMCP#384).
  *
  * The fake "occtkit" stands in for the graph verbs and for `run`. A graph verb, or a run, waits at a
  * gate while the gate holds a file named `hold`, so that the test can change the scene meanwhile.
@@ -76,8 +77,8 @@ const file = (name) => join(scene, name);
 const read = (name) => readFileSync(file(name), "utf-8");
 const runs = () =>
   existsSync(join(gate, "runs.log")) ? readFileSync(join(gate, "runs.log"), "utf-8").split("\n").filter(Boolean) : [];
-/** What a staged result would be left behind as. */
-const staged = () => readdirSync(scene).filter((name) => name.startsWith(".graph-"));
+/** What a staged result would be left behind as: the directory a call makes beside its path. */
+const staged = () => readdirSync(scene).filter((name) => name.endsWith(".partial"));
 /** A change made by something that is not this server. */
 function edit(change) {
   const m = manifest();
@@ -314,7 +315,7 @@ for (const [tool, [verb, run]] of Object.entries(GRAPH_TOOLS)) {
       const reply = text(await run(file("beta.brep"), file("alpha.brep")));
       assert.match(reply, new RegExp(`^occtkit ${verb} failed\\.`));
       assert.ok(reply.includes(`could not write ${file("alpha.brep")}`), reply);
-      assert.ok(!reply.includes(".graph-"), reply);
+      assert.ok(!reply.includes(".partial"), reply);
       assert.equal(read("alpha.brep"), "ALPHA");
     });
   });
@@ -322,8 +323,8 @@ for (const [tool, [verb, run]] of Object.entries(GRAPH_TOOLS)) {
 
 describe("export_scene onto a body's file (#377)", () => {
   const refused = (id) =>
-    `export_scene: outputPath is the file of body "${id}". An export does not write over a body's ` +
-    "file: give another outputPath. Nothing was written.";
+    `export_scene: outputPath is the file of body "${id}". A tool never writes over a file of the scene: ` +
+    "give another outputPath. Nothing was written.";
 
   /** The scene is as it was, and no script was run. */
   function untouched() {
@@ -373,7 +374,7 @@ describe("export_scene onto a body's file (#377)", () => {
     untouched();
   });
 
-  it("looks again when its turn comes", async () => {
+  it("looks again when it moves the export into place", async () => {
     const out = file("made.brep");
     const reply = await during(
       () => sceneTools.exportScene("brep", out),
@@ -383,9 +384,12 @@ describe("export_scene onto a body's file (#377)", () => {
         edit((m) => m.bodies.push({ id: "made", file: "made.brep", format: "brep" }));
       },
     );
-    assert.equal(reply, refused("made"));
+    assert.equal(
+      reply,
+      `${out} became the file of body "made" while the tool ran. Nothing was written: run it again.`,
+    );
     assert.equal(read("made.brep"), "THEIRS");
-    assert.deepEqual(runs(), ["run"], "only the workspace was built");
+    assert.deepEqual(staged(), []);
   });
 
   it("still writes another file in the scene", async () => {

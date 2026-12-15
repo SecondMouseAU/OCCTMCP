@@ -151,6 +151,20 @@ public enum CrossSectionCompareTool {
             return .init("axis must be non-zero.", isError: true)
         }
         guard stations >= 1 else { return .init("stations must be ≥ 1.", isError: true) }
+        // Never over a file of the scene (#384): the pictures are named before anything is cut.
+        let images: [CallerOutput]
+        do {
+            images =
+                try outputDir.map { directory in
+                    try (0..<stations).map {
+                        try CallerOutput(
+                            path: "\(directory)/\(imagePrefix)_\(String(format: "%02d", $0)).png",
+                            tool: "cross_section_compare", argument: "outputDir", store: store)
+                    }
+                } ?? []
+        } catch {
+            return .manifestFailure(error)
+        }
 
         let fromShape: Shape
         let refShape: Shape
@@ -220,23 +234,26 @@ public enum CrossSectionCompareTool {
             let smell = fromHit != refHit
 
             var imagePath: String? = nil
-            if let outputDir {
-                let path = "\(outputDir)/\(imagePrefix)_\(String(format: "%02d", s)).png"
+            if !images.isEmpty {
+                let output = images[s]
                 do {
-                    try ChartRenderer.profileOverlay(
-                        layers: [
-                            .init(
-                                loops: refLoops, openPaths: refOpen,
-                                color: SIMD4(0.18, 0.42, 0.86, 1),
-                                label: "reference (\(referenceBodyId))"),
-                            .init(
-                                loops: fromLoops, openPaths: fromOpen,
-                                color: SIMD4(0.86, 0.20, 0.18, 1), label: "from (\(fromBodyId))"),
-                        ],
-                        title: "station \(s)  offset \(String(format: "%.3g", t - lo))",
-                        to: URL(fileURLWithPath: path)
-                    )
-                    imagePath = path
+                    try output.write(createsDirectory: true) { staged in
+                        try ChartRenderer.profileOverlay(
+                            layers: [
+                                .init(
+                                    loops: refLoops, openPaths: refOpen,
+                                    color: SIMD4(0.18, 0.42, 0.86, 1),
+                                    label: "reference (\(referenceBodyId))"),
+                                .init(
+                                    loops: fromLoops, openPaths: fromOpen,
+                                    color: SIMD4(0.86, 0.20, 0.18, 1),
+                                    label: "from (\(fromBodyId))"),
+                            ],
+                            title: "station \(s)  offset \(String(format: "%.3g", t - lo))",
+                            to: URL(fileURLWithPath: staged)
+                        )
+                    }
+                    imagePath = output.path
                 } catch {
                     // A render failure shouldn't abort the numeric comparison.
                     imagePath = nil

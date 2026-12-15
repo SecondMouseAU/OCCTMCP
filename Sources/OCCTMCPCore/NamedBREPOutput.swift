@@ -1,6 +1,8 @@
 // A BREP that a tool writes where its caller said, which may be the file of a scene body
 // (SecondMouseAU/OCCTMCP#377). A body's file is then replaced as an in-place edit replaces it
-// (`BodyFileEdit`), and the manifest is written so that the viewport reloads.
+// (`BodyFileEdit`), and the manifest is written so that the viewport reloads. Any other file of the
+// scene is refused, and a path that is none of them is written as every caller's path is
+// (`CallerOutput`, SecondMouseAU/OCCTMCP#384).
 
 import Foundation
 import OCCTSwift
@@ -9,6 +11,7 @@ import ScriptHarness
 struct NamedBREPOutput {
     private let path: String
     private let store: ManifestStore
+    private let caller: CallerOutput
     /// Set when `path` is a body's file.
     private let edit: BodyFileEdit?
 
@@ -17,20 +20,16 @@ struct NamedBREPOutput {
     /// Notes what `path` is now, and what it holds if it is a body's file.
     ///
     /// Make it before the input is read, so that a change between the two is caught. Throws for a
-    /// body that no in-place edit would take, and for a path in the scene directory while the
-    /// manifest cannot be parsed.
-    init(path: String, store: ManifestStore) throws {
+    /// path that is a file of the scene other than a body's, for a body that no in-place edit would
+    /// take, and for a path in the scene directory while the manifest cannot be parsed.
+    init(path: String, tool: String, store: ManifestStore) throws {
         self.path = path
         self.store = store
+        caller = try CallerOutput(
+            path: path, tool: tool, argument: "output_path", editsBody: true, store: store)
         let outputDir = (store.path as NSString).deletingLastPathComponent
-        let manifest: ScriptManifest?
-        do {
-            manifest = try store.requireSceneOrAbsent()
-        } catch {
-            // Without the manifest, no file in the scene directory is known to be safe to replace.
-            guard !BodyFileEdit.isPath(path, inside: outputDir) else { throw error }
-            manifest = nil
-        }
+        // The caller's claim has read it: it parses, or the path is outside the scene directory.
+        let manifest = try? store.requireSceneOrAbsent()
         let bodies = manifest?.bodies(writtenBy: path, outputDir: outputDir) ?? []
         for body in bodies { try BodyLoader.requireEditable(body) }
         guard let body = bodies.first else {
@@ -73,19 +72,12 @@ struct NamedBREPOutput {
         return nil
     }
 
-    /// Replaces a file that was no body's when the call began.
+    /// Replaces a file that was none of the scene's when the call began.
     private func replaceOtherFile(with shape: Shape) throws {
-        try BodyFileEdit.replaceFile(atPath: path) { staged in
-            try writeBREP(shape, to: staged)
-        } publish: { rename in
-            // In the scene directory, another call may have made it a body's file since.
-            guard BodyFileEdit.isPath(path, inside: outputDir) else { return try rename() }
-            try store.locked { current in
-                if let body = current?.bodies(writtenBy: path, outputDir: outputDir).first {
-                    throw BodyFileError.claimed(path: path, bodyId: body.id ?? body.file)
-                }
-                try rename()
-            }
+        do {
+            try caller.write { staged in try writeBREP(shape, to: staged) }
+        } catch BodyFileError.notWritten(let path, let reason) {
+            throw BodyFileError.notReplaced(path: path, reason: reason)
         }
     }
 

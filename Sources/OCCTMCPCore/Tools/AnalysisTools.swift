@@ -286,7 +286,8 @@ public enum AnalysisTools {
             return .init("BREP file not found: \(brepPath)", isError: true)
         }
         do {
-            let output = try NamedBREPOutput(path: outputPath, store: store)
+            let output = try NamedBREPOutput(
+                path: outputPath, tool: "graph_compact", store: store)
             let shape = try Shape.loadBREP(fromPath: brepPath)
             let graph = try GraphIO.buildGraph(from: shape)
             let nodesBefore = graph.stats.totalNodes
@@ -307,6 +308,7 @@ public enum AnalysisTools {
                     output: outputPath
                 ))
         } catch {
+            if case BodyFileError.sceneFile = error { return .manifestFailure(error) }
             return .init("graph_compact failed: \(error.localizedDescription)", isError: true)
         }
     }
@@ -330,7 +332,8 @@ public enum AnalysisTools {
             return .init("BREP file not found: \(brepPath)", isError: true)
         }
         do {
-            let output = try NamedBREPOutput(path: outputPath, store: store)
+            let output = try NamedBREPOutput(
+                path: outputPath, tool: "graph_dedup", store: store)
             let shape = try Shape.loadBREP(fromPath: brepPath)
             let graph = try GraphIO.buildGraph(from: shape)
             let r = graph.deduplicate()
@@ -347,6 +350,7 @@ public enum AnalysisTools {
                     output: outputPath
                 ))
         } catch {
+            if case BodyFileError.sceneFile = error { return .manifestFailure(error) }
             return .init("graph_dedup failed: \(error.localizedDescription)", isError: true)
         }
     }

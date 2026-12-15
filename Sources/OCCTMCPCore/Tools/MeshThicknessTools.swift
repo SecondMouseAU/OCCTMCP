@@ -79,6 +79,16 @@ public enum MeshThicknessTools {
         chartPath: String? = nil,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // Never over a file of the scene (#384).
+        let chartOutput: CallerOutput?
+        do {
+            let outputDir = (store.path as NSString).deletingLastPathComponent
+            chartOutput = try CallerOutput.picture(
+                wanted: chart, path: chartPath, default: "\(outputDir)/\(bodyId)_thickness.png",
+                tool: "mesh_thickness", argument: "chartPath", store: store)
+        } catch {
+            return .manifestFailure(error)
+        }
         let loaded: (manifest: ScriptManifest, body: BodyDescriptor, shape: Shape, path: String)
         do {
             loaded = try IntrospectionTools.loadShape(bodyId: bodyId, store: store)
@@ -187,16 +197,16 @@ public enum MeshThicknessTools {
         }
 
         var writtenChartPath: String? = nil
-        if chart {
-            let outputDir = (store.path as NSString).deletingLastPathComponent
-            let path = chartPath ?? "\(outputDir)/\(bodyId)_thickness.png"
+        if let chartOutput {
             do {
-                try ChartRenderer.histogram(
-                    values: thicknesses, tolerance: thresholdMm, bins: 40,
-                    title: "thicknessMm  \(bodyId)  (n=\(thicknesses.count))",
-                    to: URL(fileURLWithPath: path)
-                )
-                writtenChartPath = path
+                try chartOutput.write(createsDirectory: true) { staged in
+                    try ChartRenderer.histogram(
+                        values: thicknesses, tolerance: thresholdMm, bins: 40,
+                        title: "thicknessMm  \(bodyId)  (n=\(thicknesses.count))",
+                        to: URL(fileURLWithPath: staged)
+                    )
+                }
+                writtenChartPath = chartOutput.path
             } catch {
                 warnings.append("Chart failed: \(error.localizedDescription)")
             }
