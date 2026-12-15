@@ -6,7 +6,8 @@
 //
 // A change is read, made and written under `zones.lock` beside the sidecar (`ZonesStore.update`),
 // so overlapping calls, in this process or another, each take effect, and a sidecar that cannot be
-// read is reported and left as it is (SecondMouseAU/OCCTMCP#383).
+// read is reported and left as it is (SecondMouseAU/OCCTMCP#383). A tool reads the file, not a
+// copy of an earlier read, at the start of each call (`ZoneRegistry.refresh`, #393).
 //
 // File layout: <output_dir>/zones.json
 //
@@ -297,35 +298,36 @@ public struct ZonesStore: Sendable {
     }
 }
 
-/// In-memory zone cache over `<output_dir>/zones.json`, which is what survives a restart.
+/// The zone table of `<output_dir>/zones.json`, which is what survives a restart.
 ///
-/// A fresh actor instance catches up from the sidecar once, on its first touch of a given output
-/// dir (a process restart, or the first call in a session): `loadSidecarIfNeeded` handles exactly
-/// that, gated on a one-shot `hasSynced` flag. Reads are answered from the cache after that, so a
-/// zone another server records later is not seen until this one writes. Every mutation is read,
-/// made and written to the sidecar under `zones.lock` (SecondMouseAU/OCCTMCP#383), so what another
-/// server wrote since is kept, and the cache then holds the whole table as written. A sidecar that exists and cannot be
-/// read is `SidecarError.unreadable`: it is not replaced, the cache is not changed, and the next
-/// call tries it again. This mirrors SelectionRegistry's shape (actor cache + parseable ids) plus
-/// Annotations' disk-sidecar persistence, one level up: SelectionRegistry never persists (a
-/// session's picks are meant to be ephemeral); zones are meant to survive a restart so a later
-/// `zone_continuity_sweep` call can resolve one minted in an earlier process.
+/// The actor holds the table the sidecar had when it was last read or written, and a tool brings it
+/// up to the file with `refresh` as its first step, so a zone another server recorded since is
+/// listed, one that a server deleted is not, and a sidecar that has become unreadable is reported
+/// instead of answered from what was read before (SecondMouseAU/OCCTMCP#393). The file is read in
+/// full on each call: it holds each zone's triangle indices, so a table of a scan is large, and a
+/// call parses it once. Every mutation is read, made and written to the sidecar under `zones.lock`
+/// (SecondMouseAU/OCCTMCP#383), so what another server wrote since is kept, and the table then holds
+/// the file as written. A sidecar that exists and cannot be read is `SidecarError.unreadable`: it is
+/// not replaced, the table is not changed, and the next call tries it again. This mirrors
+/// SelectionRegistry's shape (actor cache + parseable ids) plus Annotations' disk-sidecar
+/// persistence, one level up: SelectionRegistry never persists (a session's picks are meant to be
+/// ephemeral); zones are meant to survive a restart so a later `zone_continuity_sweep` call can
+/// resolve one minted in an earlier process.
 public actor ZoneRegistry {
     private static let scope = DirectoryScoped<ZoneRegistry> { ZoneRegistry() }
     public static var shared: ZoneRegistry { scope.current }
 
     private var records: [String: ZoneRecord] = [:]
-    private var hasSynced = false
 
     public init() {}
 
-    /// Pull in whatever the sidecar for `store` already has, once per actor instance.
+    /// Bring the table up to what the sidecar for `store` holds now.
     ///
-    /// Safe to call before every operation; only does work the first time. Throws
-    /// `SidecarError.unreadable` for a file that is there and cannot be read, and then does the
-    /// work again on the next call.
-    public func loadSidecarIfNeeded(store: ZonesStore) throws {
-        guard !hasSynced else { return }
+    /// Call it before reading zones: the table answers from the last read, and another server may
+    /// have written the file since. A file that is not there is an empty table. Throws
+    /// `SidecarError.unreadable` for a file that is there and cannot be read, and then leaves the
+    /// table as it was, which the caller does not go on to read.
+    public func refresh(store: ZonesStore) throws {
         adopt(try store.load().zones)
     }
 
@@ -392,6 +394,5 @@ public actor ZoneRegistry {
     private func adopt(_ zones: [ZoneRecord]) {
         records = [:]
         for zone in zones { records[zone.zoneId] = zone }
-        hasSynced = true
     }
 }

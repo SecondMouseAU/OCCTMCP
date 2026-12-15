@@ -221,22 +221,32 @@ describe("a scene change made during a tool's run (#355)", () => {
   });
 });
 
-describe("what a new body takes from its source (#355)", () => {
-  const restyle = () => sceneTools.setAppearance("alpha", [0, 0, 1], undefined, undefined, undefined, "bracket");
+describe("what a new body takes from its source (#355, #395)", () => {
+  // Roughness and metallic are part of the appearance too: the Swift server's `BodyDescriptor.derived`
+  // copies them with the colour (#386), and this server did not (#395).
+  const restyle = () => sceneTools.setAppearance("alpha", [0, 0, 1], undefined, 0.25, 0.75, "bracket");
   const NAMES = { boolean_op: "union bracket", mirror_or_pattern: "bracket (mirror 0)" };
+  const appearance = (body) => [body.color, body.name, body.roughness, body.metallic];
 
   for (const [tool, run] of Object.entries(TOOLS)) {
-    it(`${tool} gives it the colour and name the source has when it is written`, async () => {
+    it(`${tool} gives it the colour, name, roughness and metallic the source has when it is written`, async () => {
       await during([() => run("made")], restyle);
       const body = manifest().bodies.find((b) => b.id === added(tool, "made"));
-      assert.deepEqual([body.color, body.name], [[0, 0, 1, 1], NAMES[tool] ?? "bracket"]);
+      assert.deepEqual(appearance(body), [[0, 0, 1, 1], NAMES[tool] ?? "bracket", 0.25, 0.75]);
+    });
+
+    it(`${tool} leaves roughness and metallic out of a body whose source has none`, async () => {
+      await during([() => run("made")]);
+      const body = manifest().bodies.find((b) => b.id === added(tool, "made"));
+      assert.equal("roughness" in body, false);
+      assert.equal("metallic" in body, false);
     });
   }
 
   it("boolean_op does so for a source it removes", async () => {
     await during([() => verb.booleanOp("union", "alpha", "beta", "made", true)], restyle);
     const body = manifest().bodies.find((b) => b.id === "made");
-    assert.deepEqual([body.color, body.name], [[0, 0, 1, 1], "union bracket"]);
+    assert.deepEqual(appearance(body), [[0, 0, 1, 1], "union bracket", 0.25, 0.75]);
   });
 });
 

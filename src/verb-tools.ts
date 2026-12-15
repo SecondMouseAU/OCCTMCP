@@ -12,6 +12,7 @@ import { derivedIdRefusal, idRefusal, oneSpelling, REPLACE_OR_ADD } from "./id-a
 import { DEFAULT_PREFIX, defaultBodyId, importedNames, nextFreeName, renamedReport, type Renaming } from "./import-ids.js";
 import { currentScene, requireBody, requireFreeId, requireUnchanged, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { fileKey, findById, hasId, idKey, sameFile, sameId } from "./names.js";
+import { leftoverNote, type Leftover } from "./scene-files.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -400,6 +401,8 @@ async function editBody(edit: {
         file: basename(outputPath),
         format: "brep",
         color: source.color,
+        roughness: source.roughness,
+        metallic: source.metallic,
         name: source.name,
       });
     });
@@ -526,6 +529,7 @@ export async function booleanOp(
     const r = await runVerbJSON("boolean", req);
     if (!r.ok) return text(`occtkit boolean failed.\n\n${r.error}\n${r.stderr}`);
 
+    let left: Leftover[] = [];
     const refusal = await updateManifest<Manifest>((now, drop) => {
       // Every input is checked. The result takes its appearance from the first.
       const [first] = inputs.map(([id, body], n) =>
@@ -541,14 +545,16 @@ export async function booleanOp(
         file: basename(outputPath),
         format: "brep",
         color: first!.color,
+        roughness: first!.roughness,
+        metallic: first!.metallic,
         name: first!.name ? `${op} ${first!.name}` : undefined,
       });
-    });
+    }, { onLeft: (stayed) => (left = stayed) });
     if (refusal !== undefined) return text(refusal);
     kept = true;
 
     return text(
-      `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.\n\n${r.stdout}`
+      `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.${leftoverNote(left, "a removed input")}\n\n${r.stdout}`
     );
   } finally {
     if (!kept) await unlink(outputPath).catch(() => {});
@@ -690,6 +696,8 @@ export async function mirrorOrPattern(
           ...instance,
           format: "brep",
           color: source.color,
+          roughness: source.roughness,
+          metallic: source.metallic,
           name: source.name ? `${source.name} (${kind} ${i})` : undefined,
         });
       });

@@ -91,7 +91,7 @@ public enum RegistryIntrospectionTools {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let zonesStore = ZonesStore(outputDir: outputDir)
         do {
-            try await registry.loadSidecarIfNeeded(store: zonesStore)
+            try await registry.refresh(store: zonesStore)
         } catch {
             return .zonesFailure(error)
         }
@@ -125,7 +125,7 @@ public enum RegistryIntrospectionTools {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let zonesStore = ZonesStore(outputDir: outputDir)
         do {
-            try await registry.loadSidecarIfNeeded(store: zonesStore)
+            // The change reads the file under its lock, so it needs no read of its own first.
             let cleared = try await registry.clear(bodyId: bodyId, store: zonesStore)
             return IntrospectionTools.encode(ClearZonesResult(cleared: cleared))
         } catch {

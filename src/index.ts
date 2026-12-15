@@ -303,7 +303,8 @@ server.tool(
 server.tool(
   "remove_body",
   "Delete a body from the current scene by id. Removes the body's BREP file " +
-    "from the output directory and re-emits the manifest (triggers viewport reload).",
+    "from the output directory and re-emits the manifest (triggers viewport reload). " +
+    "Also drops the body's records from provenance.json, zones.json and annotations.json.",
   {
     bodyId: z.string().describe("The id of the body to remove."),
   },
@@ -313,7 +314,8 @@ server.tool(
 // ── clear_scene ─────────────────────────────────────────────────────────────
 server.tool(
   "clear_scene",
-  "Remove every body from the current scene. Optionally preserves the " +
+  "Remove every body from the current scene, with the records they left in " +
+    "provenance.json, zones.json and annotations.json. Optionally preserves the " +
     "compare_versions history ring buffer.",
   {
     keepHistory: z

@@ -397,8 +397,9 @@ public enum ConstructionTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
+        var left: [SceneFiles.Leftover] = []
         do {
-            try await store.change(recordingIn: history) { current, drop in
+            (_, left) = try await store.change(recordingIn: history) { current, drop in
                 let base = try current.requiringScene()
                 // The first input as it is now: the result takes its name and appearance.
                 guard let first = base.body(withId: aBodyId) else {
@@ -479,7 +480,8 @@ public enum ConstructionTools {
 
         let extra = removeInputs ? "; inputs removed" : ""
         return .init(
-            "Boolean \(op.rawValue)(\(aBodyId), \(bBodyId)) → \"\(outId)\" (\(outFile))\(extra).")
+            "Boolean \(op.rawValue)(\(aBodyId), \(bBodyId)) → \"\(outId)\" (\(outFile))\(extra)."
+                + SceneFiles.leftoverNote(left, of: "a removed input"))
     }
 
     // ── mirror_or_pattern ──────────────────────────────────────────────

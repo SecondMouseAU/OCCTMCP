@@ -339,6 +339,8 @@ export async function applyFeature(
           file: targetFile,
           format: "brep",
           color: source.color,
+          roughness: source.roughness,
+          metallic: source.metallic,
           name: source.name,
         });
       }

@@ -14,7 +14,7 @@ import { dirname, join } from "path";
 import { setTimeout as sleep } from "timers/promises";
 import { findById, hasId, sameName } from "./names.js";
 import { manifestPath, outputDir } from "./paths.js";
-import { deleteUnnamed } from "./scene-files.js";
+import { deleteUnnamed, type Leftover } from "./scene-files.js";
 import { pushSnapshot } from "./scene-history.js";
 import { tryLock } from "./script-lock.js";
 
@@ -87,8 +87,11 @@ export function requireUnchanged<S extends Scene>(
   return body;
 }
 
-/** Takes `manifest.lock`, or answers undefined where there is no flock(1) to take it with. */
-async function lockManifest(path: string, waitMs: number): Promise<FileHandle | undefined> {
+/**
+ * Takes `manifest.lock`, or the lock of a sidecar (`zones.lock`, `provenance.lock`, `annotations.lock`,
+ * named `name` in the refusal), or answers undefined where there is no flock(1) to take it with.
+ */
+export async function lockManifest(path: string, waitMs: number, name = "manifest"): Promise<FileHandle | undefined> {
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
@@ -98,7 +101,7 @@ async function lockManifest(path: string, waitMs: number): Promise<FileHandle | 
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw err;
     }
-    if (Date.now() >= deadline) throw new SceneRefusal(`Timed out waiting for the manifest lock ${path}.`);
+    if (Date.now() >= deadline) throw new SceneRefusal(`Timed out waiting for the ${name} lock ${path}.`);
     await sleep(20);
   }
 }
@@ -158,7 +161,7 @@ export async function withSceneLock<M extends Scene>(
 }
 
 /** Writes beside `path` and renames over it, so that a reader never sees half a manifest. */
-function replaceFile(path: string, contents: string): void {
+export function replaceFile(path: string, contents: string): void {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, contents, "utf-8");
@@ -177,7 +180,9 @@ function replaceFile(path: string, contents: string): void {
  * file, and before the lock is let go, so that no writer has taken the name meanwhile: the Swift
  * server's `SceneBodies.add` writes over a file that no body names. A file that a body or graph of
  * the written manifest reads is kept, by where it really is, so a link to it, or a chain of links,
- * counts (`deleteUnnamed`, SecondMouseAU/OCCTMCP#385).
+ * counts (`deleteUnnamed`, SecondMouseAU/OCCTMCP#385). A file that is not inside the scene directory
+ * is never deleted, and one that cannot be deleted stays; `onLeft` is told which, once the change is
+ * made, so that the tool can say so (SecondMouseAU/OCCTMCP#391).
  *
  * With `newScene` a manifest that is not there is made from it, as an import into an empty directory
  * needs. Without it that is a refusal.
@@ -187,7 +192,11 @@ function replaceFile(path: string, contents: string): void {
  */
 export async function updateManifest<M extends Scene>(
   change: (scene: M, drop: (file: string) => void) => void,
-  { lockWaitMs = LOCK_WAIT_MS, newScene }: { lockWaitMs?: number; newScene?: () => M } = {}
+  {
+    lockWaitMs = LOCK_WAIT_MS,
+    newScene,
+    onLeft,
+  }: { lockWaitMs?: number; newScene?: () => M; onLeft?: (left: Leftover[]) => void } = {}
 ): Promise<string | undefined> {
   const path = manifestPath();
   // Before the lock, whose file goes in the same directory.
@@ -212,7 +221,7 @@ export async function updateManifest<M extends Scene>(
     change(scene, (file) => dropped.push(file));
     scene.timestamp = new Date().toISOString();
     replaceFile(path, JSON.stringify(scene, null, 2));
-    deleteUnnamed(scene, dropped);
+    onLeft?.(deleteUnnamed(scene, dropped));
     // Parsed again: `change` has altered `scene`, and the snapshot is of the scene before it.
     if (replaced !== undefined) pushSnapshot(JSON.parse(replaced));
     return undefined;

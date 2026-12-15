@@ -104,7 +104,7 @@ struct MeshZoneToolsTests {
         // zones.json sidecar was written and is resolvable from a fresh registry.
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let reloaded = ZoneRegistry()
-        try await reloaded.loadSidecarIfNeeded(store: ZonesStore(outputDir: outputDir))
+        try await reloaded.refresh(store: ZonesStore(outputDir: outputDir))
         #expect(await reloaded.zones(forBody: "box").count == 6)
     }
 

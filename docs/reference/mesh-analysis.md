@@ -18,9 +18,18 @@ by a server fails the same way until it is mended or deleted: `The zones file <p
 not be read (<reason>). It was not modified. Fix or delete the file to go on.` Which tools stop on it: `segment_mesh_zones` (before it
 segments), `list_zones` and `clear_zones` always; `zone_continuity_sweep` and `fit_primitives` only
 with a `zoneId`, since without one they do not read the table; `detect_mesh_features` goes on, leaves
-out `containingZones` and says so in `warnings` (`containingZones omitted: The zones file ...`). A
-server that has already read the table keeps answering from it. Another program that writes the file
-should hold an `flock` on `zones.lock` while it does.
+out `containingZones` and says so in `warnings` (`containingZones omitted: The zones file ...`).
+Those calls read the file as it is when they start, not a copy from an earlier call
+([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393)): a zone another server recorded since is
+listed, one it removed is not, and a file that was fine and has become unreadable is reported. The
+whole file is parsed once per call, since a zone holds its triangle indices and a scan's table is
+large. Another program that writes the file should hold an `flock` on `zones.lock` while it does.
+
+A zone belongs to a body, so [`remove_body`](scene-mutation.md#remove_body) drops the body's zones
+and [`clear_scene`](scene-mutation.md#clear_scene) all of them, under `zones.lock`, in both servers.
+`segment_mesh_zones` with `registerZones` that finds its source body gone drops that body's zones as
+well, and when it cannot, the reply ends `Warning: the zones of "<bodyId>" were not removed from
+zones.json: ...` after `No zone bodies were registered.`
 
 ## Tools
 

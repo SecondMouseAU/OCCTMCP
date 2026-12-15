@@ -732,15 +732,40 @@ chain, in whatever case the volume stores the names: all of those are kept, by w
 and a link that no body reads through is removed and leaves what it points at. `execute_script`'s
 cleanup of the previous scene follows the same rule, under the same lock hold as the manifest swap.
 
-Both servers give every new body the colour and name its source has when the body is written, so a
-`set_appearance` made while the call ran is in it
-([#386](https://github.com/SecondMouseAU/OCCTMCP/issues/386)). In the Swift server that is
-`transform_body`, `heal_shape` and `apply_feature` to a new body, `mirror_or_pattern`, `boolean_op`
-and the zone bodies `segment_mesh_zones` registers (named `<source name> zone <n>`); it carries the
-roughness and metallic too, which the Node server's new bodies do not have. A source that has gone,
+Neither server deletes a file that is not inside the scene directory, or one of the files the scene
+keeps (`manifest.json`, `annotations.json` and the other sidecars, any file inside `highlight_requests/`,
+and a graph's SQLite export), however a manifest names it
+([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)): a manifest that another program, or
+an older server, wrote can say `"file": "../x.brep"`. Where a file is is the directory its entry is in,
+with links followed and a name looked up as the kernel does, so `sub/../a.brep` is inside, `link/../x.brep`
+is in the parent of what `link` points at, a name through a directory that is not there is nothing, a
+file behind a link to a directory outside is not inside, and a link inside the scene that points outside
+is an entry of the scene, which goes and leaves what it points at. A sidecar is known by its name, in
+any case, or by being the same entry on the volume (a name the volume folds to it, a hard link). The
+body is removed from the manifest all the same, and the answer says which file stayed
+and why, in the same words in both servers, one sentence per file: `Could not remove ../x.brep, a file
+of a removed body: it is not inside the scene directory, so it was left alone.` A file the scene keeps
+reads `it is a file the scene keeps, so it was left alone`, and a delete that the system refuses gives
+its reason (`Permission denied`) in the same sentence. `remove_body`, `clear_scene` and `boolean_op`
+with `removeInputs` (`a removed input`) say it after their own answer, and `execute_script` among the
+run's warnings (`a file of the previous scene`). A file that is already gone is not named, and a file
+that two bodies name is named once. The system's reason is its `strerror` text, which the Node server
+words as the Swift server does for the errors a delete meets (`File name too long`). The Node
+server used to ignore a failed delete without a word.
+
+Both servers give every new body the colour, name, roughness and metallic its source has when the
+body is written, so a `set_appearance` made while the call ran is in it
+([#386](https://github.com/SecondMouseAU/OCCTMCP/issues/386),
+[#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395): the Node server copied the colour and
+name only until then). That is `transform_body`, `heal_shape` and `apply_feature` to a new body,
+`mirror_or_pattern` and `boolean_op` (from its first input) in both servers, and in the Swift server
+the zone bodies `segment_mesh_zones` registers (named `<source name> zone <n>`). A source with no
+roughness or metallic gives the new body none. A source that has gone,
 or has another id because of a `rename_body`, leaves nothing written, as above: the call answers
 `Body not found: <id>` (`segment_mesh_zones` adds `No zone bodies were registered.`, and drops the
-body's zones from `zones.json` again).
+body's zones from `zones.json` again; when it cannot, for a lock it waited for in vain or a
+`zones.json` it cannot read, the reply ends `Warning: the zones of "<id>" were not removed from
+zones.json: ...` ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393))).
 
 The Node server also adds all of a pattern's bodies or none of them.
 

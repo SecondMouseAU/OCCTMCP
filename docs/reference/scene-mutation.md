@@ -25,7 +25,9 @@ writes without the lock on a system with no `flock(1)`.
 
 Delete a single body from the scene by id. Re-emits the manifest and removes the body's BREP file
 from the output directory, unless another body names that file too, in which case it is kept.
-`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule.
+`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule. A file that is not
+inside the scene directory, or is one the scene keeps, is never deleted, whatever the manifest says
+(`"file": "../x.brep"`), and nor is one that the system will not let go.
 
 **Server:** Swift + Node
 
@@ -35,11 +37,27 @@ from the output directory, unless another body names that file too, in which cas
 |------|------|:--------:|-------------|
 | `bodyId` | string | yes | The id of the body to remove. |
 
-**Returns**: Confirmation text, or an error if the body id is not found in the manifest. The Swift
-server also drops the body's record from `provenance.json`, under `provenance.lock`; that is best
-effort, since the body is already gone: a `provenance.json` that cannot be read is left as it is and
-the text ends `Warning: failed to update provenance.json: ...`
-([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
+**Returns**: Confirmation text, or an error if the body id is not found in the manifest. Both
+servers then drop what the body leaves in the sidecars of the output directory
+([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393),
+[#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)), by one rule:
+
+| File | Dropped | Kept |
+|------|---------|------|
+| `provenance.json` | the record kept under the body's id | the record of a body that was made from it, which is that body's |
+| `zones.json` | every zone of the body | the zones of other bodies |
+| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it. A dimension anchored on a point that `pick_surface_point` was given an explicit `id` for stays too: that id names no body, and the point's body is known only to the running server |
+
+Each file is changed under its own lock (`provenance.lock`, `zones.lock`, `annotations.lock`, shared
+with the Swift server), a file that is not there is not made, and a file is written only when a
+record goes. That is best effort, since the body is already gone: a file that is there and cannot
+be read is left as it is, byte for byte, the other files are cleaned all the same, and the text
+ends `Warning: failed to update <name>.json: ...` for each file that was not cleaned. The viewport
+reloads on the manifest, not on these files.
+A file of the body that stayed is named after the confirmation, before these warnings, in both servers, as
+`Could not remove ../x.brep, a file of a removed body: it is not inside the scene directory, so it was left
+alone.` or with the system's reason, such as `Permission denied`
+([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
 
 **Example**
 
@@ -67,9 +85,17 @@ buffer so diffs against earlier states remain available after the reset.
 |------|------|:--------:|-------------|
 | `keepHistory` | boolean | no | If true, keep the compare_versions history ring. Default false. |
 
-**Returns**: Confirmation text listing how many bodies were removed. The Swift server also deletes
-`provenance.json`, unless it cannot be read: then it is left as it is and the text ends `Warning:
-failed to clear provenance.json: ...` ([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
+**Returns**: Confirmation text listing how many bodies were removed. Both servers then drop what
+the bodies leave in the sidecars, by the rule of [`remove_body`](#remove_body) applied to every body
+([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393),
+[#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)): `provenance.json` is deleted, `zones.json`
+keeps no zone, `annotations.json` keeps no dimension and every primitive. A file that cannot be read is
+left as it is and the text ends `Warning: failed to clear <name>.json: ...` for each such file, as
+`remove_body`'s does. What cannot be read is what the Swift server's decoders refuse. The Node server
+checks each record for the fields a decoder needs and their types, not what is inside them (a zone's
+`fit`, a primitive's `params`), so it can edit a file the Swift server would refuse for something
+deeper; it writes back what it read, so it loses nothing it does not understand. Each file that stayed is named after the confirmation, before these warnings, in the same way as for
+`remove_body` ([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
 
 **Example**
 

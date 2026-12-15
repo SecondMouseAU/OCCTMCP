@@ -1158,7 +1158,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "remove_body",
             description:
-                "Delete a body from the current scene by id. Removes the body's BREP file from the output directory, unless another body names it, and re-emits the manifest (triggers viewport reload).",
+                "Delete a body from the current scene by id. Removes the body's BREP file from the output directory, unless another body names it, and re-emits the manifest (triggers viewport reload). Also drops the body's records from provenance.json, zones.json and annotations.json.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1174,7 +1174,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "clear_scene",
             description:
-                "Remove every body from the current scene. Optionally preserves the compare_versions history ring buffer.",
+                "Remove every body from the current scene, with the records they left in provenance.json, zones.json and annotations.json. Optionally preserves the compare_versions history ring buffer.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

@@ -2,9 +2,11 @@
 // (SecondMouseAU/OCCTMCP#384).
 //
 // The tools that take such a path are found by walking the catalog, so that a new one that takes an
-// output path and does not claim it fails here: every path-like input of every tool is listed
-// below as an input, an output or not a path, and every output is called with each file of the
-// scene, by its name and through a symlink, and must refuse it and change nothing.
+// output path and does not claim it fails here. The walk reads every string a tool's input schema
+// can take, at any depth (an object, an array, a union, a `$ref`) and under any name, and every one
+// is listed below as an input path, an output path, an identifier or not a path, with the reason for
+// the last (SecondMouseAU/OCCTMCP#394). Every output is called with each file of the scene, by its
+// name and through a symlink, and must refuse it and change nothing.
 
 import Foundation
 import MCP
@@ -113,6 +115,117 @@ struct OutputScene: Sendable {
     }
 }
 
+/// The strings an input schema can take, at any depth and under any name (SecondMouseAU/OCCTMCP#394).
+enum SchemaStrings {
+    /// String formats that fix what a value is, so that it is no path.
+    static let fixedFormats: Set<String> = [
+        "date", "date-time", "time", "duration", "email", "uuid", "ipv4", "ipv6", "hostname",
+    ]
+
+    /// Every string that `root` can take, as `leaf: schema`.
+    ///
+    /// A leaf is spelled as a path into the input: `a.b` for the member `b` of `a`, `a[]` for each
+    /// item of the array `a`, and `a{}` for the value of any other member of `a`. A union (`anyOf`,
+    /// `oneOf`, `allOf`) or a `$ref` adds nothing to it. A value the schema does not describe at all
+    /// can be a string, so it is a leaf too, and so is a member of an object that does not say it
+    /// takes no other and an item of an array that does not say what it holds. An enum, a constant
+    /// or a value of a fixed format is not one. The Node test's `stringLeaves` reads schemas the
+    /// same way.
+    static func leaves(of root: Value) -> [String: Value] {
+        var found: [String: Value] = [:]
+        let keywords = [
+            "type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf", "properties", "items",
+            "prefixItems", "patternProperties", "additionalProperties", "unevaluatedProperties",
+            "dependentSchemas", "additionalItems", "unevaluatedItems", "contains", "not", "if",
+        ]
+        func resolve(_ ref: String) -> Value? {
+            var current: Value? = root
+            for part in ref.drop(while: { $0 == "#" }).split(separator: "/") {
+                // RFC 6901: `~1` is `/` and `~0` is `~`, in that order.
+                let key = String(part).replacingOccurrences(of: "~1", with: "/")
+                    .replacingOccurrences(of: "~0", with: "~")
+                current = current?.objectValue?[key]
+            }
+            return current
+        }
+        func visit(_ schema: Value, _ path: String, _ refs: [String]) {
+            switch schema {
+            case .bool(let allowed):
+                if allowed { found[path] = schema }
+            case .object(let fields):
+                if keywords.allSatisfy({ fields[$0] == nil }) {
+                    found[path] = schema
+                    return
+                }
+                if let ref = fields["$ref"]?.stringValue, !refs.contains(ref),
+                    let target = resolve(ref)
+                {
+                    visit(target, path, refs + [ref])
+                }
+                for key in ["anyOf", "oneOf", "allOf"] {
+                    for branch in fields[key]?.arrayValue ?? [] { visit(branch, path, refs) }
+                }
+                for key in ["if", "then", "else"] {
+                    if let branch = fields[key] { visit(branch, path, refs) }
+                }
+                let types: [String]
+                if let type = fields["type"]?.stringValue {
+                    types = [type]
+                } else {
+                    types = fields["type"]?.arrayValue?.compactMap(\.stringValue) ?? []
+                }
+                if types.contains("string"), fields["enum"] == nil, fields["const"] == nil,
+                    !fixedFormats.contains(fields["format"]?.stringValue ?? "")
+                {
+                    found[path] = schema
+                }
+                for (name, member) in fields["properties"]?.objectValue ?? [:] {
+                    visit(member, path.isEmpty ? name : "\(path).\(name)", refs)
+                }
+                for member in fields["patternProperties"]?.objectValue?.values.map({ $0 }) ?? [] {
+                    visit(member, "\(path){}", refs)
+                }
+                // Another member of the object takes what `additionalProperties` says, or anything
+                // if it is not said: a schema that lists members, or says it is an object, and does
+                // not close it.
+                if fields["additionalProperties"] != .bool(false),
+                    types.contains("object") || fields["properties"] != nil
+                        || fields["additionalProperties"] != nil
+                {
+                    visit(fields["additionalProperties"] ?? .bool(true), "\(path){}", refs)
+                }
+                // What an object holds that the keywords above did not name takes
+                // `unevaluatedProperties`.
+                if let other = fields["unevaluatedProperties"], other != .bool(false) {
+                    visit(other, "\(path){}", refs)
+                }
+                for member in fields["dependentSchemas"]?.objectValue?.values.map({ $0 }) ?? [] {
+                    visit(member, path, refs)
+                }
+                if let items = fields["items"] {
+                    for member in items.arrayValue ?? [items] { visit(member, "\(path)[]", refs) }
+                }
+                for member in fields["prefixItems"]?.arrayValue ?? [] {
+                    visit(member, "\(path)[]", refs)
+                }
+                for key in ["additionalItems", "unevaluatedItems", "contains"] {
+                    if let member = fields[key] { visit(member, "\(path)[]", refs) }
+                }
+                // An array that does not say what it holds holds anything.
+                if types.contains("array"), fields["items"] == nil, fields["prefixItems"] == nil,
+                    fields["contains"] == nil
+                {
+                    visit(.bool(true), "\(path)[]", refs)
+                }
+            default:
+                return
+            }
+        }
+        visit(root, "", [])
+        return found
+    }
+}
+
 @Suite("A tool that writes to a path its caller names (SecondMouseAU/OCCTMCP#384)", .serialized)
 struct CallerOutputTests {
 
@@ -129,12 +242,113 @@ struct CallerOutputTests {
         "import_file": ["inputPath"], "reconstruct_import_session": ["path"],
     ]
 
-    /// Inputs that look like a path and are not one.
-    static let notPaths: [String: Set<String>] = [
-        "apply_feature": ["outputBodyId"], "transform_body": ["outputBodyId"],
-        "boolean_op": ["outputBodyId"], "mirror_or_pattern": ["outputBodyId", "outputBodyIdPrefix"],
-        "heal_shape": ["outputBodyId"], "import_file": ["idPrefix"],
-        "find_correspondences": ["targetBodyId"], "highlight_selection": ["target"],
+    /// Strings that are the id of a body of the scene, of a session or of a zone, or the start of
+    /// one, by the name they have in every tool that takes them. `outputBodyId` looks like a path to
+    /// a reader of the names, and is not one. A name is a leaf as `SchemaStrings` spells it:
+    /// `bodyIds[]` is each member of the array `bodyIds`.
+    static let identifierNames: Set<String> = [
+        "bodyId", "bodyIds[]", "fromBodyId", "toBodyId", "aBodyId", "bBodyId", "newBodyId",
+        "outputBodyId", "referenceBodyId", "sessionId", "zoneId", "node", "id",
+    ]
+
+    /// Identifiers that only some tools have, or that are not an id of a body as such: the id of a
+    /// primitive, a cluster or a selection, a node of a graph, and a selectionId by anchor.
+    static let identifiers: [String: Set<String>] = [
+        "import_file": ["idPrefix"], "mirror_or_pattern": ["outputBodyIdPrefix"],
+        "add_dimension": ["anchors{}"],
+        "find_correspondences": ["sourceSelectionIds[]", "targetBodyId"],
+        "overlay_render": ["meshBodyId", "solidBodyId"],
+        "reconstruct_confirm_instances": ["clusterId", "nodes[]"],
+        "remap_selection": ["selectionIds[]"],
+        "show_bounding_box": ["primitiveId"],
+    ]
+
+    /// What a render tool reads of its `options`: the camera, the size and the background, by name.
+    private static let pictureOptions = "how the picture is framed: names and numbers, read by name"
+
+    /// Strings that are neither a path nor an id, with why: an enum or a value of a fixed format is
+    /// not one (the walk passes those over on its own), and the rest is said here. A value that a tool
+    /// takes of any shape, which the schema does not describe, is `leaf{}`; the reason says what the
+    /// tool reads of it.
+    static let notPaths: [String: [String: String]] = [
+        "add_dimension": ["label": "text shown beside the dimension"],
+        "add_scene_primitive": [
+            "params{}": "the numbers, points and colours of the primitive, read by name"
+        ],
+        "apply_feature": [
+            "feature{}":
+                "the fields of a feature: numbers, points, and the ids of other features (`hole_ref`, `left`)"
+        ],
+        "compute_metrics": [
+            "metrics[]": "the name of a metric, `volume`, `surfaceArea`, `centerOfMass` and so on"
+        ],
+        "detect_mesh_features": ["options{}": pictureOptions],
+        "execute_script": [
+            "code": "Swift source, which a script may write files from; no tool reads it as a file name",
+            "description": "a short label of what the script makes",
+        ],
+        "find_correspondences": [
+            "transform{}": "the numbers and vectors of the transform, read by name",
+            "transform.steps[]{}": "a step of a compound transform: a transform, read by name",
+        ],
+        "fit_primitives": ["options{}": pictureOptions],
+        "generate_drawing": [
+            "spec{}":
+                "a DrawingSpec; its `shape` and `output` paths are the command line's, and the library does not read them"
+        ],
+        "get_api_reference": [
+            "category": "a topic, `mcp_tools` or `script`, or the name of a part of the OCCT API",
+            "tool": "the name of a tool",
+            "tool[]": "the name of a tool",
+        ],
+        "graph_ml": ["description": "text written into the exported graph"],
+        "highlight_selection": [
+            "label": "text shown beside the marker, 1 to 80 characters",
+            "question": "text the viewport host shows with the highlight",
+        ],
+        "list_drawing_dimensions": [
+            "kinds[]": "a kind of dimension, `linear`, `radius` and so on",
+            "layers[]": "the name of a layer of the drawing",
+        ],
+        "list_drawing_entities": ["layers[]": "the name of a layer of the drawing"],
+        "measure_distance": [
+            "from": "a selectionId, or a reference to a face or an edge of a body such as `face[2]`",
+            "to": "a selectionId, or a reference to a face or an edge of a body such as `face[2]`",
+        ],
+        "measure_drawing": [
+            "a": "an entity of the drawing, `e12`; the other branch of the union is a point",
+            "b": "an entity of the drawing, `e12`; the other branch of the union is a point",
+        ],
+        "mesh_curvature": ["options{}": pictureOptions],
+        "mirror_or_pattern": ["params{}": "the numbers and vectors of the pattern, read by name"],
+        "overlay_render": ["options{}": pictureOptions],
+        "pick_surface_point": ["options{}": pictureOptions],
+        "query_topology": [
+            "filter{}": "what a face, edge or vertex is compared with: a type, an area, a length"
+        ],
+        "reconstruct_force_fit": [
+            "surfaceType": "a surface type, `plane`, `cylinder`, `cone`, `sphere` or `torus`"
+        ],
+        "render_preview": [
+            "options.background": "a colour, or `light`, `dark` or `transparent`",
+            "options{}": pictureOptions,
+        ],
+        "segment_mesh_zones": ["options{}": pictureOptions],
+        "select_topology": [
+            "filter{}": "what a face, edge or vertex is compared with: a type, an area, a length"
+        ],
+        "set_appearance": ["name": "a display name"],
+        "set_assembly_metadata": [
+            "metadata{}": "the members it names, each text or a number, read by name",
+            "metadata.title": "text stored in the file",
+            "metadata.drawnBy": "text stored in the file",
+            "metadata.material": "text stored in the file",
+            "metadata.revision": "text stored in the file",
+            "metadata.partNumber": "text stored in the file",
+            "metadata.customAttrs{}": "text stored in the file",
+        ],
+        "signed_deviation_heatmap": ["options{}": pictureOptions],
+        "zone_continuity_sweep": ["options{}": pictureOptions],
     ]
 
     /// Inputs that go with an output: `imagePrefix` names the pictures inside `outputDir`.
@@ -244,55 +458,267 @@ struct CallerOutputTests {
 
     // MARK: - The walk
 
-    @Test("every path-like input of every tool is listed here as an input, an output or neither")
-    func everyInputIsListed() {
-        var unlisted: [String] = []
-        for tool in catalogTools() {
-            let properties = tool.inputSchema.objectValue?["properties"]?.objectValue ?? [:]
-            for (property, schema) in properties
-            where property.range(
-                of: "path|file|dir|output|prefix|dest|target|save|write|export",
-                options: [.regularExpression, .caseInsensitive]) != nil
-                // A number or a flag names no file (`targetReduction`).
-                && !["number", "integer", "boolean"].contains(
-                    schema.objectValue?["type"]?.stringValue)
-            {
-                let listed =
-                    Self.inputs[tool.name]?.contains(property) == true
-                    || Self.notPaths[tool.name]?.contains(property) == true
-                    || Self.companions[tool.name]?.contains(property) == true
-                    || Self.outputs.contains { $0.tool == tool.name && $0.property == property }
-                if !listed { unlisted.append("\(tool.name).\(property)") }
-            }
+    /// What `leaf` of `tool` is listed as, nil when it is not listed.
+    static func listedAs(_ tool: String, _ leaf: String) -> String? {
+        if inputs[tool]?.contains(leaf) == true { return "an input path" }
+        if outputs.contains(where: { $0.tool == tool && $0.property == leaf }) {
+            return "an output path"
         }
-        // An input that names a file the tool writes goes through CallerOutput (and is a row of
-        // `outputs` here); one that is only read is listed in `inputs`.
-        #expect(unlisted.sorted() == [], "an output path no test walks")
+        if companions[tool]?.contains(leaf) == true { return "part of an output path" }
+        if identifierNames.contains(leaf) || identifiers[tool]?.contains(leaf) == true {
+            return "an identifier"
+        }
+        if notPaths[tool]?[leaf] != nil { return "not a path" }
+        return nil
     }
 
-    @Test("every input listed here is one that a tool has")
-    func listedInputsExist() {
-        let catalog = Dictionary(
-            uniqueKeysWithValues: catalogTools().map {
-                (
-                    $0.name,
-                    Set(
-                        $0.inputSchema.objectValue?["properties"]?.objectValue?.keys.map { $0 }
-                            ?? [])
-                )
+    /// `tool.leaf` of every string of `tools` that is not listed.
+    static func unlisted(_ tools: [Tool]) -> [String] {
+        tools.flatMap { tool in
+            SchemaStrings.leaves(of: tool.inputSchema).keys
+                .filter { listedAs(tool.name, $0) == nil }
+                .map { "\(tool.name).\($0)" }
+        }.sorted()
+    }
+
+    @Test("every string of every tool is listed: an input path, an output path, an identifier or no path")
+    func everyStringIsListed() {
+        // An input that names a file the tool writes goes through CallerOutput (and is a row of
+        // `outputs` here); one that is only read is listed in `inputs`; an id is in `identifierNames`
+        // or `identifiers`; anything else is in `notPaths` with the reason it is no file.
+        #expect(Self.unlisted(catalogTools()) == [], "a string no test classifies")
+    }
+
+    // MARK: The walk sees what it is meant to see
+
+    private func tool(_ name: String) throws -> Tool {
+        try #require(catalogTools().first { $0.name == name })
+    }
+
+    /// `export_scene` with `members` added to its input.
+    private func withInput(_ members: [String: Value]) throws -> Tool {
+        let tool = try tool("export_scene")
+        var schema = try #require(tool.inputSchema.objectValue)
+        var properties = try #require(schema["properties"]?.objectValue)
+        for (name, member) in members { properties[name] = member }
+        schema["properties"] = .object(properties)
+        return Tool(name: tool.name, description: tool.description, inputSchema: .object(schema))
+    }
+
+    /// An object that takes the members it names and no other.
+    private func object(_ properties: [String: Value]) -> Value {
+        .object([
+            "type": "object", "properties": .object(properties),
+            "additionalProperties": .bool(false),
+        ])
+    }
+
+    private let string: Value = .object(["type": "string"])
+
+    @Test("a string under a name nothing about a file is seen")
+    func unusualName() throws {
+        #expect(Self.unlisted([try withInput(["blob": string])]) == ["export_scene.blob"])
+    }
+
+    @Test("a string in an array of objects, an object or an array of arrays is seen")
+    func nested() throws {
+        let objects: Value = .object(["type": "array", "items": object(["where": string])])
+        #expect(
+            Self.unlisted([try withInput(["extras": objects])]) == ["export_scene.extras[].where"])
+        let inner = object(["inner": object(["x": string])])
+        #expect(
+            Self.unlisted([try withInput(["extras": inner])]) == ["export_scene.extras.inner.x"])
+        let arrays: Value = .object([
+            "type": "array", "items": .object(["type": "array", "items": string]),
+        ])
+        #expect(Self.unlisted([try withInput(["extras": arrays])]) == ["export_scene.extras[][]"])
+    }
+
+    @Test("a string in a branch of a union is seen", arguments: ["anyOf", "oneOf", "allOf"])
+    func inAUnion(union: String) throws {
+        let branches: Value = .array([.object(["type": "number"]), object(["where": string])])
+        let extras: Value = .object([union: branches])
+        #expect(Self.unlisted([try withInput(["extras": extras])]) == ["export_scene.extras.where"])
+    }
+
+    @Test("a string behind a $ref, and in a $ref that refers to itself, is seen")
+    func behindARef() throws {
+        let node = object(["label": string, "next": .object(["$ref": "#/$defs/node"])])
+        let tool = try withInput(["extras": .object(["$ref": "#/$defs/node"])])
+        var schema = try #require(tool.inputSchema.objectValue)
+        schema["$defs"] = .object(["node": node])
+        let copy = Tool(
+            name: tool.name, description: tool.description, inputSchema: .object(schema))
+        #expect(Self.unlisted([copy]) == ["export_scene.extras.label"])
+    }
+
+    @Test("a string behind a $ref to a name that holds a slash or a tilde is seen (RFC 6901)")
+    func behindAnEscapedRef() throws {
+        let tool = try withInput(["extras": .object(["$ref": "#/$defs/a~1b~0c"])])
+        var schema = try #require(tool.inputSchema.objectValue)
+        schema["$defs"] = .object(["a/b~c": object(["label": string])])
+        let copy = Tool(
+            name: tool.name, description: tool.description, inputSchema: .object(schema))
+        #expect(Self.unlisted([copy]) == ["export_scene.extras.label"])
+    }
+
+    @Test("a string that is the value of a member that is not named is seen")
+    func unnamedMembers() throws {
+        let byName: Value = .object(["type": "object", "additionalProperties": string])
+        #expect(Self.unlisted([try withInput(["byName": byName])]) == ["export_scene.byName{}"])
+        // A value the schema does not describe can be a string, and so can what an open object holds.
+        let anything = try withInput(["anything": .object([:])])
+        #expect(Self.unlisted([anything]) == ["export_scene.anything"])
+        let open: Value = .object(["type": "object", "properties": .object([:])])
+        #expect(Self.unlisted([try withInput(["open": open])]) == ["export_scene.open{}"])
+        let bare: Value = .object(["type": "object"])
+        #expect(Self.unlisted([try withInput(["bare": bare])]) == ["export_scene.bare{}"])
+    }
+
+    @Test("a string in an array that does not say what it holds is seen")
+    func untypedArray() throws {
+        let paths: Value = .object(["type": "array"])
+        #expect(Self.unlisted([try withInput(["paths": paths])]) == ["export_scene.paths[]"])
+    }
+
+    @Test("a string is seen by each keyword that says what a member, an item or an other value is")
+    func eachKeyword() throws {
+        let number: Value = .object(["type": "number"])
+        let pattern: Value = .object([
+            "type": "object", "patternProperties": .object(["^x": string]),
+            "additionalProperties": .bool(false),
+        ])
+        let prefix: Value = .object([
+            "type": "array", "prefixItems": .array([string, number]), "items": .bool(false),
+        ])
+        let tuple: Value = .object(["type": "array", "items": .array([string, number])])
+        let contains: Value = .object(["type": "array", "items": number, "contains": string])
+        let additional: Value = .object([
+            "type": "array", "items": .array([number]), "additionalItems": string,
+        ])
+        let unevaluatedItems: Value = .object([
+            "type": "array", "prefixItems": .array([number]), "items": .bool(false),
+            "unevaluatedItems": string,
+        ])
+        let unevaluated: Value = .object([
+            "type": "object", "properties": .object([:]), "additionalProperties": .bool(false),
+            "unevaluatedProperties": string,
+        ])
+        let dependent: Value = .object([
+            "type": "object", "properties": .object([:]), "additionalProperties": .bool(false),
+            "dependentSchemas": .object(["a": object(["where": string])]),
+        ])
+        let branches: Value = .object([
+            "if": .object(["const": "x"]), "then": object(["yes": string]),
+            "else": object(["no": string]),
+        ])
+        let members: [String: Value] = [
+            "patternProperties": pattern, "prefixItems": prefix, "tupleItems": tuple,
+            "contains": contains, "additionalItems": additional,
+            "unevaluatedItems": unevaluatedItems, "unevaluatedProperties": unevaluated,
+            "dependentSchemas": dependent, "branches": branches,
+        ]
+        #expect(
+            Self.unlisted([try withInput(members)]) == [
+                "export_scene.additionalItems[]", "export_scene.branches.no",
+                "export_scene.branches.yes", "export_scene.contains[]",
+                "export_scene.dependentSchemas.where", "export_scene.patternProperties{}",
+                "export_scene.prefixItems[]", "export_scene.tupleItems[]",
+                "export_scene.unevaluatedItems[]", "export_scene.unevaluatedProperties{}",
+            ])
+    }
+
+    @Test("a string that may also be null is seen")
+    func maybeNull() throws {
+        let maybe: Value = .object(["type": .array(["string", "null"])])
+        #expect(Self.unlisted([try withInput(["maybe": maybe])]) == ["export_scene.maybe"])
+    }
+
+    @Test("an enum, a constant, a number and an object that takes no other member are not strings")
+    func notStrings() throws {
+        let fixed: [String: Value] = [
+            "mode": .object(["type": "string", "enum": .array(["a", "b"])]),
+            "always": .object(["const": "x"]),
+            "count": .object(["type": "integer"]),
+            "when": .object(["type": "string", "format": "date-time"]),
+            "shut": object([:]),
+        ]
+        #expect(Self.unlisted([try withInput(fixed)]) == [])
+    }
+
+    @Test("a tool that is not in the catalog is walked all the same")
+    func madeUpTool() {
+        let made = Tool(
+            name: "made_up", description: "", inputSchema: object(["target": string]))
+        #expect(Self.unlisted([made]) == ["made_up.target"])
+    }
+
+    @Test("the walk reads the strings of the real catalog at every depth")
+    func readsTheCatalog() {
+        let seen = Set(
+            catalogTools().flatMap { tool in
+                SchemaStrings.leaves(of: tool.inputSchema).keys.map { "\(tool.name).\($0)" }
             })
-        for (table, rows) in [
-            ("inputs", Self.inputs), ("notPaths", Self.notPaths), ("companions", Self.companions),
-        ] {
+        // One of each way a string can sit in a schema.
+        let expected: Set<String> = [
+            "export_scene.outputPath",  // a member of the input
+            "export_scene.bodyIds[]",  // an item of an array
+            "render_preview.options.background",  // a member of an object
+            "set_assembly_metadata.metadata.title",
+            "set_assembly_metadata.metadata.customAttrs{}",  // the value of any member
+            "add_dimension.anchors{}",
+            "render_preview.options{}",  // what an open object holds
+            "measure_drawing.a",  // a branch of a union
+            "get_api_reference.tool[]",  // an array in a branch of a union
+        ]
+        #expect(expected.subtracting(seen) == [], "the walk did not find these")
+    }
+
+    @Test("every string listed here is one that a tool has, listed once, and the rest has a reason")
+    func listedStringsExist() {
+        let leaves = Dictionary(
+            uniqueKeysWithValues: catalogTools().map {
+                ($0.name, Set(SchemaStrings.leaves(of: $0.inputSchema).keys))
+            })
+        var listed: [String] = []
+        let tables: [(String, [String: Set<String>])] = [
+            ("inputs", Self.inputs), ("identifiers", Self.identifiers),
+            ("companions", Self.companions),
+            ("notPaths", Self.notPaths.mapValues { Set($0.keys) }),
+            (
+                "outputs",
+                Dictionary(grouping: Self.outputs, by: \.tool).mapValues { Set($0.map(\.property)) }
+            ),
+        ]
+        for (table, rows) in tables {
             for (tool, properties) in rows {
                 for property in properties {
                     #expect(
-                        catalog[tool]?.contains(property) == true, "\(table): \(tool).\(property)")
+                        leaves[tool]?.contains(property) == true,
+                        "\(table): \(tool) has no string \(property)")
+                    listed.append("\(tool).\(property)")
                 }
             }
         }
-        for row in Self.outputs {
-            #expect(catalog[row.tool]?.contains(row.property) == true, "\(row)")
+        #expect(
+            Dictionary(grouping: listed, by: { $0 }).filter { $0.value.count > 1 }.keys.sorted()
+                == [], "a string is listed as more than one thing")
+        for name in Self.identifierNames {
+            #expect(
+                leaves.values.contains { $0.contains(name) },
+                "identifierNames: no tool has \(name)")
+        }
+        for (tool, names) in Self.identifiers {
+            #expect(
+                names.isDisjoint(with: Self.identifierNames),
+                "identifiers: \(tool) repeats a name of identifierNames")
+        }
+        for (tool, rows) in Self.notPaths {
+            for (leaf, reason) in rows {
+                #expect(
+                    !reason.trimmingCharacters(in: .whitespaces).isEmpty,
+                    "\(tool).\(leaf) has no reason")
+            }
         }
     }
 

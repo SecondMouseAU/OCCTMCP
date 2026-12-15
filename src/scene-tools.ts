@@ -9,6 +9,8 @@ import { limitedExec } from "./limited-exec.js";
 import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { idRefusal } from "./id-arguments.js";
 import { hasId, idKey, sameName } from "./names.js";
+import { leftoverNote, type Leftover } from "./scene-files.js";
+import { dropSidecarRecords } from "./scene-sidecars.js";
 import { clearHistory, history } from "./scene-history.js";
 
 export { clearHistory, snapshotScene } from "./scene-history.js";
@@ -60,33 +62,41 @@ function text(t: string): ToolResult {
 export async function removeBody(bodyId: string): Promise<ToolResult> {
   let file = "";
   let remaining = 0;
+  let left: Leftover[] = [];
   const refusal = await updateManifest<Manifest>((now, drop) => {
     const body = requireBody(now, bodyId);
     now.bodies.splice(now.bodies.indexOf(body), 1);
     drop(body.file);
     file = body.file;
     remaining = now.bodies.length;
-  });
+  }, { onLeft: (stayed) => (left = stayed) });
   if (refusal !== undefined) return text(refusal);
 
-  return text(`Removed body "${bodyId}" (file: ${file}). Remaining: ${remaining}.`);
+  // What the body leaves in the sidecars goes too, once the manifest, which is the scene, has changed
+  // (#393, #395): a file that cannot be changed is a warning, as in the Swift server.
+  const warnings = await dropSidecarRecords(bodyId);
+  const kept = leftoverNote(left, "a removed body");
+  return text(`Removed body "${bodyId}" (file: ${file}). Remaining: ${remaining}.${kept}${warnings}`);
 }
 
 // ── clear_scene ─────────────────────────────────────────────────────────────
 
 export async function clearScene(keepHistory: boolean): Promise<ToolResult> {
   let removedCount = 0;
+  let left: Leftover[] = [];
   const refusal = await updateManifest<Manifest>((now, drop) => {
     removedCount = now.bodies.length;
     for (const body of now.bodies) drop(body.file);
     now.bodies = [];
     now.description = "(cleared)";
-  });
+  }, { onLeft: (stayed) => (left = stayed) });
   if (refusal !== undefined) return text(refusal);
 
+  const warnings = await dropSidecarRecords(undefined);
   if (!keepHistory) clearHistory();
 
-  return text(`Cleared ${removedCount} bodies from scene.${keepHistory ? "" : " History reset."}`);
+  const kept = leftoverNote(left, "a removed body");
+  return text(`Cleared ${removedCount} bodies from scene.${keepHistory ? "" : " History reset."}${kept}${warnings}`);
 }
 
 // ── rename_body ─────────────────────────────────────────────────────────────

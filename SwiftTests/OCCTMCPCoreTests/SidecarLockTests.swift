@@ -86,7 +86,7 @@ struct SidecarLockTests {
     }
 
     /// Another writer's hold on the lock at `path`, until `body` returns.
-    private func holdingLock<T>(_ path: String, _ body: () async throws -> T) async throws -> T {
+    func holdingLock<T>(_ path: String, _ body: () async throws -> T) async throws -> T {
         let descriptor = open(path, O_RDWR | O_CREAT, 0o644)
         try #require(descriptor >= 0)
         defer { close(descriptor) }
@@ -210,7 +210,7 @@ struct SidecarLockTests {
         let fixture = try await fixture()
         defer { fixture.remove() }
         let first = ZoneRegistry()
-        try await first.loadSidecarIfNeeded(store: fixture.zones)
+        try await first.refresh(store: fixture.zones)
         // Another server records after the first one read the file.
         try await ZoneRegistry().recordBatch([Self.record("theirs", 0)], store: fixture.zones)
 
@@ -350,7 +350,7 @@ struct SidecarLockTests {
         let registry = ZoneRegistry()
 
         await #expect(throws: SidecarError.self) {
-            try await registry.loadSidecarIfNeeded(store: fixture.zones)
+            try await registry.refresh(store: fixture.zones)
         }
         await #expect(throws: SidecarError.self) {
             try await registry.recordBatch([Self.record("made", 0)], store: fixture.zones)
@@ -365,7 +365,7 @@ struct SidecarLockTests {
 
         // The file is mended: the next call reads it, which the refused one did not mark as read.
         try good.write(to: URL(fileURLWithPath: fixture.zones.path))
-        try await registry.loadSidecarIfNeeded(store: fixture.zones)
+        try await registry.refresh(store: fixture.zones)
         #expect(await registry.zone("zone:seed#0") != nil)
     }
 
@@ -561,7 +561,7 @@ struct SidecarLockTests {
         try await registry.recordBatch([Self.record("a", 0)], store: fixture.zones)
 
         let reloaded = ZoneRegistry()
-        try await reloaded.loadSidecarIfNeeded(store: fixture.zones)
+        try await reloaded.refresh(store: fixture.zones)
 
         #expect(await reloaded.all().map(\.zoneId) == ["zone:a#0", "zone:seed#0"])
         let zone = try #require(await reloaded.zone("zone:a#0"))
