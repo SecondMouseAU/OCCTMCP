@@ -135,6 +135,9 @@ public enum FeatureTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        // Calls that edit one file run one at a time, so each starts from the last result (#362).
+        let turn = await BodyFileTurn.take(bodyId: bodyId, store: store)
+        defer { turn.end() }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
@@ -147,13 +150,19 @@ public enum FeatureTools {
             return .init("BREP file missing: \(inputPath)", isError: true)
         }
 
+        let isInPlace = outputBodyId == nil || outputBodyId == bodyId
+        let edit: BodyFileEdit?
         let lineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
         do {
+            edit =
+                isInPlace
+                ? try BodyFileEdit(bodyId: bodyId, file: body.file, outputDir: outputDir) : nil
             lineage = try await HistoryRegistry.shared.currentEditInput(
                 bodyId: bodyId, path: inputPath)
         } catch {
             return .init("Failed to load BREP: \(error)", isError: true)
         }
+        defer { edit?.discard() }
         let inputShape = lineage.shape
 
         guard var fields = feature.objectValue, let kind = fields["kind"]?.stringValue else {
@@ -194,7 +203,6 @@ public enum FeatureTools {
             return .init("FeatureReconstructor produced no shape.", isError: true)
         }
 
-        let isInPlace = outputBodyId == nil || outputBodyId == bodyId
         if !isInPlace, let id = outputBodyId, manifest.bodies.contains(where: { $0.id == id }) {
             return .init("Output body id \"\(id)\" already exists.", isError: true)
         }
@@ -203,12 +211,49 @@ public enum FeatureTools {
             ? inputPath
             : "\(outputDir)/applied-\(outputBodyId!)-\(ConstructionTools.shortUUID()).brep"
         do {
-            try Exporter.writeBREP(shape: outputShape, to: URL(fileURLWithPath: outputPath))
+            try Exporter.writeBREP(
+                shape: outputShape, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
         } catch {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
         await history.snapshot(store: store)
+
+        var published: HistoryRegistry.FileFingerprint?
+        var unrecorded: Error?
+        do {
+            try store.update { current in
+                let current = try current.requiringScene()
+                if current.body(withId: bodyId) == nil {
+                    throw ManifestError.bodyNotFound(bodyId)
+                }
+                // In place, the manifest's content is unchanged: the write bumps the timestamp so
+                // the watcher reloads.
+                guard !isInPlace, let newId = outputBodyId else {
+                    published = try edit?.publish(into: current)
+                    return current
+                }
+                if current.bodies.contains(where: { $0.id == newId }) {
+                    throw ManifestError.bodyIdTaken(newId)
+                }
+                return current.replacing(
+                    bodies: current.bodies + [
+                        BodyDescriptor(
+                            id: newId,
+                            file: (outputPath as NSString).lastPathComponent,
+                            format: body.format,
+                            name: body.name,
+                            color: body.color,
+                            roughness: body.roughness,
+                            metallic: body.metallic
+                        )
+                    ])
+            }
+        } catch {
+            // The file is replaced before the manifest is written, so history still follows it.
+            guard published != nil else { return .manifestFailure(error) }
+            unrecorded = error
+        }
 
         // Per-feature history (#90/#93): absorb into the source body's
         // retained graph. Only one feature is submitted per apply_feature
@@ -227,9 +272,10 @@ public enum FeatureTools {
         // own disposable graph, as it did pre-retention).
         let mutatedBodyId = (isInPlace || outputBodyId == nil) ? bodyId : outputBodyId!
         let refs = result.histories.sorted { $0.key < $1.key }.map(\.value)
+        let fingerprint = published ?? HistoryRegistry.fingerprint(atPath: outputPath)
         if refs.isEmpty {
             await HistoryRegistry.shared.commit(
-                bodyId: mutatedBodyId, path: outputPath, output: outputShape,
+                bodyId: mutatedBodyId, fingerprint: fingerprint, output: outputShape,
                 ref: nil, from: nil, operationName: "apply_feature"
             )
         } else {
@@ -247,39 +293,11 @@ public enum FeatureTools {
                 chain = (current.graph, newRoot)
             }
             await HistoryRegistry.shared.commit(
-                bodyId: mutatedBodyId, path: outputPath, output: outputShape,
+                bodyId: mutatedBodyId, fingerprint: fingerprint, output: outputShape,
                 ref: refs.last, from: chain, operationName: "apply_feature"
             )
         }
-
-        do {
-            try store.update { current in
-                let current = try current.requiringScene()
-                if current.body(withId: bodyId) == nil {
-                    throw ManifestError.bodyNotFound(bodyId)
-                }
-                // In place, the body file is unchanged: the write bumps the timestamp so the
-                // watcher reloads.
-                guard !isInPlace, let newId = outputBodyId else { return current }
-                if current.bodies.contains(where: { $0.id == newId }) {
-                    throw ManifestError.bodyIdTaken(newId)
-                }
-                return current.replacing(
-                    bodies: current.bodies + [
-                        BodyDescriptor(
-                            id: newId,
-                            file: (outputPath as NSString).lastPathComponent,
-                            format: body.format,
-                            name: body.name,
-                            color: body.color,
-                            roughness: body.roughness,
-                            metallic: body.metallic
-                        )
-                    ])
-            }
-        } catch {
-            return .manifestFailure(error)
-        }
+        if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
 
         return IntrospectionTools.encode(
             ApplyReport(

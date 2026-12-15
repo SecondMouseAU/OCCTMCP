@@ -6,13 +6,14 @@
 import { readFile } from "fs/promises";
 import { existsSync } from "fs";
 import { manifestPath } from "./paths.js";
+import type { Manifest } from "./scene-tools.js";
 
 const MAX_SNAPSHOTS = 10;
 
 /** Earlier scenes, oldest first, as their manifests held them. */
-export const history: object[] = [];
+export const history: Manifest[] = [];
 
-export function pushSnapshot(m: object): void {
+export function pushSnapshot(m: Manifest): void {
   history.push(structuredClone(m));
   if (history.length > MAX_SNAPSHOTS) history.shift();
 }

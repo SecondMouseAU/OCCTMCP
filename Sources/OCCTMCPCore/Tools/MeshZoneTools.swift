@@ -418,7 +418,9 @@ public enum MeshZoneTools {
                 do {
                     try MeshTools.writeMesh(mesh: sub, path: tmpSTL)
                     let zoneShape = try Shape.loadSTL(fromPath: tmpSTL)
-                    let outFile = "\(outId).brep"
+                    // Named for this call alone: `<outId>.brep` may be another body's file (a
+                    // renamed zone keeps its own), and an overlapping call writes its zones (#362).
+                    let outFile = "\(outId)-\(ConstructionTools.shortUUID()).brep"
                     try Exporter.writeBREP(
                         shape: zoneShape, to: URL(fileURLWithPath: "\(outputDir)/\(outFile)"),
                         allowInvalid: true)
@@ -447,11 +449,14 @@ public enum MeshZoneTools {
                             "Body id \"\(id)\" was taken by a concurrent change; its zone was not registered."
                         )
                     }
+                    for body in newBodies where !landed.contains(body.id ?? "") {
+                        try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
+                    }
                     ids = ids.filter { landed.contains($0) }
                 } catch {
                     // The zone bodies were never made visible: drop the files written for them.
-                    for id in ids {
-                        try? FileManager.default.removeItem(atPath: "\(outputDir)/\(id).brep")
+                    for body in newBodies {
+                        try? FileManager.default.removeItem(atPath: "\(outputDir)/\(body.file)")
                     }
                     return .init(
                         "Failed to write manifest: \(error.localizedDescription). No zone bodies "

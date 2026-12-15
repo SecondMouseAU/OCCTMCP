@@ -26,6 +26,9 @@ public enum HealingTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        // Calls that edit one file run one at a time, so each starts from the last result (#362).
+        let turn = await BodyFileTurn.take(bodyId: bodyId, store: store)
+        defer { turn.end() }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
@@ -42,13 +45,18 @@ public enum HealingTools {
             return .init("Output body id \"\(id)\" already exists.", isError: true)
         }
 
+        let edit: BodyFileEdit?
         let lineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
         do {
+            edit =
+                isInPlace
+                ? try BodyFileEdit(bodyId: bodyId, file: body.file, outputDir: outputDir) : nil
             lineage = try await HistoryRegistry.shared.currentEditInput(
                 bodyId: bodyId, path: inputPath)
         } catch {
             return .init("Failed to load BREP: \(error)", isError: true)
         }
+        defer { edit?.discard() }
         let inputShape = lineage.shape
         let before = HealReport.HealthSnapshot(
             faceCount: inputShape.faces().count,
@@ -84,45 +92,28 @@ public enum HealingTools {
             outputPath = "\(outputDir)/heal-\(outputBodyId!)-\(ConstructionTools.shortUUID()).brep"
         }
         do {
-            try Exporter.writeBREP(shape: healed, to: URL(fileURLWithPath: outputPath))
+            try Exporter.writeBREP(
+                shape: healed, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
         } catch {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
         await history.snapshot(store: store)
 
-        let recordedBodyId = isInPlace ? bodyId : (outputBodyId ?? bodyId)
-        let historyRecorded = await HistoryRegistry.shared.commit(
-            bodyId: recordedBodyId,
-            path: outputPath,
-            output: healed,
-            ref: healHistory,
-            from: (lineage.graph, lineage.root),
-            operationName: "heal_shape"
-        )
-
-        var warnings: [String] = []
-        if before.faceCount == after.faceCount && before.edgeCount == after.edgeCount
-            && before.isValid == after.isValid
-        {
-            warnings.append(
-                "Shape.healed() reported no structural change; before/after may be identical")
-        }
-        if !historyRecorded {
-            warnings.append(
-                "Heal history unavailable or absorbed no records: remap_selection will fall back to the centroid heuristic for selections on this body."
-            )
-        }
-
+        var published: HistoryRegistry.FileFingerprint?
+        var unrecorded: Error?
         do {
             try store.update { current in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
                 }
-                // In place, the body file is unchanged: the write bumps the timestamp so the
-                // watcher reloads.
-                guard !isInPlace, let newId = outputBodyId else { return current }
+                // In place, the manifest's content is unchanged: the write bumps the timestamp so
+                // the watcher reloads.
+                guard !isInPlace, let newId = outputBodyId else {
+                    published = try edit?.publish(into: current)
+                    return current
+                }
                 if current.bodies.contains(where: { $0.id == newId }) {
                     throw ManifestError.bodyIdTaken(newId)
                 }
@@ -140,7 +131,33 @@ public enum HealingTools {
                     ])
             }
         } catch {
-            return .manifestFailure(error)
+            // The file is replaced before the manifest is written, so history still follows it.
+            guard published != nil else { return .manifestFailure(error) }
+            unrecorded = error
+        }
+
+        let recordedBodyId = isInPlace ? bodyId : (outputBodyId ?? bodyId)
+        let historyRecorded = await HistoryRegistry.shared.commit(
+            bodyId: recordedBodyId,
+            fingerprint: published ?? HistoryRegistry.fingerprint(atPath: outputPath),
+            output: healed,
+            ref: healHistory,
+            from: (lineage.graph, lineage.root),
+            operationName: "heal_shape"
+        )
+        if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
+
+        var warnings: [String] = []
+        if before.faceCount == after.faceCount && before.edgeCount == after.edgeCount
+            && before.isValid == after.isValid
+        {
+            warnings.append(
+                "Shape.healed() reported no structural change; before/after may be identical")
+        }
+        if !historyRecorded {
+            warnings.append(
+                "Heal history unavailable or absorbed no records: remap_selection will fall back to the centroid heuristic for selections on this body."
+            )
         }
 
         return IntrospectionTools.encode(

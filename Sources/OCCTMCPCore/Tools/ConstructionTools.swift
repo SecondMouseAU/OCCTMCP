@@ -79,6 +79,9 @@ public enum ConstructionTools {
                     + "result as a new body, leave `inPlace` out or send `false`.",
                 isError: true)
         }
+        // Calls that edit one file run one at a time, so each starts from the last result (#362).
+        let turn = await BodyFileTurn.take(bodyId: bodyId, store: store)
+        defer { turn.end() }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
@@ -98,13 +101,18 @@ public enum ConstructionTools {
             return .init("Output body id \"\(newId)\" already exists.", isError: true)
         }
 
+        let edit: BodyFileEdit?
         let lineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
         do {
+            edit =
+                isInPlace
+                ? try BodyFileEdit(bodyId: bodyId, file: body.file, outputDir: outputDir) : nil
             lineage = try await HistoryRegistry.shared.currentEditInput(
                 bodyId: bodyId, path: inputPath)
         } catch {
             return .init("Failed to load BREP: \(error)", isError: true)
         }
+        defer { edit?.discard() }
         let inputShape = lineage.shape
 
         var current: Shape = inputShape
@@ -151,7 +159,8 @@ public enum ConstructionTools {
             outputPath = "\(outputDir)/xform-\(id)-\(shortUUID()).brep"
         }
         do {
-            try Exporter.writeBREP(shape: current, to: URL(fileURLWithPath: outputPath))
+            try Exporter.writeBREP(
+                shape: current, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
         } catch {
             // Only the scale is blamed when the shape was valid going into it: a body that was
             // already invalid, or one a translate or rotate broke, keeps the exporter's message.
@@ -168,30 +177,20 @@ public enum ConstructionTools {
 
         await history.snapshot(store: store)
 
-        // *WithFullHistory variants for transforms shipped in OCCTSwift
-        // v1.14.0 (SecondMouseAU/OCCTSwift#331) but aren't wired in here
-        // yet, so this is still a generation reset. Still routed through
-        // commit() so the retained lineage for this bodyId starts fresh
-        // from the post-transform shape rather than going stale.
-        let recordedBodyId = isInPlace ? bodyId : (options.outputBodyId ?? bodyId)
-        await HistoryRegistry.shared.commit(
-            bodyId: recordedBodyId,
-            path: outputPath,
-            output: current,
-            ref: nil,
-            from: nil,
-            operationName: "transform_body"
-        )
-
+        var published: HistoryRegistry.FileFingerprint?
+        var unrecorded: Error?
         do {
             try store.update { current in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
                 }
-                // In place, the body file is unchanged: the write bumps the timestamp so the
-                // watcher reloads.
-                guard !isInPlace, let newId = options.outputBodyId else { return current }
+                // In place, the manifest's content is unchanged: the write bumps the timestamp so
+                // the watcher reloads.
+                guard !isInPlace, let newId = options.outputBodyId else {
+                    published = try edit?.publish(into: current)
+                    return current
+                }
                 if current.bodies.contains(where: { $0.id == newId }) {
                     throw ManifestError.bodyIdTaken(newId)
                 }
@@ -209,8 +208,26 @@ public enum ConstructionTools {
                     ])
             }
         } catch {
-            return .manifestFailure(error)
+            // The file is replaced before the manifest is written, so history still follows it.
+            guard published != nil else { return .manifestFailure(error) }
+            unrecorded = error
         }
+
+        // *WithFullHistory variants for transforms shipped in OCCTSwift
+        // v1.14.0 (SecondMouseAU/OCCTSwift#331) but aren't wired in here
+        // yet, so this is still a generation reset. Still routed through
+        // commit() so the retained lineage for this bodyId starts fresh
+        // from the post-transform shape rather than going stale.
+        let recordedBodyId = isInPlace ? bodyId : (options.outputBodyId ?? bodyId)
+        await HistoryRegistry.shared.commit(
+            bodyId: recordedBodyId,
+            fingerprint: published ?? HistoryRegistry.fingerprint(atPath: outputPath),
+            output: current,
+            ref: nil,
+            from: nil,
+            operationName: "transform_body"
+        )
+        if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
 
         let summary =
             isInPlace
