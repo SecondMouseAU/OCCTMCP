@@ -72,6 +72,9 @@ The first reason in that order is the one given, and each is a rule for the id a
 none. The rule is the same code in two languages, `IDArguments.swift` and `src/id-arguments.ts`, and it does
 not depend on the volume the scene is on (a leading space or a case-only difference is not a reason,
 since whether they clash is the volume's business, and an import checks the file names itself).
+The rule keeps an id from being a path or hidden; it is not the intersection of every file system's
+rules, so `a?b`, `CON` and a name with a trailing dot are accepted, as the volumes the Swift server
+runs on take them, and a Windows volume gives its own error for a name it cannot hold.
 `tests/fixtures/body-ids.json` lists ids both servers accept and refuse, and both are tested against
 it. A body already in a scene, such as one a script named, is not checked: only an id a tool is given.
 

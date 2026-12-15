@@ -105,7 +105,7 @@ The Node server's reply is a line, `Imported <n> bodies via import: <ids>.`, and
 report, with the colour codes OCCT's own messages carry taken out; the Swift server's reply is the
 report alone.
 
-**Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. STEP assemblies with multiple solids produce one body per solid, each prefixed with `idPrefix`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
+**Notes**: Like `read_brep`, `allowInvalid: true` bypasses the write-gate so you can load a loose-face or open-shell STEP file produced by a reconstruction tool and immediately measure it with `measure_deviation` or `validate_geometry`. A STEP file is one body, however many solids it holds; only the Node server's `preserveAssembly` makes one body per node of the assembly tree, each named `idPrefix_<n>`. On the Swift server a body whose file name (`<id>.brep`) another body already has, compared without regard to case, is refused instead of overwriting that body's file.
 
 **Units.** A STEP file is read with a 1 mm target unit (`Shape.loadSTEP(fromPath:unitInMeters: 0.001)` on the Swift server and in `occtkit import`), so OCCT scales whatever unit the file declares into millimetres and the body is in millimetres. IGES, BREP, STL and OBJ are taken as read: this server applies no unit conversion to them (see [Units](core.md#units)).
 

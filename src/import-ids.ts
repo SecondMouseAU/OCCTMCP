@@ -89,7 +89,9 @@ export function nextFreeName(isTaken: (name: string) => boolean): Renaming {
 /**
  * The names a scene gives what `occtkit import` made, for an import with `prefix`. A single body is
  * `<prefix>_0` to the verb and `<prefix>` to the Swift server, so it takes the name the Swift server
- * would; a STEP assembly's tree keeps the verb's numbers, moved up together.
+ * would; a STEP assembly's tree keeps the verb's numbers, moved up together. Without
+ * `preserveAssembly` the verb makes exactly one body, `<prefix>_0` (`Commands/Import.swift`), so no
+ * other id needs a new name.
  */
 export function importedNames(
   isTaken: (name: string) => boolean,
