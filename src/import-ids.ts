@@ -22,12 +22,20 @@ function everyNode(nodes: Node[] = []): Node[] {
   return nodes.flatMap((node) => [node, ...everyNode(node.children)]);
 }
 
-function parsed(stdout: string): Report | undefined {
-  try {
-    return JSON.parse(stdout) as Report;
-  } catch {
-    return undefined;
+/**
+ * The verb's report and where it is in what the verb printed. OCCT writes messages of its own to
+ * stdout, coloured, around the report: reading an OBJ prints one.
+ */
+function found(stdout: string): { report: Report; start: number; end: number } | undefined {
+  const end = stdout.lastIndexOf("}") + 1;
+  for (let start = stdout.indexOf("{"); start >= 0; start = stdout.indexOf("{", start + 1)) {
+    try {
+      return { report: JSON.parse(stdout.slice(start, end)) as Report, start, end };
+    } catch {
+      // A brace in a message, not the one the report starts at.
+    }
   }
+  return undefined;
 }
 
 /**
@@ -43,7 +51,7 @@ export function shiftedNumbers(
 ): Renaming {
   const move = (id: string, by: number) =>
     id.replace(NUMBERED, (_, prefix: string, n: string) => `${prefix}_${Number(n) + by}`);
-  const nodeIds = everyNode(parsed(stdout)?.assembly?.components).map((node) => node.id ?? "");
+  const nodeIds = everyNode(found(stdout)?.report.assembly?.components).map((node) => node.id ?? "");
   // Only an id with a number moves, so only those can be asked to come free.
   const numbered = [...bodyIds, ...nodeIds].filter((id) => NUMBERED.test(id));
   if (!numbered.some((id) => sceneIds.has(id))) return (id) => id;
@@ -61,10 +69,11 @@ export function nextFreeName(sceneIds: ReadonlySet<string>): Renaming {
   };
 }
 
-/** The verb's report with each id as the scene got it. */
+/** What the verb printed, with each id in its report as the scene got it. */
 export function renamedReport(stdout: string, rename: Renaming): string {
-  const report = parsed(stdout);
-  if (!report) return stdout;
+  const at = found(stdout);
+  if (!at) return stdout;
+  const { report, start, end } = at;
   const before = JSON.stringify(report);
   if (report.addedBodyIds) report.addedBodyIds = report.addedBodyIds.map(rename);
   if (report.bodyId !== undefined) report.bodyId = rename(report.bodyId);
@@ -72,5 +81,6 @@ export function renamedReport(stdout: string, rename: Renaming): string {
     if (node.id !== undefined) node.id = rename(node.id);
   }
   // Left as the verb printed it when no id changed.
-  return JSON.stringify(report) === before ? stdout : JSON.stringify(report, null, 2);
+  if (JSON.stringify(report) === before) return stdout;
+  return stdout.slice(0, start) + JSON.stringify(report, null, 2) + stdout.slice(end);
 }

@@ -70,9 +70,9 @@ it("import_file adds a body every time, under the next free number", async () =>
     const reply = (await verb.importFile(join(dir, file), "auto", undefined, undefined, undefined, allowInvalid))
       .content[0].text;
     assert.match(reply, new RegExp(`^Imported 1 bodies via (import|load-brep): ${id}\\.\n`), `${file}: ${reply}`);
-    // The verb's report names the body as the scene does.
-    const report = JSON.parse(reply.slice(reply.indexOf("\n\n") + 2));
-    assert.deepEqual(report.addedBodyIds ?? [report.bodyId], [id]);
+    // The verb's report names the body as the scene does. OCCT prints messages around it for some
+    // formats, so it is looked for in the reply rather than parsed as the whole of it.
+    assert.match(reply, new RegExp(`("addedBodyIds"\\s*:\\s*\\[|"bodyId"\\s*:)\\s*"${id}"`), `${file}: ${reply}`);
   }
 
   const { bodies } = JSON.parse(readFileSync(join(scene, "manifest.json"), "utf-8"));

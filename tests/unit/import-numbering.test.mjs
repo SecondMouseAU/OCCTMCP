@@ -5,7 +5,8 @@
  * calls its body `<idPrefix>_0`, `idPrefix` being "imported" when none is sent, and walks a STEP
  * assembly as `<idPrefix>_0`, `_1` and so on, one number per node with or without a shape;
  * `load-brep` calls its one body `id`, or the file's name up to its first dot. It waits while
- * `FAKE_OCCTKIT_GATE` names a directory with no "release" in it.
+ * `FAKE_OCCTKIT_GATE` names a directory with no "release" in it, and prints messages around its
+ * report as OCCT does when `FAKE_OCCTKIT_NOISE` is 1.
  *
  * Run with:  node --test tests/unit/
  */
@@ -69,7 +70,11 @@ async function main() {
       await new Promise((done) => setTimeout(done, 10));
     }
   }
-  process.stdout.write(JSON.stringify(report));
+  const noise = process.env.FAKE_OCCTKIT_NOISE === "1";
+  // OCCT's own messages: coloured, on stdout, and free to hold braces.
+  if (noise) process.stdout.write("\\x1b[32;1mMessage: read {tetrahedron}\\x1b[0m\\n");
+  process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
+  if (noise) process.stdout.write("\\x1b[32;1mMessage: done\\x1b[0m\\n");
 }
 main();
 `;
@@ -183,6 +188,26 @@ describe("import_file numbers past the ids the scene has (#378)", () => {
     assert.deepEqual([root.id, ...root.children.map((c) => c.id)], ["imported_1", "imported_2", "imported_3"]);
     assert.deepEqual(made.addedBodyIds, ["imported_2", "imported_3"]);
     assert.deepEqual(ids(), ["imported_0", "imported_2", "imported_3"]);
+  });
+
+  it("reads the report past what OCCT prints on stdout around it", async () => {
+    const assembly = () => verb.importFile(source("assy.step"), undefined, undefined, true);
+    process.env.FAKE_OCCTKIT_NOISE = "1";
+    try {
+      await assembly();
+      const reply = text(await assembly());
+
+      assert.deepEqual(ids(), ["imported_1", "imported_2", "imported_4", "imported_5"]);
+      // The messages stay where they were, and the report between them has the ids the scene got.
+      const [, before, json, after] = /\n\n([\s\S]*?)^(\{[\s\S]*^\})\n([\s\S]*)$/m.exec(reply);
+      assert.match(before, /Message: read \{tetrahedron\}/);
+      assert.match(after, /Message: done/);
+      const made = JSON.parse(json);
+      assert.deepEqual(made.addedBodyIds, ["imported_4", "imported_5"]);
+      assert.equal(made.assembly.components[0].id, "imported_3");
+    } finally {
+      delete process.env.FAKE_OCCTKIT_NOISE;
+    }
   });
 
   it("numbers a BREP by the file's name, or by idPrefix", async () => {
