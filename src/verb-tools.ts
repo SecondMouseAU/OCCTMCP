@@ -8,9 +8,10 @@ import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import { stripVTControlCharacters } from "util";
 import { claimOutput } from "./caller-output.js";
-import { idRefusal, invalidIdMessage, oneSpelling, REPLACE_OR_ADD } from "./id-arguments.js";
+import { derivedIdRefusal, idRefusal, oneSpelling, REPLACE_OR_ADD } from "./id-arguments.js";
 import { DEFAULT_PREFIX, defaultBodyId, importedNames, nextFreeName, renamedReport, type Renaming } from "./import-ids.js";
-import { requireBody, requireFreeId, requireUnchanged, SceneRefusal, updateManifest } from "./manifest-store.js";
+import { currentScene, requireBody, requireFreeId, requireUnchanged, SceneRefusal, updateManifest } from "./manifest-store.js";
+import { fileKey, findById, hasId, idKey, sameFile, sameId } from "./names.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -43,7 +44,7 @@ async function readManifest(): Promise<Manifest | null> {
 }
 
 function findBody(m: Manifest, bodyId: string): Body | null {
-  return m.bodies.find((b) => b.id === bodyId) ?? null;
+  return findById(m.bodies, bodyId) ?? null;
 }
 
 function bodyPath(b: Body): string {
@@ -442,7 +443,7 @@ export async function transformBody(
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
-  if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
+  if (!isInPlace && outputBodyId && hasId(m.bodies, outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
 
@@ -484,6 +485,18 @@ export async function booleanOp(
     "Give the result an id, or leave `outputBodyId` out for `<op>-<aBodyId>-<bBodyId>`."
   );
   if (refused !== undefined) return text(refused);
+  const outId = outputBodyId ?? `${op}-${aBodyId}-${bBodyId}`;
+  // The id made from the two inputs' ids is held to the rule too, before the scene is read (#392).
+  const unusable =
+    outputBodyId === undefined
+      ? derivedIdRefusal(
+          outId,
+          "boolean_op",
+          "`outputBodyId` was left out, and the id made for the result instead, `<op>-<aBodyId>-<bBodyId>`,",
+          "Give the result an id with `outputBodyId`."
+        )
+      : undefined;
+  if (unusable !== undefined) return text(unusable);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const a = findBody(m, aBodyId);
@@ -491,10 +504,9 @@ export async function booleanOp(
   if (!a) return text(`Body not found: ${aBodyId}`);
   if (!b) return text(`Body not found: ${bBodyId}`);
 
-  const outId = outputBodyId ?? `${op}-${aBodyId}-${bBodyId}`;
   // An input's id is free for the result only when that input is removed.
   const freed = removeInputs ? [aBodyId, bBodyId] : [];
-  if (m.bodies.some((x) => x.id === outId && !freed.includes(outId))) {
+  if (hasId(m.bodies, outId) && !freed.some((id) => sameId(id, outId))) {
     return text(`Output body id "${outId}" already exists. Pass a different outputBodyId.`);
   }
 
@@ -520,7 +532,7 @@ export async function booleanOp(
         removeInputs ? requireUnchanged(now, id, body.file, madeFrom[n] ?? null) : requireBody(now, id)
       );
       for (const id of freed) {
-        const idx = now.bodies.findIndex((x) => x.id === id);
+        const idx = now.bodies.findIndex((x) => sameId(x.id, id));
         if (idx >= 0) drop(now.bodies.splice(idx, 1)[0]!.file);
       }
       requireFreeId(now, outId);
@@ -544,6 +556,33 @@ export async function booleanOp(
 }
 
 // ── mirror_or_pattern ──────────────────────────────────────────────────────
+
+/**
+ * How many instances a pattern makes, as its arguments say: one for a mirror, `count` for a linear
+ * pattern and `totalCount` for a circular one. A call that sends neither is one the verb refuses, and
+ * is taken as one so that the first id is still looked at.
+ */
+function instanceCount(kind: "mirror" | "linear" | "circular", params: PatternParams): number {
+  const asked = kind === "linear" ? params.count : kind === "circular" ? params.totalCount : 1;
+  return asked !== undefined && Number.isInteger(asked) && asked >= 1 ? asked : 1;
+}
+
+/**
+ * The id the scene already has among `<prefix>-0` to `<prefix>-<count - 1>`, the lowest, or undefined.
+ * Looked at by the scene's ids and not by the ones to be made, which a count of a million would make
+ * a loop of.
+ */
+function takenInstance(scene: Manifest, prefix: string, count: number): string | undefined {
+  const stem = `${idKey(prefix)}-`;
+  let lowest: number | undefined;
+  for (const body of scene.bodies) {
+    const key = body.id === undefined ? "" : idKey(body.id);
+    const number = key.startsWith(stem) ? key.slice(stem.length) : "";
+    if (!/^(0|[1-9][0-9]*)$/.test(number) || Number(number) >= count) continue;
+    if (lowest === undefined || Number(number) < lowest) lowest = Number(number);
+  }
+  return lowest === undefined ? undefined : `${prefix}-${lowest}`;
+}
 
 type PatternParams = {
   plane?: string;
@@ -582,15 +621,28 @@ export async function mirrorOrPattern(
     "Give the result an id, or leave `outputBodyId` out for `<kind>-<bodyId>`."
   );
   if (refused !== undefined) return text(refused);
+  const prefix = outputBodyId ?? `${kind}-${bodyId}`;
+  // The id made from the body's is held to the rule too, before the scene is read (#392).
+  const unusable =
+    outputBodyId === undefined
+      ? derivedIdRefusal(
+          prefix,
+          "mirror_or_pattern",
+          "`outputBodyId` was left out, and the id made for the result instead, `<kind>-<bodyId>`,",
+          "Give the result an id with `outputBodyId`."
+        )
+      : undefined;
+  if (unusable !== undefined) return text(unusable);
   const m = await readManifest();
   if (!m) return text("No scene loaded. Run execute_script first.");
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
-  const prefix = outputBodyId ?? `${kind}-${bodyId}`;
-  // Instances are numbered from 0, so a prefix already used is known before the run.
-  if (findBody(m, `${prefix}-0`)) {
-    return text(`Output body id "${prefix}-0" already exists. Pass a different outputBodyId.`);
+  // Instances are numbered from 0 and how many there are is in the arguments, so an id already used
+  // is known before the run. All of them are checked again under the manifest lock when they are added.
+  const taken = takenInstance(m, prefix, instanceCount(kind, params));
+  if (taken !== undefined) {
+    return text(`Output body id "${taken}" already exists. Pass a different outputBodyId.`);
   }
 
   const stagingDir = join(tmpdir(), `occtmcp-pattern-${randomUUID()}`);
@@ -681,8 +733,8 @@ export async function healShape(
   const body = findBody(m, bodyId);
   if (!body) return text(`Body not found: ${bodyId}`);
 
-  const isInPlace = !outputBodyId || outputBodyId === bodyId;
-  if (!isInPlace && outputBodyId && m.bodies.some((x) => x.id === outputBodyId)) {
+  const isInPlace = !outputBodyId || sameId(outputBodyId, bodyId);
+  if (!isInPlace && outputBodyId && hasId(m.bodies, outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }
 
@@ -710,7 +762,7 @@ export async function healShape(
 function freeBodyFile(scene: Manifest, file: string): string {
   const taken =
     existsSync(join(outputDir(), file)) ||
-    scene.bodies.some((b) => b.file?.toLowerCase() === file.toLowerCase());
+    scene.bodies.some((b) => typeof b.file === "string" && sameFile(b.file, file));
   if (!taken) return file;
   const ext = extname(file);
   return `${basename(file, ext)}-${randomUUID().slice(0, 8)}${ext}`;
@@ -776,12 +828,13 @@ async function mergeStagedImport(
       (now) => {
         // As the scene is before this import adds to it, so a name is the same each time it is asked.
         const sceneIds = new Set(now.bodies.flatMap((b) => (b.id ? [b.id] : [])));
+        const sceneKeys = new Set([...sceneIds].map(idKey));
         const sceneFiles = new Set(
-          now.bodies.flatMap((b) => (typeof b.file === "string" ? [b.file.toLowerCase()] : []))
+          now.bodies.flatMap((b) => (typeof b.file === "string" ? [fileKey(b.file)] : []))
         );
-        // A name is taken by a body's id and by a body's file, as `SceneBodies.add` has it.
-        const isTaken = (name: string) =>
-          sceneIds.has(name) || sceneFiles.has(`${name}.brep`.toLowerCase());
+        // A name is taken by a body's id and by a body's file, as `SceneBodies.add` has it. Ids that are
+        // canonically equal are one id, and so are the names of one file (#392).
+        const isTaken = (name: string) => sceneKeys.has(idKey(name)) || sceneFiles.has(fileKey(`${name}.brep`));
         if ("prefix" in naming) {
           const stagedIds = staged.bodies.flatMap((b) => (b.id ? [b.id] : []));
           rename =
@@ -791,7 +844,7 @@ async function mergeStagedImport(
         }
         for (const sb of staged.bodies) {
           const id = sb.id && rename(sb.id);
-          if (id && "given" in naming && sceneIds.has(id)) {
+          if (id && "given" in naming && sceneKeys.has(idKey(id))) {
             throw new SceneRefusal(`Body id "${id}" already exists. Pass a different bodyId.`);
           }
           if (id) requireFreeId(now, id);
@@ -832,9 +885,22 @@ export async function readBrep(
   // The id the Swift server gives: the file's name without its extension. One made from a file's name
   // is held to the same rule as one that was sent, before the verb runs (#382).
   const id = bodyId ?? defaultBodyId(inputPath);
-  if (bodyId === undefined) {
-    const invalid = invalidIdMessage(id);
-    if (invalid !== undefined) return text(invalid);
+  const unusable =
+    bodyId === undefined
+      ? derivedIdRefusal(
+          id,
+          "read_brep",
+          "`bodyId` was left out, and the id made for the body instead, the file's name without its extension,",
+          "Give the body an id with `bodyId`."
+        )
+      : undefined;
+  if (unusable !== undefined) return text(unusable);
+  // An id the scene has is found before the verb runs, as the Swift server does. It is decided again
+  // under the manifest lock when the body is added (#392).
+  const now = await currentScene<Manifest>();
+  if ("refusal" in now) return text(now.refusal);
+  if (hasId(now.scene?.bodies ?? [], id)) {
+    return text(`Body id "${id}" already exists. Pass a different bodyId.`);
   }
   const req: Record<string, unknown> = { inputBrep: inputPath, id };
   if (color !== undefined) req.color = color;

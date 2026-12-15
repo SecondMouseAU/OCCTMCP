@@ -16,6 +16,7 @@ import {
   serveDisabled,
   type ServeEnvelope,
 } from "./occtkit-serve.js";
+import { idKey } from "./names.js";
 import { snapshotScene } from "./scene-history.js";
 
 /** The limit on one script run once the script workspace is built: compiling the script and running it. */
@@ -207,11 +208,13 @@ export async function getScene(): Promise<{
   const files = existsSync(dir)
     ? (await readdir(dir)).filter((f) => !SIDECAR_LOCKS.has(f)).sort()
     : [];
+  // A file is the one the manifest names however its name is spelled: the directory lists a name the
+  // way the volume stores it (#392).
   const named = new Set<string>([
-    ...((manifest.bodies ?? []) as Array<{ file?: string }>).map((b) => b.file ?? ""),
-    ...((manifest.graphs ?? []) as Array<{ file?: string }>).map((g) => g.file ?? ""),
+    ...((manifest.bodies ?? []) as Array<{ file?: string }>).map((b) => idKey(b.file ?? "")),
+    ...((manifest.graphs ?? []) as Array<{ file?: string }>).map((g) => idKey(g.file ?? "")),
   ]);
-  const unnamed = files.filter((f) => f !== "manifest.json" && !named.has(f));
+  const unnamed = files.filter((f) => f !== "manifest.json" && !named.has(idKey(f)));
   let listing =
     "Output directory contents (the directory's files, not the scene: only the manifest " +
     "above is the scene, and a host's own replace can leave an earlier scene's files " +

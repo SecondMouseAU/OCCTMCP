@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import type { FileHandle } from "fs/promises";
 import { dirname, join } from "path";
 import { setTimeout as sleep } from "timers/promises";
+import { findById, hasId, sameName } from "./names.js";
 import { manifestPath, outputDir } from "./paths.js";
 import { deleteUnnamed } from "./scene-files.js";
 import { pushSnapshot } from "./scene-history.js";
@@ -34,13 +35,13 @@ export class SceneRefusal extends Error {}
  * its colour and name, from this entry and not from the one read before the run.
  */
 export function requireBody<S extends Scene>(scene: S, bodyId: string): S["bodies"][number] {
-  const body = scene.bodies.find((b) => b.id === bodyId);
+  const body = findById(scene.bodies, bodyId);
   if (!body) throw new SceneRefusal(`Body not found: ${bodyId}`);
   return body;
 }
 
 export function requireFreeId(scene: Scene, bodyId: string): void {
-  if (scene.bodies.some((b) => b.id === bodyId)) {
+  if (hasId(scene.bodies, bodyId)) {
     throw new SceneRefusal(`A body with id "${bodyId}" already exists.`);
   }
 }
@@ -59,7 +60,7 @@ export function requireUnchanged<S extends Scene>(
   const body = requireBody(scene, bodyId);
   const path = join(outputDir(), file);
   const same =
-    body.file === file &&
+    sameName(body.file, file) &&
     madeFrom !== null &&
     existsSync(path) &&
     readFileSync(path).equals(madeFrom);

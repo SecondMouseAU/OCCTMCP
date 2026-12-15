@@ -250,6 +250,17 @@ describe("a tool that replaces the body's own file (#355)", () => {
       assert.match(reply, /\(in place\) alpha\.brep/);
     });
 
+    it(`${tool} replaces it when another writer only spelled its name the other way (#392)`, async () => {
+      // `café.brep` and `cafe` + a combining accent are one file, and the manifest is still the same body's.
+      const named = "caf\u00e9.brep";
+      edit((m) => (m.bodies[0].file = named));
+      writeFileSync(join(scene, named), "ALPHA");
+      const [reply] = await during([() => TOOLS[tool]()], () => edit((m) => (m.bodies[0].file = "cafe\u0301.brep")));
+      assert.match(reply, /\(in place\)/, reply);
+      assert.doesNotMatch(reply, /changed while the tool ran/);
+      assert.equal(content(named), `${ran} of ALPHA`);
+    });
+
     it(`${tool} leaves no file behind when its source has gone`, async () => {
       let left;
       const [reply] = await during([() => TOOLS[tool]()], async () => {
@@ -342,6 +353,37 @@ describe("mirror_or_pattern adds all of its bodies or none (#355)", () => {
     const reply = text(await verb.mirrorOrPattern("alpha", "mirror", { planeNormal: [1, 0, 0] }));
     assert.equal(reply, 'Output body id "mirror-alpha-0" already exists. Pass a different outputBodyId.');
     assert.equal(marked("started-"), 0, "occtkit was not run");
+  });
+
+  it("refuses any instance id already used, not only the first, before running anything (#392)", async () => {
+    const patterns = [
+      ["linear", { direction: [1, 0, 0], spacing: 1, count: 3 }, "linear-alpha-2"],
+      ["circular", { axisOrigin: [0, 0, 0], axisDirection: [0, 0, 1], totalCount: 4 }, "circular-alpha-3"],
+    ];
+    for (const [kind, params, taken] of patterns) {
+      edit((m) => m.bodies.push({ id: taken, file: "gamma.brep" }));
+      writeFileSync(join(gate, "release"), "");
+      const reply = text(await verb.mirrorOrPattern("alpha", kind, params));
+      assert.equal(reply, `Output body id "${taken}" already exists. Pass a different outputBodyId.`);
+      assert.equal(marked("started-"), 0, `occtkit was run for ${kind}`);
+      edit((m) => m.bodies.pop());
+    }
+  });
+
+  it("refuses the lowest instance id already used, and an id of another number is no matter (#392)", async () => {
+    const linear = { direction: [1, 0, 0], spacing: 1, count: 3 };
+    // `-3` and `-03` and `-x` are not among the three the pattern makes, `-1` and `-2` are.
+    edit((m) => m.bodies.push(...["linear-alpha-3", "linear-alpha-03", "linear-alpha-x", "linear-alpha-2", "linear-alpha-1"].map((id) => ({ id, file: "gamma.brep" }))));
+    writeFileSync(join(gate, "release"), "");
+    assert.equal(
+      text(await verb.mirrorOrPattern("alpha", "linear", linear)),
+      'Output body id "linear-alpha-1" already exists. Pass a different outputBodyId.',
+    );
+    assert.equal(marked("started-"), 0, "occtkit was run");
+    edit((m) => (m.bodies = m.bodies.filter((b) => !["linear-alpha-1", "linear-alpha-2"].includes(b.id))));
+    // Now only ids outside `-0` to `-2` are in the scene: the pattern runs.
+    const reply = text(await verb.mirrorOrPattern("alpha", "linear", linear));
+    assert.match(reply, /^Pattern linear on "alpha" → 3 bodies: linear-alpha-0, linear-alpha-1, linear-alpha-2/);
   });
 
   it("adds none when one of the ids was taken during the run", async () => {

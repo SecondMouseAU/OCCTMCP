@@ -1,5 +1,5 @@
 {
-  "about": "Ids a body may and may not have (SecondMouseAU/OCCTMCP#382). Both servers are held to this list: tests/unit/body-ids.test.mjs and SwiftTests/OCCTMCPCoreTests/BodyIDRuleTests.swift. An entry is an id, or an object with `id` (or `repeat` and `times`, for a long one) and, for a refused id, the `reason` both servers give. The reasons are in the order they are checked: an id that fails two gets the first.",
+  "about": "Ids a body may and may not have (SecondMouseAU/OCCTMCP#382). Both servers are held to this list: tests/unit/body-ids.test.mjs and SwiftTests/OCCTMCPCoreTests/BodyIDRuleTests.swift. An entry is an id, or an object with `id` (or `repeat` and `times`, for a long one) and, for a refused id, the `reason` both servers give. The reasons are in the order they are checked: an id that fails two gets the first. `derived` is the ids a tool makes when it is given none (SecondMouseAU/OCCTMCP#392): held to the same rule, with the same reasons, and an entry names the tool and the ids it is made from (`ids`, each a string or `repeat` and `times`) or, for `read_brep`, the file whose name it is made from (`file`, with an optional `suffix` after the repeated text). `canonical` is pairs of spellings that are one id (`same`) and pairs that are not (`different`): both servers compare ids by canonical equivalence, as Swift's `==` does, and not by compatibility or case.",
   "accepted": [
     "z",
     "plate",
@@ -47,5 +47,62 @@
     { "id": "a\u0085b", "reason": "it contains a control character" },
     { "repeat": "a", "times": 201, "reason": "it is longer than 200 bytes" },
     { "repeat": "é", "times": 101, "reason": "it is longer than 200 bytes" }
-  ]
+  ],
+  "derived": {
+    "accepted": [
+      { "tool": "boolean_op", "op": "union", "ids": ["a", "b"] },
+      { "tool": "boolean_op", "op": "union", "ids": [{ "repeat": "a", "times": 100 }, { "repeat": "b", "times": 93 }] },
+      { "tool": "boolean_op", "op": "intersect", "ids": [{ "repeat": "a", "times": 90 }, { "repeat": "b", "times": 99 }] },
+      { "tool": "boolean_op", "op": "subtract", "ids": [{ "repeat": "é", "times": 48 }, { "repeat": "b", "times": 94 }] },
+      { "tool": "mirror_or_pattern", "kind": "mirror", "ids": ["a"] },
+      { "tool": "mirror_or_pattern", "kind": "mirror", "ids": [{ "repeat": "a", "times": 193 }] },
+      { "tool": "mirror_or_pattern", "kind": "linear", "ids": [{ "repeat": "a", "times": 193 }] },
+      { "tool": "mirror_or_pattern", "kind": "circular", "ids": [{ "repeat": "a", "times": 191 }] },
+      { "tool": "mirror_or_pattern", "kind": "linear", "ids": [{ "repeat": "é", "times": 96, "suffix": "a" }] },
+      { "tool": "read_brep", "file": "plate.brep" },
+      { "tool": "read_brep", "file": "plate.v2.brep" },
+      { "tool": "read_brep", "file": { "repeat": "a", "times": 200, "suffix": ".brep" } },
+      { "tool": "read_brep", "file": { "repeat": "é", "times": 100, "suffix": ".brep" } }
+    ],
+    "refused": [
+      { "tool": "boolean_op", "op": "union", "ids": [{ "repeat": "a", "times": 100 }, { "repeat": "b", "times": 94 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "boolean_op", "op": "intersect", "ids": [{ "repeat": "a", "times": 100 }, { "repeat": "b", "times": 100 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "boolean_op", "op": "split", "ids": [{ "repeat": "é", "times": 50 }, { "repeat": "é", "times": 50 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "boolean_op", "op": "union", "ids": ["a/b", "b"], "reason": "it contains \"/\"" },
+      { "tool": "boolean_op", "op": "union", "ids": ["a", "b\\c"], "reason": "it contains \"\\\"" },
+      { "tool": "boolean_op", "op": "union", "ids": ["a", "b:c"], "reason": "it contains \":\"" },
+      { "tool": "boolean_op", "op": "union", "ids": ["a\nb", "b"], "reason": "it contains a control character" },
+      { "tool": "boolean_op", "op": "union", "ids": [{ "repeat": "a", "times": 150 }, { "repeat": "b/", "times": 40 }], "reason": "it contains \"/\"" },
+      { "tool": "mirror_or_pattern", "kind": "mirror", "ids": [{ "repeat": "a", "times": 194 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "mirror_or_pattern", "kind": "linear", "ids": [{ "repeat": "a", "times": 194 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "mirror_or_pattern", "kind": "circular", "ids": [{ "repeat": "a", "times": 192 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "mirror_or_pattern", "kind": "linear", "ids": [{ "repeat": "é", "times": 97 }], "reason": "it is longer than 200 bytes" },
+      { "tool": "mirror_or_pattern", "kind": "mirror", "ids": ["a/b"], "reason": "it contains \"/\"" },
+      { "tool": "mirror_or_pattern", "kind": "mirror", "ids": ["a:b"], "reason": "it contains \":\"" },
+      { "tool": "mirror_or_pattern", "kind": "mirror", "ids": ["a\u0000b"], "reason": "it contains a control character" },
+      { "tool": "read_brep", "file": ".plate.brep", "reason": "it starts with a dot" },
+      { "tool": "read_brep", "file": { "repeat": "a", "times": 201, "suffix": ".brep" }, "reason": "it is longer than 200 bytes" },
+      { "tool": "read_brep", "file": { "repeat": "é", "times": 101, "suffix": ".brep" }, "reason": "it is longer than 200 bytes" },
+      { "tool": "read_brep", "file": "a:b.brep", "reason": "it contains \":\"" },
+      { "tool": "read_brep", "file": "a\nb.brep", "reason": "it contains a control character" }
+    ]
+  },
+  "canonical": {
+    "same": [
+      ["caf\u00e9", "cafe\u0301"],
+      ["\u00c5", "A\u030a"],
+      ["\u212b", "\u00c5"],
+      ["\ud55c", "\u1112\u1161\u11ab"],
+      ["q\u0307\u0323", "q\u0323\u0307"],
+      ["\u1e9b\u0323", "\u017f\u0323\u0307"]
+    ],
+    "different": [
+      ["a", "A"],
+      ["caf\u00e9", "cafe"],
+      ["caf\u00e9", "CAF\u00c9"],
+      ["\ufb01", "fi"],
+      ["\u00b2", "2"],
+      ["a b", "a\u00a0b"]
+    ]
+  }
 }
