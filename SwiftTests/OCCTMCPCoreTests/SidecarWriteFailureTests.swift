@@ -245,11 +245,10 @@ struct SidecarWriteFailureTests {
     func segmentMeshZonesFails() async throws {
         let store = try scene([(id: "box", shape: try box())])
         let zonesStore = ZonesStore(outputDir: dirOf(store))
-        // Seed zones.json with a real run so it exists to be locked.
-        let seeded = await MeshZoneTools.segmentMeshZones(
-            bodyId: "box", minRegionTriangles: 1, registerZones: false, registerCap: 0,
-            render: false, registry: ZoneRegistry(), store: store)
-        try #require(!seeded.isError, "\(seeded.text)")
+        // Seed zones.json with the zones of another body, so that it exists to be locked and the
+        // segmentation below changes it: a change that leaves the file as it is writes nothing, and
+        // so cannot fail (SecondMouseAU/OCCTMCP#383).
+        try await ZoneRegistry().recordBatch([zoneRecord("seed", 0)], store: zonesStore)
         try #require(FileManager.default.fileExists(atPath: zonesStore.path))
         defer { cleanup(store, locked: [zonesStore.path]) }
         try setImmutable(zonesStore.path, true)

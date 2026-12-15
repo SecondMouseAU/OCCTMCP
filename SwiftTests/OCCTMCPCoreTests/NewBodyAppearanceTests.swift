@@ -160,7 +160,8 @@ struct NewBodyAppearanceTests {
         #expect(results[0].isError, "\(results[0].text)")
         #expect(results[0].text == "Body not found: \(source)")
         #expect(try store.requireScene().bodies.compactMap(\.id) == ["moved"])
-        #expect(try files(store).subtracting(before) == [], "left behind: \(try files(store))")
+        let left = try files(store).subtracting(before)
+        #expect(left.isEmpty, "left behind: \(left)")
     }
 
     @Test(
@@ -190,7 +191,8 @@ struct NewBodyAppearanceTests {
         #expect(results[0].isError, "\(results[0].text)")
         #expect(results[0].text == "Body not found: \(source)")
         #expect(try store.requireScene().bodies.isEmpty)
-        #expect(try files(store).subtracting(before) == [], "left behind: \(try files(store))")
+        let left = try files(store).subtracting(before)
+        #expect(left.isEmpty, "left behind: \(left)")
     }
 
     // MARK: - segment_mesh_zones
