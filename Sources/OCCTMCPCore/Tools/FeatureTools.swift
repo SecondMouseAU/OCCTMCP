@@ -135,6 +135,12 @@ public enum FeatureTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
+        if let refusal = IDArguments.emptyRefusal(
+            outputBodyId, tool: "apply_feature", argument: "outputBodyId",
+            instead: IDArguments.replaceOrAdd)
+        {
+            return refusal
+        }
         // Calls that edit one file run one at a time, so each starts from the last result (#362).
         let turn = await BodyFileTurn.take(bodyId: bodyId, store: store)
         defer { turn.end() }

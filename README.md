@@ -61,7 +61,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 | `measure_deviation` | Signed, spatially-resolved surface deviation between two bodies: max / rms / mean / p95 / `signedMean` (systematic proud(+)/shy(−) bias) each way + worstPoint, plus an optional per-section signedMean sweep along an axis. The certify-a-reconstruction metric (`measure_distance` is min-only). See `signMode` under [Deviation & reconstruction QA](#deviation--reconstruction-qa) for what the sign is worth against an open thin-walled reference |
 | `measure_vertex_fit` (#118) | Exact per-vertex distance table from a mesh body's own vertices to a target body's real BRep geometry (`Shape.vertex(at:).distance(to:)`, nearest entity kind via `distanceSolutionDetail`): the vertex-fit instrument neither `measure_distance` (body-to-body, capped) nor `measure_deviation` (mesh-to-mesh, approximate) provides. Worst-N table by default; `includeAllVertices: true` for the full per-vertex table |
 | `recognize_features` | Pockets and holes via AAG heuristics |
-| `inspect_assembly` | Walk an XCAF assembly tree (STEP / XBF), from an `inputPath` or from a `bodyId`'s own file: a STEP body gives the full tree (cut it with `depth`), a BREP a single node |
+| `inspect_assembly` | Walk an XCAF assembly tree (STEP / XBF), from an `inputPath` or from a `bodyId`'s own file (not both): a STEP body gives the full tree (cut it with `depth`), a BREP a single node |
 
 ### Construction
 
