@@ -335,7 +335,8 @@ const FIXED_FORMATS = new Set(["date", "date-time", "time", "duration", "email",
  * A leaf is spelled as a path into the input: `a.b` for the member `b` of `a`, `a[]` for each item
  * of the array `a`, `a{}` for the value of any other member of `a`. A union (`anyOf`, `oneOf`,
  * `allOf`) or a `$ref` adds nothing to it. A value the schema does not describe at all can be a
- * string, so it is a leaf too. An enum, a constant or a value of a fixed format is not one.
+ * string, so it is a leaf too, and so is a member of an object that does not say it takes no other.
+ * An enum, a constant or a value of a fixed format is not one.
  */
 function stringLeaves(root) {
   const found = new Map();
@@ -360,13 +361,15 @@ function stringLeaves(root) {
     for (const key of ["anyOf", "oneOf", "allOf"]) for (const branch of schema[key] ?? []) visit(branch, path, refs);
     for (const key of ["if", "then", "else"]) if (schema[key] !== undefined) visit(schema[key], path, refs);
     const isString = [].concat(schema.type ?? []).includes("string");
+    const isObject = [].concat(schema.type ?? []).includes("object");
     if (isString && schema.enum === undefined && schema.const === undefined && !FIXED_FORMATS.has(schema.format)) {
       found.set(path, schema);
     }
     for (const [name, member] of Object.entries(schema.properties ?? {})) visit(member, path ? `${path}.${name}` : name, refs);
     for (const member of Object.values(schema.patternProperties ?? {})) visit(member, `${path}{}`, refs);
-    // Another member of the object takes what `additionalProperties` says, or anything if it is not said.
-    if (schema.additionalProperties !== false && (schema.properties !== undefined || schema.additionalProperties !== undefined)) {
+    // Another member of the object takes what `additionalProperties` says, or anything if it is not
+    // said: a schema that lists members, or says it is an object, and does not close it.
+    if (schema.additionalProperties !== false && (isObject || schema.properties !== undefined || schema.additionalProperties !== undefined)) {
       visit(schema.additionalProperties ?? true, `${path}{}`, refs);
     }
     for (const member of Array.isArray(schema.items) ? schema.items : [schema.items]) {
@@ -481,6 +484,7 @@ describe("the tools that take a path (SecondMouseAU/OCCTMCP#384, #394)", () => {
       ]);
       // An object that says nothing of its other members takes anything in them.
       assert.deepEqual(unlisted([withInput({ open: { type: "object", properties: {} } })]), ["export_scene.open{}"]);
+      assert.deepEqual(unlisted([withInput({ bare: { type: "object" } })]), ["export_scene.bare{}"]);
     });
 
     it("as a string that may also be null", () => {
