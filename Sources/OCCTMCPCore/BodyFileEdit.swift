@@ -152,6 +152,11 @@ struct BodyFileEdit {
         return "\(values?.canonicalPath ?? parent.path)/\(url.lastPathComponent)"
     }
 
+    /// Whether `path`, with its symlinks followed, is inside `directory`.
+    static func isPath(_ path: String, inside directory: String) -> Bool {
+        storedPath(path).hasPrefix(storedPath(directory) + "/")
+    }
+
     private static func stagingPath(beside path: String) -> String {
         "\((path as NSString).deletingLastPathComponent)/.\(UUID().uuidString).partial"
     }

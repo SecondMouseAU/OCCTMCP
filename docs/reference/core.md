@@ -661,8 +661,10 @@ a body takes while the tool runs is refused with `<path> became the file of body
 tool ran. Nothing was written: run it again.`
 
 `export_scene` never writes over a body's file, by any name, a hard link included: it answers
-`export_scene: outputPath is the file of body "<id>". ...` and writes nothing. It looks before it
-writes, so a path that becomes a body's file while the export runs is not caught.
+`export_scene: outputPath is the file of body "<id>". ...` and writes nothing. For a path in the
+scene directory the Swift server looks again and writes under `manifest.lock`. The Node server looks
+before it runs the export, so there a path that becomes a body's file while the export runs is not
+caught.
 
 The Swift server also runs the calls that edit one file one at a time, so overlapping calls in one
 server each take effect: two `transform_body` calls on one body move it

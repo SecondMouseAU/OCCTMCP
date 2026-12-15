@@ -28,7 +28,7 @@ struct NamedBREPOutput {
             manifest = try store.requireSceneOrAbsent()
         } catch {
             // Without the manifest, no file in the scene directory is known to be safe to replace.
-            guard !Self.isInside(path, outputDir) else { throw error }
+            guard !BodyFileEdit.isPath(path, inside: outputDir) else { throw error }
             manifest = nil
         }
         let bodies = manifest?.bodies(writtenBy: path, outputDir: outputDir) ?? []
@@ -79,7 +79,7 @@ struct NamedBREPOutput {
             try writeBREP(shape, to: staged)
         } publish: { rename in
             // In the scene directory, another call may have made it a body's file since.
-            guard Self.isInside(path, outputDir) else { return try rename() }
+            guard BodyFileEdit.isPath(path, inside: outputDir) else { return try rename() }
             try store.locked { current in
                 if let body = current?.bodies(writtenBy: path, outputDir: outputDir).first {
                     throw BodyFileError.claimed(path: path, bodyId: body.id ?? body.file)
@@ -101,9 +101,5 @@ struct NamedBREPOutput {
                     .replacingOccurrences(of: staged, with: path)
                     .replacingOccurrences(of: (staged as NSString).lastPathComponent, with: name))
         }
-    }
-
-    private static func isInside(_ path: String, _ directory: String) -> Bool {
-        BodyFileEdit.storedPath(path).hasPrefix(BodyFileEdit.storedPath(directory) + "/")
     }
 }

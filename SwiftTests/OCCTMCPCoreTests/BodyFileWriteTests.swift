@@ -392,6 +392,36 @@ struct BodyFileWriteTests {
         #expect(try fixture.bytes("a.brep") == before)
     }
 
+    @Test("export_scene looks again under manifest.lock before it writes in the scene")
+    func exportWaitsForTheManifestLock() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let made = fixture.path("made.brep")
+        // The manifest another writer leaves behind, with a body on the export's path.
+        let theirs = try self.fixture()
+        defer { theirs.remove() }
+        try rewriteManifest(theirs, [BodyDescriptor(id: "made", file: "made.brep")])
+        let descriptor = open(fixture.store.lockPath, O_RDWR | O_CREAT, 0o644)
+        try #require(descriptor >= 0)
+        defer { close(descriptor) }
+        try #require(flock(descriptor, LOCK_EX) == 0)
+
+        // Its wait for the lock blocks a thread, so it gets one of its own.
+        let call = Task(executorPreference: SingleThreadExecutor()) {
+            await IOTools.exportScene(format: .brep, outputPath: made, store: fixture.store)
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!FileManager.default.fileExists(atPath: made), "written while the lock was held")
+        try writeTheirs(made)
+        try theirs.bytes("manifest.json")
+            .write(to: URL(fileURLWithPath: fixture.store.path), options: .atomic)
+        try #require(flock(descriptor, LOCK_UN) == 0)
+        let result = await call.value
+
+        #expect(result.text == Self.refusal("made"), "\(result.text)")
+        #expect(abs(try volume(made) - 105) < 1e-6)
+    }
+
     @Test("export_scene still writes another file in the scene")
     func exportElsewhere() async throws {
         let fixture = try fixture()

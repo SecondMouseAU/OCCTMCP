@@ -232,6 +232,27 @@ for (const [tool, [verb, run]] of Object.entries(GRAPH_TOOLS)) {
       }
     });
 
+    it("follows a symlink to another file in the scene, and keeps the link", async () => {
+      writeFileSync(file("real-target.brep"), "OTHER");
+      symlinkSync(file("real-target.brep"), file("to-other.brep"));
+      await run(file("beta.brep"), file("to-other.brep"));
+      assert.ok(lstatSync(file("to-other.brep")).isSymbolicLink());
+      assert.equal(read("real-target.brep"), `${verb} of BETA`);
+    });
+
+    it("leaves the body's file alone when given a second name of it outside the scene", async () => {
+      const hard = join(root, `hard-${tool}.brep`);
+      linkSync(file("alpha.brep"), hard);
+      const before = read("alpha.brep");
+      try {
+        await run(file("beta.brep"), hard);
+        assert.equal(read("alpha.brep"), before);
+        assert.equal(readFileSync(hard, "utf-8"), `${verb} of BETA`);
+      } finally {
+        rmSync(hard, { force: true });
+      }
+    });
+
     it("keeps a symlinked body file a symlink", async () => {
       writeFileSync(file("real.brep"), "ALPHA");
       rmSync(file("alpha.brep"));

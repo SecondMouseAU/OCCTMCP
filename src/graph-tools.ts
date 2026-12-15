@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, renameSync } from "fs";
 import { readFile, unlink } from "fs/promises";
 import { randomUUID } from "crypto";
-import { dirname, join, resolve } from "path";
+import { dirname, join } from "path";
 import { limitedExec } from "./limited-exec.js";
 import { resolveOcctkit } from "./occtkit.js";
 import {
@@ -10,6 +10,7 @@ import {
   isInSceneDirectory,
   requireUnchanged,
   SceneRefusal,
+  storedPath,
   updateManifest,
   withSceneLock,
 } from "./manifest-store.js";
@@ -119,7 +120,13 @@ async function sceneTarget(outputPath: string): Promise<Target | string | undefi
   // Without the manifest, no file in the scene directory is known to be safe to replace.
   if ("refusal" in read) return inScene ? read.refusal : undefined;
   const bodies = read.scene ? bodiesWrittenBy(read.scene, outputPath) : [];
-  if (bodies.length === 0) return inScene ? { file: resolve(outputPath) } : undefined;
+  if (bodies.length === 0) {
+    // A second name of a body's file is renamed over like a file in the scene, never written into.
+    const aside =
+      inScene || (read.scene !== undefined && bodiesWrittenBy(read.scene, outputPath, { hardLinks: true }).length > 0);
+    // The path followed, so that a symlink stays a symlink.
+    return aside ? { file: storedPath(outputPath) } : undefined;
+  }
   for (const b of bodies as Array<{ id?: string; format?: string }>) {
     if (b.format !== undefined && !/^(brep|brp)$/i.test(b.format)) {
       return (

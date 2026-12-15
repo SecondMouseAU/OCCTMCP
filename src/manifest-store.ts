@@ -77,7 +77,7 @@ export function requireUnchanged<S extends Scene>(
 }
 
 /** `path` with its symlinks followed and, where the volume ignores case, spelled as stored. */
-function storedPath(path: string): string {
+export function storedPath(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
