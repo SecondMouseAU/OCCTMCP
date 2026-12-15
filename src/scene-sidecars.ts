@@ -43,7 +43,7 @@ function isObject(value: unknown): value is Json {
 }
 
 /** What a field of a record is, as the Swift server's decoder needs it. */
-type Kind = "string" | "integer" | "number" | "array" | "object" | "present";
+type Kind = "string" | "integer" | "number" | "array" | "object" | "tagged";
 
 /** What `Optional` fields may be besides their kind: absent, or null. */
 const OPTIONAL = true;
@@ -53,15 +53,17 @@ function hasKind(value: unknown, kind: Kind): boolean {
     case "string":
       return typeof value === "string";
     case "integer":
-      return typeof value === "number" && Number.isInteger(value);
+      // As Swift's `Int` reads it: 64 bits, so a number that rounds to 2^63 or more is not one.
+      return typeof value === "number" && Number.isInteger(value) && value >= -(2 ** 63) && value < 2 ** 63;
     case "number":
       return typeof value === "number";
     case "array":
       return Array.isArray(value);
     case "object":
       return isObject(value);
-    case "present":
-      return value !== undefined;
+    case "tagged":
+      // An object with a string `kind`, which is what a Swift enum such as `TransformHint` is read from.
+      return isObject(value) && typeof value.kind === "string";
   }
 }
 
@@ -133,7 +135,7 @@ const SIDECARS: Sidecar[] = [
     drop(document, bodyId) {
       const records = objectOf(document);
       for (const [id, record] of Object.entries(records)) {
-        checkRecord(record, `the record of "${id}"`, { sourceBodyId: "string", transform: "present" });
+        checkRecord(record, `the record of "${id}"`, { sourceBodyId: "string", transform: "tagged" });
       }
       if (bodyId === undefined) return Object.keys(records).length > 0;
       return Object.hasOwn(records, bodyId) && delete records[bodyId];
