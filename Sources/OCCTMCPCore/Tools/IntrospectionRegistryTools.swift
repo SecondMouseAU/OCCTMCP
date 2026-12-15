@@ -50,7 +50,12 @@ public enum RegistryIntrospectionTools {
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
         let outputDir = (store.path as NSString).deletingLastPathComponent
-        let sidecar = AnnotationsStore(outputDir: outputDir).read()
+        let sidecar: AnnotationsSidecar
+        do {
+            sidecar = try AnnotationsStore(outputDir: outputDir).load()
+        } catch {
+            return .init(error.localizedDescription, isError: true)
+        }
         return IntrospectionTools.encode(
             ListAnnotationsResult(
                 dimensions: sidecar.dimensions,

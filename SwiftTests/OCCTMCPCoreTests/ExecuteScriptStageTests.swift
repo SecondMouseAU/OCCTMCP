@@ -406,11 +406,13 @@ struct ExecuteScriptStageTests {
             try Data("overwritten".utf8).write(to: stage.appendingPathComponent("Annotations.json"))
             try Data("overwritten".utf8).write(to: stage.appendingPathComponent("zones.json"))
             try Data("overwritten".utf8).write(to: stage.appendingPathComponent("host.lock"))
+            try Data("overwritten".utf8).write(
+                to: stage.appendingPathComponent("annotations.lock"))
             return 0
         }
         #expect(!result.isError, "\(result.text)")
         #expect(try Data(contentsOf: annotations) == kept, "the scene's annotations were replaced")
-        for name in ["zones.json", "host.lock"] {
+        for name in ["zones.json", "host.lock", "annotations.lock"] {
             let path = scene.dir.appendingPathComponent(name).path
             #expect(
                 !FileManager.default.fileExists(atPath: path),

@@ -96,6 +96,15 @@ public struct ManifestStore: Sendable {
         }
     }
 
+    /// Runs `body` under the manifest lock with the manifest as it is, and writes nothing.
+    ///
+    /// For a write to another file that has to know which files the scene's bodies have.
+    func locked<T>(_ body: (_ current: ScriptManifest?) throws -> T) throws -> T {
+        try withLock {
+            try body(try requireSceneOrAbsent())
+        }
+    }
+
     private func commit(
         _ manifest: ScriptManifest,
         willWrite: ((Data) throws -> Void)?
@@ -112,27 +121,12 @@ public struct ManifestStore: Sendable {
     }
 
     private func withLock<T>(_ body: () throws -> T) throws -> T {
-        try FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: path).deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let fd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
-        guard fd >= 0 else {
-            throw ManifestError.lockFailed(path: lockPath, errno: errno)
-        }
-        defer { close(fd) }
-        let deadline = Date().addingTimeInterval(lockTimeout)
-        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            guard errno == EWOULDBLOCK || errno == EINTR else {
-                throw ManifestError.lockFailed(path: lockPath, errno: errno)
-            }
-            guard Date() < deadline else {
-                throw ManifestError.lockTimeout(path: lockPath)
-            }
-            usleep(2_000)
-        }
-        defer { flock(fd, LOCK_UN) }
-        return try body()
+        try FileLock.holding(
+            lockPath, timeout: lockTimeout,
+            failure: { code in
+                guard let code else { return ManifestError.lockTimeout(path: lockPath) }
+                return ManifestError.lockFailed(path: lockPath, errno: code)
+            }, body)
     }
 }
 

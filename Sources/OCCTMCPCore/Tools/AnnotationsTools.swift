@@ -15,16 +15,30 @@ import simd
 
 public enum AnnotationsTools {
 
-    /// Write the annotations sidecar, returning an error result when the write fails.
+    /// Change the annotations sidecar, returning an error result when that fails.
     ///
     /// A swallowed failure would report success for an annotation that was never saved (#236).
-    static func writeFailure(_ sidecar: AnnotationsStore, _ doc: AnnotationsSidecar) -> ToolText? {
+    static func update(
+        _ sidecar: AnnotationsStore, _ change: (inout AnnotationsSidecar) -> Void
+    ) -> ToolText? {
         do {
-            try sidecar.write(doc)
+            try sidecar.update(change)
             return nil
+        } catch let error as AnnotationsError {
+            return .init(error.localizedDescription, isError: true)
         } catch {
             return .init(
                 "Failed to write annotations.json: \(error.localizedDescription)", isError: true)
+        }
+    }
+
+    /// Put `dimension` in the sidecar, in place of any dimension with its id.
+    private static func save(
+        _ dimension: DimensionAnnotation, in sidecar: AnnotationsStore
+    ) -> ToolText? {
+        update(sidecar) { doc in
+            doc.dimensions.removeAll { $0.id == dimension.id }
+            doc.dimensions.append(dimension)
         }
     }
 
@@ -51,7 +65,6 @@ public enum AnnotationsTools {
     ) async -> ToolText {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let sidecar = AnnotationsStore(outputDir: outputDir)
-        var doc = sidecar.read()
 
         let dimId = id ?? "dim_\(UUID().uuidString.prefix(8))"
 
@@ -76,14 +89,12 @@ public enum AnnotationsTools {
                 [Double(a.x), Double(a.y), Double(a.z)],
                 [Double(b.x), Double(b.y), Double(b.z)],
             ]
-            doc.dimensions.removeAll { $0.id == dimId }
-            doc.dimensions.append(
-                .init(
-                    id: dimId, kind: "linear",
-                    anchors: ["from": fromId, "to": toId],
-                    value: value, label: label, anchorPoints: points
-                ))
-            if let failure = writeFailure(sidecar, doc) { return failure }
+            let dimension = DimensionAnnotation(
+                id: dimId, kind: "linear",
+                anchors: ["from": fromId, "to": toId],
+                value: value, label: label, anchorPoints: points
+            )
+            if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(
                 DimensionResult(
                     dimensionId: dimId, kind: "linear", value: value, unit: "mm",
@@ -114,14 +125,12 @@ public enum AnnotationsTools {
             let points = [
                 [pA.x, pA.y, pA.z], [pV.x, pV.y, pV.z], [pB.x, pB.y, pB.z],
             ]
-            doc.dimensions.removeAll { $0.id == dimId }
-            doc.dimensions.append(
-                .init(
-                    id: dimId, kind: "angular",
-                    anchors: ["armA": armA, "apex": apex, "armB": armB],
-                    value: degrees, label: label, anchorPoints: points
-                ))
-            if let failure = writeFailure(sidecar, doc) { return failure }
+            let dimension = DimensionAnnotation(
+                id: dimId, kind: "angular",
+                anchors: ["armA": armA, "apex": apex, "armB": armB],
+                value: degrees, label: label, anchorPoints: points
+            )
+            if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(
                 DimensionResult(
                     dimensionId: dimId, kind: "angular", value: degrees, unit: "deg",
@@ -159,14 +168,12 @@ public enum AnnotationsTools {
             // between them; centre alone (legacy v0.5 shape) was just
             // a marker sphere with no rim attachment.
             let points = [centerArr, [rim.x, rim.y, rim.z]]
-            doc.dimensions.removeAll { $0.id == dimId }
-            doc.dimensions.append(
-                .init(
-                    id: dimId, kind: "radial",
-                    anchors: ["circularEdge": edgeId],
-                    value: value, label: label, anchorPoints: points
-                ))
-            if let failure = writeFailure(sidecar, doc) { return failure }
+            let dimension = DimensionAnnotation(
+                id: dimId, kind: "radial",
+                anchors: ["circularEdge": edgeId],
+                value: value, label: label, anchorPoints: points
+            )
+            if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(
                 DimensionResult(
                     dimensionId: dimId, kind: showDiameter ? "diameter" : "radial",
@@ -195,11 +202,16 @@ public enum AnnotationsTools {
     ) async -> ToolText {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let sidecar = AnnotationsStore(outputDir: outputDir)
-        var doc = sidecar.read()
         let primId = id ?? "prim_\(UUID().uuidString.prefix(8))"
-        doc.primitives.removeAll { $0.id == primId }
-        doc.primitives.append(.init(id: primId, kind: kind.rawValue, params: params))
-        if let failure = writeFailure(sidecar, doc) { return failure }
+        if let failure = update(
+            sidecar,
+            { doc in
+                doc.primitives.removeAll { $0.id == primId }
+                doc.primitives.append(.init(id: primId, kind: kind.rawValue, params: params))
+            })
+        {
+            return failure
+        }
         return IntrospectionTools.encode(
             PrimitiveResult(
                 primitiveId: primId, kind: kind.rawValue
@@ -220,17 +232,22 @@ public enum AnnotationsTools {
     ) async -> ToolText {
         let outputDir = (store.path as NSString).deletingLastPathComponent
         let sidecar = AnnotationsStore(outputDir: outputDir)
-        var doc = sidecar.read()
-        if let dim = doc.dimensions.first(where: { $0.id == id }) {
-            doc.dimensions.removeAll { $0.id == id }
-            if let failure = writeFailure(sidecar, doc) { return failure }
-            return IntrospectionTools.encode(RemoveResult(removed: true, kind: dim.kind, id: id))
+        var removedKind: String?
+        if let failure = update(
+            sidecar,
+            { doc in
+                if let dim = doc.dimensions.first(where: { $0.id == id }) {
+                    doc.dimensions.removeAll { $0.id == id }
+                    removedKind = dim.kind
+                } else if let prim = doc.primitives.first(where: { $0.id == id }) {
+                    doc.primitives.removeAll { $0.id == id }
+                    removedKind = prim.kind
+                }
+            })
+        {
+            return failure
         }
-        if let prim = doc.primitives.first(where: { $0.id == id }) {
-            doc.primitives.removeAll { $0.id == id }
-            if let failure = writeFailure(sidecar, doc) { return failure }
-            return IntrospectionTools.encode(RemoveResult(removed: true, kind: prim.kind, id: id))
-        }
-        return IntrospectionTools.encode(RemoveResult(removed: false, kind: nil, id: id))
+        return IntrospectionTools.encode(
+            RemoveResult(removed: removedKind != nil, kind: removedKind, id: id))
     }
 }

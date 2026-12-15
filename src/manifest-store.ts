@@ -8,9 +8,19 @@
  */
 
 import { randomUUID } from "crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "fs";
 import type { FileHandle } from "fs/promises";
-import { dirname, join } from "path";
+import { basename, dirname, join, resolve, sep } from "path";
 import { setTimeout as sleep } from "timers/promises";
 import { manifestPath, outputDir } from "./paths.js";
 import { pushSnapshot } from "./scene-history.js";
@@ -66,6 +76,57 @@ export function requireUnchanged<S extends Scene>(
   return body;
 }
 
+/** `path` with its symlinks followed and, where the volume ignores case, spelled as stored. */
+export function storedPath(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    // Nothing is there yet: go by the directory it would be in.
+    const absolute = resolve(path);
+    try {
+      return join(realpathSync.native(dirname(absolute)), basename(absolute));
+    } catch {
+      return absolute;
+    }
+  }
+}
+
+function inodeOf(path: string): string | undefined {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isInSceneDirectory(path: string): boolean {
+  return storedPath(path).startsWith(storedPath(outputDir()) + sep);
+}
+
+/**
+ * The bodies of `scene` whose file a write to `path` would land on, however `path` names it (#377).
+ * With `hardLinks`, also those whose file is another name of the one at `path`, which a write into
+ * the file changes and a rename over it does not.
+ */
+export function bodiesWrittenBy<S extends Scene>(
+  scene: S,
+  path: string,
+  { hardLinks = false }: { hardLinks?: boolean } = {}
+): S["bodies"] {
+  const written = storedPath(path);
+  const inode = hardLinks ? inodeOf(path) : undefined;
+  return scene.bodies.filter((body) => {
+    // A manifest another program wrote can hold a body with no file.
+    if (typeof body.file !== "string") return false;
+    const file = join(outputDir(), body.file);
+    const stored = storedPath(file);
+    // A missing file is matched without case: the volume cannot be asked.
+    if (!existsSync(file)) return stored.toLowerCase() === written.toLowerCase();
+    return stored === written || (inode !== undefined && inodeOf(file) === inode);
+  });
+}
+
 /** Takes `manifest.lock`, or answers undefined where there is no flock(1) to take it with. */
 async function lockManifest(path: string, waitMs: number): Promise<FileHandle | undefined> {
   const deadline = Date.now() + waitMs;
@@ -97,6 +158,42 @@ async function readScene<M extends Scene>(path: string): Promise<{ raw: string; 
       if (attempt === 50) return { reason: (err as Error).message };
       await sleep(20);
     }
+  }
+}
+
+function unparsed(path: string, reason: string): string {
+  return `Manifest ${path} exists but could not be parsed (${reason}). It was not modified.`;
+}
+
+/** The scene as it is now, none when there is no manifest, or why the manifest cannot be parsed. */
+export async function currentScene<M extends Scene>(): Promise<{ scene?: M } | { refusal: string }> {
+  const path = manifestPath();
+  if (!existsSync(path)) return {};
+  const read = await readScene<M>(path);
+  return "reason" in read ? { refusal: unparsed(path, read.reason) } : { scene: read.scene };
+}
+
+/**
+ * Runs `work` under `manifest.lock` on the scene as it is, and writes no manifest: for a write to
+ * another file that has to know which files the scene's bodies have.
+ *
+ * Answers why `work` refused, or undefined when it did its work.
+ */
+export async function withSceneLock<M extends Scene>(
+  work: (scene: M | undefined) => void
+): Promise<string | undefined> {
+  let lock: FileHandle | undefined;
+  try {
+    lock = await lockManifest(join(dirname(manifestPath()), "manifest.lock"), LOCK_WAIT_MS);
+    const read = await currentScene<M>();
+    if ("refusal" in read) return read.refusal;
+    work(read.scene);
+    return undefined;
+  } catch (err) {
+    if (err instanceof SceneRefusal) return err.message;
+    throw err;
+  } finally {
+    await lock?.close();
   }
 }
 
@@ -159,9 +256,7 @@ export async function updateManifest<M extends Scene>(
     let replaced: string | undefined;
     if (existsSync(path)) {
       const read = await readScene<M>(path);
-      if ("reason" in read) {
-        return `Manifest ${path} exists but could not be parsed (${read.reason}). It was not modified.`;
-      }
+      if ("reason" in read) return unparsed(path, read.reason);
       scene = read.scene;
       replaced = read.raw;
     } else if (newScene) {

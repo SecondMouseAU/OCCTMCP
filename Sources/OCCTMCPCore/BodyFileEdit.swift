@@ -127,16 +127,34 @@ struct BodyFileEdit {
 
     /// Has `write` make a file beside `path`, then renames it over `path`.
     ///
-    /// For a file that is not tied to a scene body, so nothing is checked: the file is only never
-    /// seen partly written.
+    /// For a file that is not tied to a scene body, so the file is only never seen partly written.
+    /// `publish` is given the rename, and may refuse it.
     static func replaceFile(
-        atPath path: String, _ write: (_ staged: String) throws -> Void
+        atPath path: String, _ write: (_ staged: String) throws -> Void,
+        publish: (_ rename: () throws -> Void) throws -> Void
     ) throws {
         let target = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
         let staged = stagingPath(beside: target)
         defer { try? FileManager.default.removeItem(atPath: staged) }
         try write(staged)
-        try rename(staged, over: target)
+        try publish { try rename(staged, over: target) }
+    }
+
+    /// `path` with its symlinks followed and, where the volume ignores case, spelled as stored.
+    static func storedPath(_ path: String) -> String {
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        if let stored = try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
+            return stored
+        }
+        // Nothing is there yet: go by the directory it would be in.
+        let parent = url.deletingLastPathComponent()
+        let values = try? parent.resourceValues(forKeys: [.canonicalPathKey])
+        return "\(values?.canonicalPath ?? parent.path)/\(url.lastPathComponent)"
+    }
+
+    /// Whether `path`, with its symlinks followed, is inside `directory`.
+    static func isPath(_ path: String, inside directory: String) -> Bool {
+        storedPath(path).hasPrefix(storedPath(directory) + "/")
     }
 
     private static func stagingPath(beside path: String) -> String {
@@ -150,7 +168,35 @@ struct BodyFileEdit {
     }
 }
 
-/// Why an edit did not replace a file.
+extension ScriptManifest {
+    /// The bodies whose file a write to `path` would land on, however `path` names it.
+    ///
+    /// With `hardLinks`, also those whose file is another name of the one at `path`, which a write
+    /// into the file changes and a rename over it does not.
+    func bodies(writtenBy path: String, outputDir: String, hardLinks: Bool = false)
+        -> [BodyDescriptor]
+    {
+        let written = BodyFileEdit.storedPath(path)
+        let inode = hardLinks ? Self.inode(path) : nil
+        return bodies.filter { body in
+            let file = "\(outputDir)/\(body.file)"
+            let stored = BodyFileEdit.storedPath(file)
+            guard FileManager.default.fileExists(atPath: file) else {
+                // A missing file is matched without case: the volume cannot be asked.
+                return stored.lowercased() == written.lowercased()
+            }
+            return stored == written || (inode != nil && Self.inode(file) == inode)
+        }
+    }
+
+    private static func inode(_ path: String) -> [UInt64]? {
+        var status = stat()
+        guard stat(path, &status) == 0 else { return nil }
+        return [UInt64(status.st_dev), UInt64(status.st_ino)]
+    }
+}
+
+/// Why a tool did not replace a file.
 ///
 /// Nothing was written.
 enum BodyFileError: LocalizedError, CustomStringConvertible {
@@ -158,6 +204,12 @@ enum BodyFileError: LocalizedError, CustomStringConvertible {
     case changed(bodyId: String)
     /// The staged result could not take the file's place.
     case notReplaced(path: String, reason: String)
+    /// A body's file, which an edit starts from, could not be read.
+    case unreadable(path: String, reason: String)
+    /// The path is the file of a body that no edit can name.
+    case noId(path: String)
+    /// The path was no body's file when the call began, and is one now.
+    case claimed(path: String, bodyId: String)
 
     var description: String {
         switch self {
@@ -166,6 +218,14 @@ enum BodyFileError: LocalizedError, CustomStringConvertible {
                 + "Nothing was written: run it again."
         case .notReplaced(let path, let reason):
             return "Failed to write BREP at \(path): \(reason)"
+        case .unreadable(let path, let reason):
+            return "Failed to read BREP at \(path): \(reason)"
+        case .noId(let path):
+            return "\(path) is the file of a body with no id, so it was not written. "
+                + "Give another path."
+        case .claimed(let path, let bodyId):
+            return "\(path) became the file of body \"\(bodyId)\" while the tool ran. "
+                + "Nothing was written: run it again."
         }
     }
 

@@ -116,10 +116,12 @@ Export the current scene (or a named subset of bodies) to STEP / IGES / BREP / S
 | name | type | required | description |
 |------|------|:--------:|-------------|
 | `format` | `"step"` \| `"iges"` \| `"brep"` \| `"stl"` \| `"obj"` \| `"gltf"` \| `"glb"` | yes | Output format. |
-| `outputPath` | string | yes | Destination file path (must be writable). |
+| `outputPath` | string | yes | Destination file path (must be writable). Not the file of a scene body. |
 | `bodyIds` | string[] | no | Subset of body IDs to export; omit to export the entire scene. |
 
 **Returns**: Confirmation with the written `outputPath` and the list of body IDs exported. Returns an error if no scene bodies exist or the path is not writable.
+
+An `outputPath` that is the file of a scene body, whether or not that body is exported, is refused and nothing is written ([#377](https://github.com/SecondMouseAU/OCCTMCP/issues/377)): an export is not an edit, and would write into the file a viewer is reading. A symlink or hard link to the file, and another spelling of its name on a volume that ignores case, are that file. The Node server resolves a relative `outputPath` against its own working directory.
 
 **Example**
 

@@ -235,6 +235,9 @@ public enum IOTools {
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         let outputDir = (store.path as NSString).deletingLastPathComponent
+        if let refused = exportRefusal(outputPath, manifest, outputDir: outputDir) {
+            return refused
+        }
         let bodies: [BodyDescriptor]
         if let ids = bodyIds, !ids.isEmpty {
             let idSet = Set(ids)
@@ -276,23 +279,26 @@ public enum IOTools {
         let outURL = URL(fileURLWithPath: outputPath)
         try? FileManager.default.createDirectory(
             at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // In the scene directory another call can make the path a body's file while this one runs, so
+        // there the look and the write are both made under the manifest lock. Other writers wait for
+        // the write. It is not staged and renamed: glTF names its buffer file after the output.
         do {
-            switch format {
-            case .step:
-                try Exporter.writeSTEP(shape: combined, to: outURL)
-            case .iges:
-                try Exporter.writeIGES(shape: combined, to: outURL)
-            case .brep:
-                try Exporter.writeBREP(shape: combined, to: outURL)
-            case .stl:
-                try Exporter.writeSTL(shape: combined, to: outURL)
-            case .obj:
-                try Exporter.writeOBJ(shape: combined, to: outURL)
-            case .gltf:
-                try Exporter.writeGLTF(shape: combined, to: outURL, binary: false)
-            case .glb:
-                try Exporter.writeGLTF(shape: combined, to: outURL, binary: true)
+            if BodyFileEdit.isPath(outputPath, inside: outputDir) {
+                let refused = try store.locked { current -> ToolText? in
+                    if let current,
+                        let refused = exportRefusal(outputPath, current, outputDir: outputDir)
+                    {
+                        return refused
+                    }
+                    try write(combined, as: format, to: outURL)
+                    return nil
+                }
+                if let refused { return refused }
+            } else {
+                try write(combined, as: format, to: outURL)
             }
+        } catch let error as ManifestError {
+            return .manifestFailure(error)
         } catch {
             return .init("Export failed: \(error.localizedDescription)", isError: true)
         }
@@ -308,6 +314,32 @@ public enum IOTools {
     }
 
     // ── helpers ────────────────────────────────────────────────────────
+
+    /// The error for an `outputPath` that is a body's file.
+    ///
+    /// An export is not an edit of a body, so it never writes over one's file (#377).
+    private static func exportRefusal(
+        _ outputPath: String, _ manifest: ScriptManifest, outputDir: String
+    ) -> ToolText? {
+        let bodies = manifest.bodies(writtenBy: outputPath, outputDir: outputDir, hardLinks: true)
+        guard let body = bodies.first else { return nil }
+        return .init(
+            "export_scene: outputPath is the file of body \"\(body.id ?? body.file)\". An export "
+                + "does not write over a body's file: give another outputPath. Nothing was written.",
+            isError: true)
+    }
+
+    private static func write(_ shape: Shape, as format: ExportFormat, to url: URL) throws {
+        switch format {
+        case .step: try Exporter.writeSTEP(shape: shape, to: url)
+        case .iges: try Exporter.writeIGES(shape: shape, to: url)
+        case .brep: try Exporter.writeBREP(shape: shape, to: url)
+        case .stl: try Exporter.writeSTL(shape: shape, to: url)
+        case .obj: try Exporter.writeOBJ(shape: shape, to: url)
+        case .gltf: try Exporter.writeGLTF(shape: shape, to: url, binary: false)
+        case .glb: try Exporter.writeGLTF(shape: shape, to: url, binary: true)
+        }
+    }
 
     static func defaultBodyId(from path: String) -> String {
         let base = (path as NSString).lastPathComponent
