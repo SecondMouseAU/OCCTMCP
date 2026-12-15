@@ -329,7 +329,7 @@ export async function exportScene(
   // An export is not an edit of a body, so it never writes over a file of the scene (#377, #384).
   // The script writes to a file of its own beside the path, and the result is moved into place under
   // `manifest.lock` only once it is written, so no other writer waits for the export.
-  const claim = await claimOutput("export_scene", "outputPath", requestedPath);
+  const claim = await claimOutput("export_scene", "outputPath", requestedPath, { createsDirectory: true });
   if (typeof claim === "string") return text(claim);
   const outputPath = claim.path;
 

@@ -102,15 +102,23 @@ const IDENTIFIERS = {
  * Inputs that name a file the tool writes. `args` makes a call with `path` as that input and no
  * other fault; `ext` is an extension the call needs, and then only a link with it is tried;
  * `editsBody` is for a tool that replaces a body's file as an in-place edit does, which is no
- * overwrite.
+ * overwrite; `makesDirectory` is for a tool that makes the directory of a path that is not there.
  */
 const OUTPUTS = {
-  export_scene: { property: "outputPath", args: (path) => ({ format: "brep", outputPath: path }) },
+  export_scene: {
+    property: "outputPath",
+    args: (path) => ({ format: "brep", outputPath: path }),
+    makesDirectory: true,
+  },
   generate_drawing: {
     property: "outputPath",
     args: (path) => ({ bodyId: "alpha", outputPath: path, spec: {} }),
   },
-  generate_mesh: { property: "outputPath", args: (path) => ({ bodyId: "alpha", outputPath: path }) },
+  generate_mesh: {
+    property: "outputPath",
+    args: (path) => ({ bodyId: "alpha", outputPath: path }),
+    makesDirectory: true,
+  },
   graph_compact: {
     property: "output_path",
     args: (path) => ({ brep_path: join(scene, "beta.brep"), output_path: path }),
@@ -121,15 +129,21 @@ const OUTPUTS = {
     args: (path) => ({ brep_path: join(scene, "beta.brep"), output_path: path }),
     editsBody: true,
   },
-  render_preview: { property: "outputPath", args: (path) => ({ outputPath: path }) },
+  render_preview: {
+    property: "outputPath",
+    args: (path) => ({ outputPath: path }),
+    makesDirectory: true,
+  },
   set_assembly_metadata: {
     property: "outputPath",
     args: (path) => ({ inputPath: join(scene, "beta.brep"), outputPath: path, metadata: {} }),
+    makesDirectory: true,
   },
   simplify_mesh: {
     property: "outputPath",
     args: (path) => ({ bodyId: "alpha", outputPath: path, targetReduction: 0.5 }),
     ext: ".stl",
+    makesDirectory: true,
   },
 };
 
@@ -252,8 +266,10 @@ describe("the tools that take a path (SecondMouseAU/OCCTMCP#384)", () => {
   it("is every path-like input of every tool, each listed as an input, an output or an identifier", () => {
     const unlisted = [];
     for (const tool of catalog.tools) {
-      for (const property of Object.keys(tool.inputSchema.properties ?? {})) {
-        if (!/path|file|dir|output/i.test(property)) continue;
+      for (const [property, schema] of Object.entries(tool.inputSchema.properties ?? {})) {
+        if (!/path|file|dir|output|dest|target|save|write|export/i.test(property)) continue;
+        // A number or a flag names no file (`targetReduction`).
+        if (["number", "integer", "boolean"].includes(schema.type)) continue;
         const listed =
           INPUTS[tool.name]?.includes(property) ||
           IDENTIFIERS[tool.name]?.includes(property) ||
@@ -332,6 +348,17 @@ describe("the tools that take a path (SecondMouseAU/OCCTMCP#384)", () => {
           rmSync(hard, { force: true });
         }
       });
+
+      if (!row.makesDirectory) {
+        it("refuses a path whose directory is not there, and makes none", async () => {
+          const out = join(root, "no-such-directory", `out${row.ext ?? ".out"}`);
+          const reply = await call(tool, row.args(out));
+          assert.match(reply, /does not exist\. Nothing was written\./, reply);
+          assert.ok(!reply.includes(".partial"), reply);
+          assert.equal(existsSync(join(root, "no-such-directory")), false);
+          assert.deepEqual(runs(), [], "work was done before the refusal");
+        });
+      }
 
       it("writes a file of the scene directory that is none of the scene's", async () => {
         const out = file(`made${row.ext ?? ".out"}`);
@@ -415,6 +442,14 @@ describe("export_scene (SecondMouseAU/OCCTMCP#384)", () => {
     assert.ok(!reply.includes(".partial"), reply);
     assert.equal(existsSync(out), false);
     assert.deepEqual(readdirSync(scene).filter((name) => name.endsWith(".partial")), []);
+  });
+
+  it("leaves no directory it made when the export fails", async () => {
+    writeFileSync(join(gate, "fail"), "");
+    const out = join(root, "new-directory", "deeper", "failed.step");
+    const reply = await call("export_scene", { format: "step", outputPath: out });
+    assert.match(reply, /^Export failed\./);
+    assert.equal(existsSync(join(root, "new-directory")), false, "a directory of the failed call was left");
   });
 
   it("moves the buffer file of a text glTF with it, and leaves no directory of its own", async () => {

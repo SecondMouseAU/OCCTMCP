@@ -5,8 +5,10 @@
 // has the tool write to a file of its own beside the path, and moves that into place afterwards,
 // taking `manifest.lock` only for the look and the move, and only where the path is in the scene
 // directory. Nothing is written to the path while the tool runs, so the lock is never held for a long
-// write, a reader never sees half a file, and a path that becomes a body's file meanwhile is caught.
-// A tool that writes a path of its own choosing (a new body's file) does not belong here.
+// write, a reader never sees half of a file, and a path that becomes a body's file meanwhile is
+// caught. An output of several files (a text glTF and its buffer) is moved in one file after
+// another, each whole, after every path was looked at. A tool that writes a path of its own
+// choosing (a new body's file) does not belong here.
 
 import Foundation
 import ScriptHarness
@@ -95,16 +97,37 @@ struct CallerOutput {
         let target = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let directory = target.deletingLastPathComponent()
         let area = directory.appendingPathComponent(".\(UUID().uuidString).partial")
+        let name = (path as NSString).lastPathComponent
+        // The directories this call makes for the path, innermost first, so that a call that fails
+        // does not leave them: only an empty one is removed, and one that took the file stays.
+        var made: [String] = []
+        if createsDirectory {
+            var missing = directory
+            while !fm.fileExists(atPath: missing.path) {
+                made.append(missing.path)
+                missing.deleteLastPathComponent()
+            }
+        }
+        defer {
+            for directory in made {
+                if rmdir(directory) != 0 { break }
+            }
+        }
         do {
             if createsDirectory {
                 try fm.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             try fm.createDirectory(at: area, withIntermediateDirectories: false)
         } catch {
-            throw BodyFileError.notWritten(path: path, reason: error.localizedDescription)
+            // The error names the directory made for the write, which the caller never saw.
+            let reason =
+                fm.fileExists(atPath: directory.path)
+                ? error.localizedDescription.replacingOccurrences(
+                    of: area.lastPathComponent, with: name)
+                : "the directory \(directory.path) does not exist"
+            throw BodyFileError.notWritten(path: path, reason: reason)
         }
         defer { try? fm.removeItem(at: area) }
-        let name = (path as NSString).lastPathComponent
         let staged = area.appendingPathComponent(name).path
 
         let result: T

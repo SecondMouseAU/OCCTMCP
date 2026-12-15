@@ -6,15 +6,16 @@
  * tool a file of its own to write instead, and moves that into place afterwards, taking
  * `manifest.lock` only for the look and the move and only where the path is in the scene directory.
  * Nothing is written to the path while the tool runs, so the lock is never held for a long write, a
- * reader never sees half a file, and a path that becomes a body's file meanwhile is caught. This is
- * the Swift server's `CallerOutput`.
+ * reader never sees half of a file, and a path that becomes a body's file meanwhile is caught. An
+ * output of several files (a text glTF and its buffer) is moved in one file after another, each
+ * whole, after every path was looked at. This is the Swift server's `CallerOutput`.
  *
  * A tool that writes a path of its own choosing (a new body's file) does not belong here: it uses
  * `updateManifest`.
  */
 
 import { randomUUID } from "crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
 import { currentScene, SceneRefusal, withSceneLock } from "./manifest-store.js";
 import { describeClaim, isInSceneDirectory, sceneFileAt, storedPath, type SceneClaim, type SceneFiles } from "./scene-files.js";
@@ -27,7 +28,10 @@ export type CallerOutput = {
    * `stage()`.
    */
   readonly staged: string;
-  /** Makes the directory of `staged`, and the directory it is in, and answers `staged`. */
+  /**
+   * Makes the directory of `staged`, and the directory it is in (and the path's own, for a tool that
+   * creates it), and answers `staged`.
+   */
   stage(): string;
   /** Set when `path` is a body's file, for a tool that said it replaces one as an edit. */
   readonly body?: SceneFiles["bodies"][number];
@@ -41,7 +45,10 @@ export type CallerOutput = {
    * `SceneRefusal` when a path has become a file of the scene.
    */
   moveIn(scene: SceneFiles | undefined): void;
-  /** Removes what is left of the call's directory. Call it once the call is over, whatever came of it. */
+  /**
+   * Removes what is left of the call's directory, and the directories `stage()` made for the path
+   * if nothing was moved into them. Call it once the call is over, whatever came of it.
+   */
   discard(): void;
 };
 
@@ -57,6 +64,10 @@ export function refusalOf(tool: string, argument: string, claim: SceneClaim): st
  * Claims `requested` for a tool's output: the path as a CallerOutput, or why the tool may not write
  * it. Make it before the tool's work, so that a call that cannot write is answered at once.
  *
+ * A path whose directory is not there is refused, unless the tool says it makes the directory
+ * (`createsDirectory`, as the Swift server's tools of that name do): nothing is made for a tool that
+ * does not.
+ *
  * With `editsBody` a path that is a body's file is allowed, for a tool that replaces the file as an
  * in-place edit does and makes the checks that takes (`requireUnchanged`); `body` is then set. Such
  * a tool renames over another name of the file, and a second name of a body's file is no matter to
@@ -66,7 +77,7 @@ export async function claimOutput(
   tool: string,
   argument: string,
   requested: string,
-  { editsBody = false }: { editsBody?: boolean } = {}
+  { editsBody = false, createsDirectory = false }: { editsBody?: boolean; createsDirectory?: boolean } = {}
 ): Promise<CallerOutput | string> {
   const path = resolve(requested);
   const hardLinks = !editsBody;
@@ -79,9 +90,14 @@ export async function claimOutput(
 
   // The path followed, so that a symlink stays a symlink and the rename is on one volume.
   const target = storedPath(path);
+  if (!createsDirectory && !existsSync(dirname(target))) {
+    return `${tool}: the directory of ${argument}, ${dirname(path)}, does not exist. Nothing was written.`;
+  }
   const area = join(dirname(target), `.${randomUUID()}.partial`);
   // The name the caller gave: a writer can go by its extension.
   const name = basename(path);
+  // The directories of the path that `stage()` made, innermost first.
+  const made: string[] = [];
 
   const moveIn = (scene: SceneFiles | undefined): void => {
     const moves = (existsSync(area) ? readdirSync(area) : []).map((file) => ({
@@ -107,6 +123,9 @@ export async function claimOutput(
     path,
     staged: join(area, name),
     stage() {
+      for (let directory = dirname(target); !existsSync(directory); directory = dirname(directory)) {
+        made.push(directory);
+      }
       mkdirSync(area, { recursive: true });
       return join(area, name);
     },
@@ -126,6 +145,14 @@ export async function claimOutput(
     },
     discard() {
       rmSync(area, { recursive: true, force: true });
+      for (const directory of made) {
+        try {
+          // Only an empty directory goes: one that took the file stays.
+          rmdirSync(directory);
+        } catch {
+          return;
+        }
+      }
     },
   };
 }

@@ -74,7 +74,11 @@ struct NamedBREPOutput {
 
     /// Replaces a file that was none of the scene's when the call began.
     private func replaceOtherFile(with shape: Shape) throws {
-        try caller.write { staged in try writeBREP(shape, to: staged) }
+        do {
+            try caller.write { staged in try writeBREP(shape, to: staged) }
+        } catch BodyFileError.notWritten(let path, let reason) {
+            throw BodyFileError.notReplaced(path: path, reason: reason)
+        }
     }
 
     /// Writes `shape` to `staged`, and names `path`, not the staged file, when it cannot.

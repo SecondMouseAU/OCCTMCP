@@ -690,11 +690,16 @@ servers, and, in the Swift server, `signed_deviation_heatmap`, `overlay_render`,
 The tool writes to a hidden directory beside the path, `.<uuid>.partial/`, under the name the caller
 gave, and the result is moved into place at the end: `manifest.lock` is taken for that look and
 move only, and only for a path in the scene directory, never for the write. So a long export does not
-make other writers wait, a reader never sees half a file, and a path that becomes a file of the scene
+make other writers wait, a reader never sees half of a file, and a path that becomes a file of the scene
 while the tool runs is caught: `<path> became the file of body "<id>" while the tool ran. Nothing was
 written: run it again.` The directory is removed whatever comes of the call. A relative path is
 resolved against the server's working directory, in the Node server too (the verbs it starts run in
-their own).
+their own). An output of several files (a text glTF and its buffer) is moved in one file after
+another, each whole, once every path was looked at. A directory that is not there is made only by
+the tools that always made one (`export_scene`, `generate_mesh`, `simplify_mesh`, `render_preview`,
+`set_assembly_metadata` in the Node server; those that take a picture or chart path in the Swift
+server, and `reconstruct_export_session`); the others refuse it, and a call that fails removes the
+directories it made if they are empty.
 
 `graph_compact` and `graph_dedup` are the two that may name a body's file, as an in-place edit,
 described above; they rename over the name given, so a hard link to a body's file is left as it was.

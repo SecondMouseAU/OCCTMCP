@@ -134,6 +134,7 @@ struct CallerOutputTests {
         "apply_feature": ["outputBodyId"], "transform_body": ["outputBodyId"],
         "boolean_op": ["outputBodyId"], "mirror_or_pattern": ["outputBodyId"],
         "heal_shape": ["outputBodyId"], "import_file": ["idPrefix"],
+        "find_correspondences": ["targetBodyId"], "highlight_selection": ["target"],
     ]
 
     /// Inputs that go with an output: `imagePrefix` names the pictures inside `outputDir`.
@@ -248,10 +249,13 @@ struct CallerOutputTests {
         var unlisted: [String] = []
         for tool in catalogTools() {
             let properties = tool.inputSchema.objectValue?["properties"]?.objectValue ?? [:]
-            for property in properties.keys
+            for (property, schema) in properties
             where property.range(
-                of: "path|file|dir|output|prefix", options: [.regularExpression, .caseInsensitive])
-                != nil
+                of: "path|file|dir|output|prefix|dest|target|save|write|export",
+                options: [.regularExpression, .caseInsensitive]) != nil
+                // A number or a flag names no file (`targetReduction`).
+                && !["number", "integer", "boolean"].contains(
+                    schema.objectValue?["type"]?.stringValue)
             {
                 let listed =
                     Self.inputs[tool.name]?.contains(property) == true
@@ -429,6 +433,68 @@ struct CallerOutputTests {
         #expect(
             try Data(contentsOf: URL(fileURLWithPath: scene.path("zones.json")))
                 == Data("KEPT zones.json".utf8), "zones.json was written before the refusal")
+    }
+
+    // MARK: - The directory of the path
+
+    /// A write that fails, or succeeds, into a directory that is not there.
+    private struct Failure: Error {}
+
+    private func writeIntoNewDirectory(
+        creating: Bool, succeeding: Bool, in scene: OutputScene
+    ) throws -> (error: String?, directory: String) {
+        let directory = scene.root.appendingPathComponent("new").path
+        let output = try CallerOutput(
+            path: "\(directory)/deeper/out.png", tool: "t", argument: "outputPath",
+            store: ManifestStore(path: scene.path("manifest.json")))
+        do {
+            try output.write(createsDirectory: creating) { staged in
+                if !succeeding { throw Failure() }
+                try Data("PNG".utf8).write(to: URL(fileURLWithPath: staged))
+            }
+            return (nil, directory)
+        } catch {
+            return ("\(error)", directory)
+        }
+    }
+
+    @Test("a call that fails leaves no directory it made for the path")
+    func failedCallLeavesNoDirectory() throws {
+        let scene = try OutputScene()
+        defer { scene.remove() }
+
+        let result = try writeIntoNewDirectory(creating: true, succeeding: false, in: scene)
+
+        #expect(result.error != nil)
+        #expect(
+            !FileManager.default.fileExists(atPath: result.directory), "left \(result.directory)")
+    }
+
+    @Test("a call that succeeds keeps the directories it made, with only its file in them")
+    func succeededCallKeepsDirectories() throws {
+        let scene = try OutputScene()
+        defer { scene.remove() }
+
+        let result = try writeIntoNewDirectory(creating: true, succeeding: true, in: scene)
+
+        #expect(result.error == nil)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: "\(result.directory)/deeper")
+                == ["out.png"])
+    }
+
+    @Test(
+        "a tool that does not make the directory is refused one that is not there, and makes none")
+    func missingDirectoryIsNotMade() throws {
+        let scene = try OutputScene()
+        defer { scene.remove() }
+
+        let result = try writeIntoNewDirectory(creating: false, succeeding: true, in: scene)
+
+        let error = try #require(result.error)
+        #expect(error.contains("does not exist"), "\(error)")
+        #expect(!error.contains(".partial"), "\(error)")
+        #expect(!FileManager.default.fileExists(atPath: result.directory))
     }
 
     // MARK: - The two servers agree

@@ -257,7 +257,7 @@ export async function generateMesh(
 ): Promise<ToolResult> {
   // Never over a file of the scene (#384): the verb writes to one side, and the mesh is moved into
   // place once it is written.
-  const claim = outputPath === undefined ? undefined : await claimOutput("generate_mesh", "outputPath", outputPath);
+  const claim = outputPath === undefined ? undefined : await claimOutput("generate_mesh", "outputPath", outputPath, { createsDirectory: true });
   if (typeof claim === "string") return text(claim);
   try {
     const m = await readManifest();
@@ -320,7 +320,7 @@ export async function simplifyMesh(
 
   // Never over a file of the scene (#384): the verb writes to one side, and the mesh is moved into
   // place once it is written. The staged file keeps the name, so the format still goes by it.
-  const claim = await claimOutput("simplify_mesh", "outputPath", outputPath);
+  const claim = await claimOutput("simplify_mesh", "outputPath", outputPath, { createsDirectory: true });
   if (typeof claim === "string") return text(claim);
   try {
     const m = await readManifest();
@@ -905,7 +905,7 @@ export async function setAssemblyMetadata(
 ): Promise<ToolResult> {
   // Never over a file of the scene (#384): the verb writes to one side, and the document is moved
   // into place once it is written.
-  const claim = await claimOutput("set_assembly_metadata", "outputPath", outputPath);
+  const claim = await claimOutput("set_assembly_metadata", "outputPath", outputPath, { createsDirectory: true });
   if (typeof claim === "string") return text(claim);
   try {
     if (!existsSync(inputPath)) return text(`File not found: ${inputPath}`);
@@ -953,7 +953,7 @@ export async function renderPreview(
 ): Promise<ToolResult> {
   // Never over a file of the scene (#384): the verb writes to one side, and the picture is moved
   // into place once it is written.
-  const claim = await claimOutput("render_preview", "outputPath", outputPath);
+  const claim = await claimOutput("render_preview", "outputPath", outputPath, { createsDirectory: true });
   if (typeof claim === "string") return text(claim);
   try {
     const m = await readManifest();
