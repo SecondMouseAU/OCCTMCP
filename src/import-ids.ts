@@ -24,15 +24,21 @@ function everyNode(nodes: Node[] = []): Node[] {
 
 /**
  * The verb's report and where it is in what the verb printed. OCCT writes messages of its own to
- * stdout, coloured, around the report: reading an OBJ prints one.
+ * stdout, coloured, around the report (reading an OBJ does), and a message may hold braces. So the
+ * report is the first JSON between two braces that reports a body.
  */
 function found(stdout: string): { report: Report; start: number; end: number } | undefined {
-  const end = stdout.lastIndexOf("}") + 1;
   for (let start = stdout.indexOf("{"); start >= 0; start = stdout.indexOf("{", start + 1)) {
-    try {
-      return { report: JSON.parse(stdout.slice(start, end)) as Report, start, end };
-    } catch {
-      // A brace in a message, not the one the report starts at.
+    let close = stdout.lastIndexOf("}");
+    for (; close > start; close = stdout.lastIndexOf("}", close - 1)) {
+      try {
+        const report = JSON.parse(stdout.slice(start, close + 1)) as Report;
+        if (report.addedBodyIds || report.bodyId !== undefined) {
+          return { report, start, end: close + 1 };
+        }
+      } catch {
+        // A brace of a message, or one inside the report.
+      }
     }
   }
   return undefined;

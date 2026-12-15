@@ -72,9 +72,9 @@ async function main() {
   }
   const noise = process.env.FAKE_OCCTKIT_NOISE === "1";
   // OCCT's own messages: coloured, on stdout, and free to hold braces.
-  if (noise) process.stdout.write("\\x1b[32;1mMessage: read {tetrahedron}\\x1b[0m\\n");
+  if (noise) process.stdout.write("\\x1b[32;1mMessage: read {tetrahedron} {}\\x1b[0m\\n");
   process.stdout.write(JSON.stringify(report, null, 2) + "\\n");
-  if (noise) process.stdout.write("\\x1b[32;1mMessage: done\\x1b[0m\\n");
+  if (noise) process.stdout.write("\\x1b[32;1mMessage: done {tetrahedron}\\x1b[0m\\n");
 }
 main();
 `;
@@ -199,9 +199,9 @@ describe("import_file numbers past the ids the scene has (#378)", () => {
 
       assert.deepEqual(ids(), ["imported_1", "imported_2", "imported_4", "imported_5"]);
       // The messages stay where they were, and the report between them has the ids the scene got.
-      const [, before, json, after] = /\n\n([\s\S]*?)^(\{[\s\S]*^\})\n([\s\S]*)$/m.exec(reply);
-      assert.match(before, /Message: read \{tetrahedron\}/);
-      assert.match(after, /Message: done/);
+      const [, before, json, after] = /\n\n([\s\S]*?)^(\{$[\s\S]*?^\})$\n([\s\S]*)/m.exec(reply);
+      assert.match(before, /Message: read \{tetrahedron\} \{\}/);
+      assert.match(after, /Message: done \{tetrahedron\}/);
       const made = JSON.parse(json);
       assert.deepEqual(made.addedBodyIds, ["imported_4", "imported_5"]);
       assert.equal(made.assembly.components[0].id, "imported_3");
