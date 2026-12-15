@@ -283,7 +283,11 @@ describe("import_file numbers past the ids the scene has (#378)", () => {
 
   it("adds no body from read_brep for a BREP whose name starts with a dot, without an id", async () => {
     const hidden = source(".plate.brep");
-    assert.match(text(await verb.readBrep(hidden)), /^Invalid body id "\.plate": it starts with a dot\./);
+    // The id is made from the file's name, so the answer says so and says what to give (#392).
+    assert.match(
+      text(await verb.readBrep(hidden)),
+      /^read_brep: `bodyId` was left out, and the id made for the body instead, the file's name without its extension, cannot be used as an id: it starts with a dot\./,
+    );
     assert.deepEqual(readdirSync(scene), [], "nothing is written");
 
     await verb.readBrep(hidden, "plate");

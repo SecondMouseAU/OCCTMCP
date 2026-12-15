@@ -112,6 +112,18 @@ public enum MeshZoneTools {
         registry: ZoneRegistry = .shared,
         store: ManifestStore = ManifestStore()
     ) async -> ToolText {
+        // The ids the zones' bodies would have are held to the rule an id is given, before anything
+        // is claimed or segmented (#392). The longest one is the last of the zones that can be made.
+        let mostZones = min(max(0, registerCap), maxZones)
+        if registerZones, mostZones > 0,
+            let refusal = IDArguments.derivedRefusal(
+                "\(bodyId)_zone\(mostZones - 1)", tool: "segment_mesh_zones",
+                made: "`registerZones` makes a body for each zone, and the id made for it, "
+                    + "`<bodyId>_zone<n>`,",
+                instead: "Rename the body with `rename_body`, or leave `registerZones` out.")
+        {
+            return refusal
+        }
         // Never over a file of the scene (#384). It is claimed before the zones are registered.
         let renderOutput: CallerOutput?
         do {

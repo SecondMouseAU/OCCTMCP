@@ -207,7 +207,9 @@ struct SceneBodiesTests {
         let defaulted = await IOTools.readBrep(
             inputPath: hidden.path, store: store, history: SceneHistory())
         #expect(
-            defaulted.isError && defaulted.text.contains("Invalid body id"), "\(defaulted.text)")
+            defaulted.isError && defaulted.text.contains("`bodyId` was left out")
+                && defaulted.text.contains("cannot be used as an id: it starts with a dot"),
+            "\(defaulted.text)")
         let named = await IOTools.readBrep(
             inputPath: hidden.path, bodyId: "scratch", store: store, history: SceneHistory())
         #expect(!named.isError, "\(named.text)")
