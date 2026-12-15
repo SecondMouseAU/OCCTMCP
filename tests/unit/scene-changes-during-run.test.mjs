@@ -428,4 +428,12 @@ describe("the manifest write (#355)", () => {
     assert.match(listing, /Output directory contents [^\n]*alpha\.brep/);
     assert.doesNotMatch(listing, /manifest\.lock/);
   });
+
+  it("keeps the Swift server's annotations.lock out of get_scene's listing", async () => {
+    writeFileSync(join(scene, "annotations.lock"), "");
+    writeFileSync(join(scene, "annotations.json"), "{}");
+    const listing = text(await serverTools.getScene());
+    assert.match(listing, /Output directory contents [^\n]*annotations\.json/);
+    assert.doesNotMatch(listing, /annotations\.lock/);
+  });
 });
