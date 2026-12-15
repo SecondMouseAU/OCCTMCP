@@ -674,14 +674,26 @@ body too), `align_bodies` with `apply`, and `graph_compact` and `graph_dedup` on
 same body at the same moment gets one of the two calls refused, as above. A call that is queued
 still runs if the client cancels it, as a running one does.
 
+Both servers refuse a `boolean_op` with `removeInputs`, in the same words, when an input's file
+changed during the run, since removing the input would drop the change
+([#371](https://github.com/SecondMouseAU/OCCTMCP/issues/371)). The Swift server also has that call
+take its turn at both inputs' files, so an in-place edit of an input in the same server either runs
+first and is in the result, or runs afterwards. Afterwards its body is gone and it is refused,
+unless the result took that input's id, in which case it edits the result. The result of a
+`boolean_op` takes the first input's colour and name as they are when it is written.
+
+A call that fails or is refused leaves no body file and no `compare_versions` snapshot behind. The
+one file that stays changed is a body file rewritten in place before a manifest write that then
+failed, as above. `remove_body`, `clear_scene` and `boolean_op` with `removeInputs` delete a body's
+file only when no body of the manifest they write names it, and before they let go of
+`manifest.lock`.
+
 The Node server also:
 
-- refuses a `boolean_op` with `removeInputs`, in the same words, when an input changed during the
-  run (the Swift server does not: it removes the input with whatever another call did to it);
 - adds all of a pattern's bodies or none of them;
-- gives a new body the colour and name its source has when it is written, not those it had when the
-  tool started.
+- gives every new body the colour and name its source has when it is written. The Swift server does
+  so for `boolean_op`, and otherwise copies what the source had when the tool started.
 
-Its other writers (`remove_body`, `clear_scene`, `rename_body`, `set_appearance`, `read_brep` and
-`import_file`) do not take `manifest.lock` yet. Where there is no `flock(1)` (off macOS), none of its
-tools take it.
+Apart from `execute_script`, whose script writes the manifest itself, every tool of either server
+that writes `manifest.json` takes `manifest.lock`. Where there is no `flock(1)` (off macOS), none of
+the Node server's tools take it.

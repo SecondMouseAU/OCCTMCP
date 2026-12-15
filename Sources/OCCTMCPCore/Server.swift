@@ -1158,7 +1158,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "remove_body",
             description:
-                "Delete a body from the current scene by id. Removes the body's BREP file from the output directory and re-emits the manifest (triggers viewport reload).",
+                "Delete a body from the current scene by id. Removes the body's BREP file from the output directory, unless another body names it, and re-emits the manifest (triggers viewport reload).",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

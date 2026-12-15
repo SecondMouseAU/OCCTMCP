@@ -1,6 +1,7 @@
 // ConstructionTools: scene-mutating tools that build new shapes from
-// existing ones via direct OCCTSwift calls. Each tool snapshots the
-// scene before mutating so compare_versions has prior state.
+// existing ones via direct OCCTSwift calls. Each tool records the scene
+// it replaced, once its write has succeeded, so compare_versions has
+// prior state.
 //
 // Phase 5.3b covers transform_body and boolean_op. mirror_or_pattern
 // and apply_feature land alongside Phase 5.3c.
@@ -164,6 +165,10 @@ public enum ConstructionTools {
             let id = options.outputBodyId ?? bodyId
             outputPath = "\(outputDir)/xform-\(id)-\(shortUUID()).brep"
         }
+        // A new body's file goes again if the call fails from here on (#374). In place,
+        // `outputPath` is the source's file.
+        var kept = isInPlace
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(
                 shape: current, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
@@ -181,12 +186,10 @@ public enum ConstructionTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
         var published: HistoryRegistry.FileFingerprint?
         var unrecorded: Error?
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -213,6 +216,7 @@ public enum ConstructionTools {
                         )
                     ])
             }
+            kept = true
         } catch {
             // The file is replaced before the manifest is written, so history still follows it.
             guard published != nil else { return .manifestFailure(error) }
@@ -264,6 +268,14 @@ public enum ConstructionTools {
         {
             return refusal
         }
+        // With `removeInputs` this deletes the inputs' files, so it takes its turn with the edits
+        // of them: one that started first is then in the result (#371).
+        let turns =
+            removeInputs
+            ? await BodyFileTurn.take(bodyIds: [aBodyId, bBodyId], store: store) : []
+        defer {
+            for turn in turns { turn.end() }
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let aBody = manifest.body(withId: aBodyId) else {
@@ -289,7 +301,15 @@ public enum ConstructionTools {
         let bPath = "\(outputDir)/\(bBody.file)"
         let aLineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
         let bLineage: (shape: Shape, graph: BRepGraph, root: BRepGraph.NodeRef, isFreshLoad: Bool)
+        // What the inputs that will be deleted hold, noted before they are read for their shapes.
+        var removing: [BodyFileEdit] = []
         do {
+            if removeInputs {
+                removing = [
+                    try BodyFileEdit(bodyId: aBodyId, file: aBody.file, outputDir: outputDir),
+                    try BodyFileEdit(bodyId: bBodyId, file: bBody.file, outputDir: outputDir),
+                ]
+            }
             aLineage = try await HistoryRegistry.shared.currentEditInput(
                 bodyId: aBodyId, path: aPath)
             bLineage = try await HistoryRegistry.shared.currentEditInput(
@@ -370,24 +390,23 @@ public enum ConstructionTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
-        var removedFiles: [String] = []
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, drop in
                 let base = try current.requiringScene()
-                if base.body(withId: aBodyId) == nil {
+                // The first input as it is now: the result takes its name and appearance.
+                guard let first = base.body(withId: aBodyId) else {
                     throw ManifestError.bodyNotFound(aBodyId)
                 }
                 if base.body(withId: bBodyId) == nil {
                     throw ManifestError.bodyNotFound(bBodyId)
                 }
+                // A change another writer made to an input during the run would go with it.
+                for input in removing { try input.requireUnchanged(in: base) }
                 var bodies = base.bodies
-                removedFiles = []
                 // The inputs go first: the result may take the id of one of them (#364).
                 for id in freed {
                     if let idx = bodies.firstIndex(where: { $0.id == id }) {
-                        removedFiles.append(bodies.remove(at: idx).file)
+                        drop(bodies.remove(at: idx).file)
                     }
                 }
                 if bodies.contains(where: { $0.id == outId }) {
@@ -398,10 +417,10 @@ public enum ConstructionTools {
                         id: outId,
                         file: outFile,
                         format: aBody.format,
-                        name: aBody.name.map { "\(op.rawValue) \($0)" },
-                        color: aBody.color,
-                        roughness: aBody.roughness,
-                        metallic: aBody.metallic
+                        name: first.name.map { "\(op.rawValue) \($0)" },
+                        color: first.color,
+                        roughness: first.roughness,
+                        metallic: first.metallic
                     ))
                 return base.replacing(bodies: bodies)
             }
@@ -409,20 +428,14 @@ public enum ConstructionTools {
             return .manifestFailure(error)
         }
         kept = true
-        for file in removedFiles {
-            try? FileManager.default.removeItem(atPath: "\(outputDir)/\(file)")
-        }
 
         // Only a write that succeeded is history: a refused call leaves the inputs' graphs alone.
         //
-        // Per-input history (#90/#93): absorb into both input sides'
-        // retained graphs so remap_selection resolves selections on either
-        // input body via findDerived rather than the centroid heuristic.
-        // outId shares the a-side graph (arbitrary but consistent "primary"
-        // choice); see HistoryRegistry.recordBooleanHistory. No-history
-        // fallback still registers a fresh generation for outId so it has
-        // a lineage to build on for a later mutation.
-        if let hist = historyRef {
+        // History goes to an input's graph only when the result takes that input's id, and so
+        // answers for the selections made on it (#90/#93). A kept input is unchanged, so its graph
+        // must not learn of the result: `remap_selection` answered with the result's indices under
+        // the input's id (#372). Otherwise the result gets a graph of its own, to build on.
+        if let hist = historyRef, freed.contains(outId) {
             // A result that takes the second input's id takes its graph too, so that a selection
             // made on that input still resolves against its own lineage (#364).
             let takesB = outId == bBodyId && outId != aBodyId
@@ -441,7 +454,7 @@ public enum ConstructionTools {
             // Selections made on the input whose id the result takes now name the result. A union
             // of disjoint bodies records nothing for them, and a new graph would answer by index,
             // with another body's face.
-            if !continued, freed.contains(outId) {
+            if !continued {
                 await HistoryRegistry.shared.continueUnchanged(
                     bodyId: outId, path: outputPath, input: takesB ? bShape : aShape,
                     output: output, graph: primary.graph)
@@ -563,31 +576,17 @@ public enum ConstructionTools {
 
         let outFile = "\(kind.rawValue)-\(outId)-\(shortUUID()).brep"
         let outputPath = "\(outputDir)/\(outFile)"
+        // A call that fails from here on leaves no file behind (#374).
+        var kept = false
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(shape: output, to: URL(fileURLWithPath: outputPath))
         } catch {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
-        // *WithFullHistory variants for mirror/pattern shipped in OCCTSwift
-        // v1.14.0 (SecondMouseAU/OCCTSwift#331) but aren't wired in here
-        // yet, so this is still a generation reset for outId only. The
-        // source body's own entry (bodyId) stays untouched: its file
-        // didn't change, so overwriting its lineage here would corrupt the
-        // next read of it.
-        await HistoryRegistry.shared.commit(
-            bodyId: outId,
-            path: outputPath,
-            output: output,
-            ref: nil,
-            from: nil,
-            operationName: "mirror_or_pattern"
-        )
-
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -611,6 +610,23 @@ public enum ConstructionTools {
         } catch {
             return .manifestFailure(error)
         }
+        kept = true
+
+        // *WithFullHistory variants for mirror/pattern shipped in OCCTSwift
+        // v1.14.0 (SecondMouseAU/OCCTSwift#331) but aren't wired in here
+        // yet, so this is still a generation reset for outId only. The
+        // source body's own entry (bodyId) stays untouched: its file
+        // didn't change, so overwriting its lineage here would corrupt the
+        // next read of it. Made after the write, so a refused call leaves
+        // the lineage of the id it did not take.
+        await HistoryRegistry.shared.commit(
+            bodyId: outId,
+            path: outputPath,
+            output: output,
+            ref: nil,
+            from: nil,
+            operationName: "mirror_or_pattern"
+        )
 
         // Mirror provenance: single-target case fits
         // find_correspondences's "one target id per source id" contract.

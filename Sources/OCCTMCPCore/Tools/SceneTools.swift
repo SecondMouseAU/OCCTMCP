@@ -1,8 +1,9 @@
 // SceneTools: pure-manifest scene-mutation tools (Phase 1 in the Node
-// implementation). Each one reads the manifest, mutates an in-memory
-// copy, snapshots the prior state into SceneHistory, and writes the
-// manifest back. OCCTSwiftViewport's ScriptWatcher reloads on the file
-// write: that's the side effect that makes the live preview update.
+// implementation). Each one makes its change to the manifest as it is
+// under the lock, and records the scene it replaced into SceneHistory once
+// the write has succeeded. OCCTSwiftViewport's ScriptWatcher reloads on
+// the file write: that's the side effect that makes the live preview
+// update.
 
 import Foundation
 import MCP
@@ -54,27 +55,26 @@ public enum SceneTools {
     ) async -> ToolText {
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
-        await history.snapshot(store: store)
-
-        guard let target = manifest.body(withId: bodyId) else {
+        guard manifest.body(withId: bodyId) != nil else {
             return .init("Body not found: \(bodyId)", isError: true)
         }
         let outputDir = (store.path as NSString).deletingLastPathComponent
-        let bodyFile = "\(outputDir)/\(target.file)"
 
+        var file = ""
         let updated: ScriptManifest
         do {
-            updated = try store.update { current in
+            updated = try await store.change(recordingIn: history) { current, drop in
                 let current = try current.requiringScene()
-                guard current.body(withId: bodyId) != nil else {
+                guard let target = current.body(withId: bodyId) else {
                     throw ManifestError.bodyNotFound(bodyId)
                 }
+                file = target.file
+                drop(target.file)
                 return current.replacing(bodies: current.bodies.filter { $0.id != bodyId })
             }
         } catch {
             return .manifestFailure(error)
         }
-        try? FileManager.default.removeItem(atPath: bodyFile)
         // Best effort by design: the manifest write above is what removed the body, and a stale
         // provenance record for an absent body is harmless. Report it rather than fail (#236).
         var warning = ""
@@ -84,7 +84,7 @@ public enum SceneTools {
             warning = " Warning: failed to update provenance.json: \(error.localizedDescription)"
         }
         return .init(
-            "Removed body \"\(bodyId)\" (file: \(target.file)). Remaining: \(updated.bodies.count)."
+            "Removed body \"\(bodyId)\" (file: \(file)). Remaining: \(updated.bodies.count)."
                 + warning
         )
     }
@@ -96,26 +96,20 @@ public enum SceneTools {
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared
     ) async -> ToolText {
-        let manifest: ScriptManifest
-        do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
-        await history.snapshot(store: store)
+        do { _ = try store.requireScene() } catch { return .manifestFailure(error) }
 
         let outputDir = (store.path as NSString).deletingLastPathComponent
         var removedCount = 0
-        var filesToRemove: [String] = []
 
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, drop in
                 let current = try current.requiringScene()
                 removedCount = current.bodies.count
-                filesToRemove = current.bodies.map { "\(outputDir)/\($0.file)" }
+                for body in current.bodies { drop(body.file) }
                 return current.replacing(bodies: [], description: "(cleared)")
             }
         } catch {
             return .manifestFailure(error)
-        }
-        for path in filesToRemove {
-            try? FileManager.default.removeItem(atPath: path)
         }
         // Best effort by design, as in remove_body: the scene is already cleared (#236).
         var warning = ""
@@ -149,7 +143,6 @@ public enum SceneTools {
         }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
-        await history.snapshot(store: store)
 
         guard manifest.body(withId: bodyId) != nil else {
             return .init("Body not found: \(bodyId)", isError: true)
@@ -160,7 +153,7 @@ public enum SceneTools {
         }
 
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 guard current.body(withId: bodyId) != nil else {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -238,7 +231,6 @@ public enum SceneTools {
         }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
-        await history.snapshot(store: store)
 
         guard manifest.body(withId: bodyId) != nil else {
             return .init("Body not found: \(bodyId)", isError: true)
@@ -253,7 +245,7 @@ public enum SceneTools {
         if let n = update.name { applied["name"] = n }
 
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 guard let target = current.body(withId: bodyId) else {
                     throw ManifestError.bodyNotFound(bodyId)

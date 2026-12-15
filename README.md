@@ -45,7 +45,7 @@ For novel geometry the typed tools don't cover, the LLM falls back to `execute_s
 
 | Tool | Purpose |
 |------|---------|
-| `remove_body` | Delete a body from the scene (manifest + BREP file) |
+| `remove_body` | Delete a body from the scene (manifest, and its BREP file unless another body names it) |
 | `clear_scene` | Wipe all bodies, optionally keep diff history |
 | `rename_body` | Change a body's id |
 | `set_appearance` | Update color / opacity / roughness / metallic / display name |

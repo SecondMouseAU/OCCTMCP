@@ -101,7 +101,7 @@ Pairwise interference and minimum-clearance check between two or more bodies; ea
 
 ## `heal_shape`
 
-Heal imported or non-watertight geometry via OCCT ShapeFix; returns before/after validity statistics. Records identity history when the topology is preserved, enabling [`remap_selection`](selection.md#remap_selection) to carry `selectionId`s across the repair.
+Heal imported or non-watertight geometry via OCCT ShapeFix; returns before/after validity statistics. A heal in place records identity history when the topology is preserved, enabling [`remap_selection`](selection.md#remap_selection) to carry `selectionId`s across the repair. A heal into a new `outputBodyId` leaves the source body, and its `selectionId`s, as they were.
 
 **Server:** Swift + Node
 

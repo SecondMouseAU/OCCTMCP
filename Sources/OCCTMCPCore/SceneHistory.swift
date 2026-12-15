@@ -1,7 +1,7 @@
 // SceneHistory: in-memory ring buffer of recent manifest snapshots.
-// `compare_versions` reads from it; every scene-mutating tool (and
-// execute_script once it's ported) calls `snapshot()` *before*
-// mutating so the next compare can diff current vs prior.
+// `compare_versions` reads from it. Every scene-mutating tool records the
+// manifest it replaced, once its write has succeeded (a refused or failed
+// call records nothing), so the next compare can diff current vs prior.
 //
 // Singleton wrapped in an actor so it's safe to call from any
 // concurrent tool handler.

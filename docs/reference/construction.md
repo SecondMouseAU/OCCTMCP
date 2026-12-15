@@ -60,7 +60,7 @@ Apply a single parametric feature (hole, fillet, chamfer, extrude, revolve, thre
 | `revolve` | `profile_points_2d`, `axis_origin`, `axis_direction`, `angle_deg` (optional, default 360) |
 | `boolean` | `op` (`union`/`subtract`/`intersect`), `left`, `right`. The only shape `apply_feature` holds to name here is `@input`, the body itself; to combine two bodies use [`boolean_op`](#boolean_op). |
 
-`apply_feature` records per-feature topology history (via `BuildResult.histories[id]`) so [`remap_selection`](selection.md#remap_selection) can map `selectionId`s from the input body onto the output. Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
+`apply_feature` in place records per-feature topology history (via `BuildResult.histories[id]`), so [`remap_selection`](selection.md#remap_selection) can map the body's `selectionId`s across the edit. Into a new `outputBodyId` the source body is unchanged, and its `selectionId`s stay on its own faces and edges. Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
 
 **Drives**: `OCCTSwift.FeatureReconstructor`; `occtkit reconstruct` (Node).
 
@@ -180,9 +180,11 @@ Boolean set operation (union / subtract / intersect / split) between two scene b
 }
 ```
 
-**Notes**: A call that is refused changes nothing and leaves no BREP file behind.
+**Notes**: A call that is refused changes nothing and leaves no BREP file behind. With `removeInputs`
+the call is refused when an input's file changed while it ran: see
+[Changes made while a tool runs](core.md#changes-made-while-a-tool-runs).
 
-`boolean_op` records per-input topology history (via OCCTSwift `*WithFullHistory` variants). [`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on, so with `removeInputs` a selection on an input is `lost` unless the result takes that input's id. A selection on that input is then carried onto the result, including after a union of disjoint bodies, where the kernel records no history because nothing changed.
+[`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on. An input that stays in the scene is unchanged, so a selection on it resolves to its own face or edge and never to the result's. With `removeInputs` a selection on an input is `lost` unless the result takes that input's id. Then the topology history `boolean_op` records (via OCCTSwift `*WithFullHistory` variants) carries the selection onto the result, including after a union of disjoint bodies, where the kernel records no history because nothing changed. To find the face of a new result that matches one on a kept input, use [`find_correspondences`](selection.md#find_correspondences).
 
 Accepts `brep` bodies only: it writes BREP and copies the body's `format` onto the result, so a body of any other format is refused with `This tool edits brep bodies only` and left untouched (see [Body formats](core.md#body-formats-and-supplying-a-bodys-shape)).
 

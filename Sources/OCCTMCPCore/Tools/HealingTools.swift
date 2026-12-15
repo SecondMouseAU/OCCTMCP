@@ -97,6 +97,10 @@ public enum HealingTools {
         } else {
             outputPath = "\(outputDir)/heal-\(outputBodyId!)-\(ConstructionTools.shortUUID()).brep"
         }
+        // A new body's file goes again if the call fails from here on (#374). In place,
+        // `outputPath` is the source's file.
+        var kept = isInPlace
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(
                 shape: healed, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
@@ -104,12 +108,10 @@ public enum HealingTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
         var published: HistoryRegistry.FileFingerprint?
         var unrecorded: Error?
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -136,19 +138,23 @@ public enum HealingTools {
                         )
                     ])
             }
+            kept = true
         } catch {
             // The file is replaced before the manifest is written, so history still follows it.
             guard published != nil else { return .manifestFailure(error) }
             unrecorded = error
         }
 
+        // A heal into a new body leaves the source as it was, so the source's graph must not learn
+        // of the result: `remap_selection` answered with the new body's indices under the source's
+        // id (#372). The new body gets a graph of its own.
         let recordedBodyId = isInPlace ? bodyId : (outputBodyId ?? bodyId)
         let historyRecorded = await HistoryRegistry.shared.commit(
             bodyId: recordedBodyId,
             fingerprint: published ?? HistoryRegistry.fingerprint(atPath: outputPath),
             output: healed,
-            ref: healHistory,
-            from: (lineage.graph, lineage.root),
+            ref: isInPlace ? healHistory : nil,
+            from: isInPlace ? (lineage.graph, lineage.root) : nil,
             operationName: "heal_shape"
         )
         if let unrecorded { return .manifestFailure(unrecorded, afterRewriting: bodyId) }
@@ -160,7 +166,7 @@ public enum HealingTools {
             warnings.append(
                 "Shape.healed() reported no structural change; before/after may be identical")
         }
-        if !historyRecorded {
+        if isInPlace, !historyRecorded {
             warnings.append(
                 "Heal history unavailable or absorbed no records: remap_selection will fall back to the centroid heuristic for selections on this body."
             )

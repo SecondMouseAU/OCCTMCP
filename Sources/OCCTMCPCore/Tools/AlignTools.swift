@@ -210,7 +210,6 @@ public enum AlignTools {
                     "apply=true requested, but applying the recovered transform to '\(bodyId)' failed.",
                     isError: true)
             }
-            await history.snapshot(store: store)
             do {
                 try Exporter.writeBREP(
                     shape: transformedShape, to: URL(fileURLWithPath: edit.staged))
@@ -226,7 +225,7 @@ public enum AlignTools {
             var published: HistoryRegistry.FileFingerprint?
             var unrecorded: Error?
             do {
-                try store.update { current in
+                try await store.change(recordingIn: history) { current, _ in
                     let current = try current.requiringScene()
                     published = try edit.publish(into: current)
                     return current
