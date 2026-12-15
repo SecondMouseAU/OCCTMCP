@@ -91,6 +91,10 @@ public enum HealingTools {
         } else {
             outputPath = "\(outputDir)/heal-\(outputBodyId!)-\(ConstructionTools.shortUUID()).brep"
         }
+        // A new body's file goes again if the call fails from here on (#374). In place,
+        // `outputPath` is the source's file.
+        var kept = isInPlace
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(
                 shape: healed, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
@@ -98,12 +102,10 @@ public enum HealingTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
         var published: HistoryRegistry.FileFingerprint?
         var unrecorded: Error?
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -130,6 +132,7 @@ public enum HealingTools {
                         )
                     ])
             }
+            kept = true
         } catch {
             // The file is replaced before the manifest is written, so history still follows it.
             guard published != nil else { return .manifestFailure(error) }

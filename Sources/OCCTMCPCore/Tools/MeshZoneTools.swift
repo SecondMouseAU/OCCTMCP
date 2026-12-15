@@ -433,10 +433,9 @@ public enum MeshZoneTools {
                 }
             }
             if !ids.isEmpty {
-                await SceneHistory.shared.snapshot(store: store)
                 var landed: Set<String> = []
                 do {
-                    try store.update { current in
+                    try await store.change(recordingIn: .shared) { current, _ in
                         let base =
                             current ?? ScriptManifest(description: nil, bodies: [])
                         let taken = Set(base.bodies.map(\.id))

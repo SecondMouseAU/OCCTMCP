@@ -1,6 +1,7 @@
 // ConstructionTools: scene-mutating tools that build new shapes from
-// existing ones via direct OCCTSwift calls. Each tool snapshots the
-// scene before mutating so compare_versions has prior state.
+// existing ones via direct OCCTSwift calls. Each tool records the scene
+// it replaced, once its write has succeeded, so compare_versions has
+// prior state.
 //
 // Phase 5.3b covers transform_body and boolean_op. mirror_or_pattern
 // and apply_feature land alongside Phase 5.3c.
@@ -158,6 +159,10 @@ public enum ConstructionTools {
             let id = options.outputBodyId ?? bodyId
             outputPath = "\(outputDir)/xform-\(id)-\(shortUUID()).brep"
         }
+        // A new body's file goes again if the call fails from here on (#374). In place,
+        // `outputPath` is the source's file.
+        var kept = isInPlace
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(
                 shape: current, to: URL(fileURLWithPath: edit?.staged ?? outputPath))
@@ -175,12 +180,10 @@ public enum ConstructionTools {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
         var published: HistoryRegistry.FileFingerprint?
         var unrecorded: Error?
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -207,6 +210,7 @@ public enum ConstructionTools {
                         )
                     ])
             }
+            kept = true
         } catch {
             // The file is replaced before the manifest is written, so history still follows it.
             guard published != nil else { return .manifestFailure(error) }
@@ -537,31 +541,17 @@ public enum ConstructionTools {
 
         let outFile = "\(kind.rawValue)-\(outId)-\(shortUUID()).brep"
         let outputPath = "\(outputDir)/\(outFile)"
+        // A call that fails from here on leaves no file behind (#374).
+        var kept = false
+        defer { if !kept { try? FileManager.default.removeItem(atPath: outputPath) } }
         do {
             try Exporter.writeBREP(shape: output, to: URL(fileURLWithPath: outputPath))
         } catch {
             return .init("Failed to write BREP: \(error.localizedDescription)", isError: true)
         }
 
-        await history.snapshot(store: store)
-
-        // *WithFullHistory variants for mirror/pattern shipped in OCCTSwift
-        // v1.14.0 (SecondMouseAU/OCCTSwift#331) but aren't wired in here
-        // yet, so this is still a generation reset for outId only. The
-        // source body's own entry (bodyId) stays untouched: its file
-        // didn't change, so overwriting its lineage here would corrupt the
-        // next read of it.
-        await HistoryRegistry.shared.commit(
-            bodyId: outId,
-            path: outputPath,
-            output: output,
-            ref: nil,
-            from: nil,
-            operationName: "mirror_or_pattern"
-        )
-
         do {
-            try store.update { current in
+            try await store.change(recordingIn: history) { current, _ in
                 let current = try current.requiringScene()
                 if current.body(withId: bodyId) == nil {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -585,6 +575,23 @@ public enum ConstructionTools {
         } catch {
             return .manifestFailure(error)
         }
+        kept = true
+
+        // *WithFullHistory variants for mirror/pattern shipped in OCCTSwift
+        // v1.14.0 (SecondMouseAU/OCCTSwift#331) but aren't wired in here
+        // yet, so this is still a generation reset for outId only. The
+        // source body's own entry (bodyId) stays untouched: its file
+        // didn't change, so overwriting its lineage here would corrupt the
+        // next read of it. Made after the write, so a refused call leaves
+        // the lineage of the id it did not take.
+        await HistoryRegistry.shared.commit(
+            bodyId: outId,
+            path: outputPath,
+            output: output,
+            ref: nil,
+            from: nil,
+            operationName: "mirror_or_pattern"
+        )
 
         // Mirror provenance: single-target case fits
         // find_correspondences's "one target id per source id" contract.
