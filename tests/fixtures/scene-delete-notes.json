@@ -1,0 +1,42 @@
+{
+  "about": "How a tool says that a file of a removed body stayed: one sentence per file, after the tool's own answer. Both servers are held to it, so a manifest entry that is left alone, or a delete that fails, reads the same whichever server answers (SecondMouseAU/OCCTMCP#391).",
+  "reasons": {
+    "outside": "it is not inside the scene directory, so it was left alone",
+    "sidecar": "it is a file the scene keeps, so it was left alone"
+  },
+  "cases": [
+    {
+      "owner": "a removed body",
+      "left": [{ "file": "../x.brep", "reason": "it is not inside the scene directory, so it was left alone" }],
+      "note": " Could not remove ../x.brep, a file of a removed body: it is not inside the scene directory, so it was left alone."
+    },
+    {
+      "owner": "a removed body",
+      "left": [{ "file": "annotations.json", "reason": "it is a file the scene keeps, so it was left alone" }],
+      "note": " Could not remove annotations.json, a file of a removed body: it is a file the scene keeps, so it was left alone."
+    },
+    {
+      "owner": "a removed input",
+      "left": [{ "file": "a.brep", "reason": "Permission denied" }],
+      "note": " Could not remove a.brep, a file of a removed input: Permission denied."
+    },
+    {
+      "owner": "the previous scene",
+      "left": [
+        { "file": "a.brep", "reason": "Operation not permitted" },
+        { "file": "b.brep", "reason": "Operation not permitted" }
+      ],
+      "note": " Could not remove a.brep, a file of the previous scene: Operation not permitted. Could not remove b.brep, a file of the previous scene: Operation not permitted."
+    },
+    {
+      "owner": "a removed body",
+      "left": [{ "file": "", "reason": "it is not inside the scene directory, so it was left alone" }],
+      "note": " Could not remove \"\", a file of a removed body: it is not inside the scene directory, so it was left alone."
+    },
+    {
+      "owner": "a removed body",
+      "left": [],
+      "note": ""
+    }
+  ]
+}
