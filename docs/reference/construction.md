@@ -157,7 +157,7 @@ Boolean set operation (union / subtract / intersect / split) between two scene b
 | `aBodyId` | string | yes | ID of the first (base) body. |
 | `bBodyId` | string | yes | ID of the second (tool) body. |
 | `outputBodyId` | string | no | ID for the result body. Defaults to `<op>-<aBodyId>-<bBodyId>`, which is held to the [rule for an id](README.md) too: one that is more than 200 bytes, or holds a `/`, is refused before the scene is read and nothing is written, with the argument to give. An id the scene already has is refused before the work, except an input's id when `removeInputs` is true. So is an empty string. |
-| `removeInputs` | boolean | no | If true, removes `aBodyId` and `bBodyId` from the scene after the operation, so the result may take the id of either (SecondMouseAU/OCCTMCP#364). |
+| `removeInputs` | boolean | no | If true, removes `aBodyId` and `bBodyId` from the scene after the operation, so the result may take the id of either (SecondMouseAU/OCCTMCP#364), and drops the records each input leaves in `provenance.json`, `zones.json` and `annotations.json` (below). |
 
 **Returns**: Updated scene manifest. Errors from OCCT (non-manifold inputs, no intersection, etc.) are returned as an error string.
 
@@ -187,6 +187,18 @@ the call is refused when an input's file changed while it ran: see
 [Changes made while a tool runs](core.md#changes-made-while-a-tool-runs). An input's file that is not
 inside the scene directory is not deleted, and the answer names it (`a file of a removed input`), as
 `remove_body` does ([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
+
+With `removeInputs` both servers also drop what each removed input leaves in the sidecars, by the rule
+of [`remove_body`](scene-mutation.md#remove_body) and in the same words
+([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399)): the record kept under its id in
+`provenance.json`, its zones in `zones.json`, and the dimensions with an anchor on it in
+`annotations.json`, each file changed once under its own lock. A record of another body made from an
+input stays, as do the primitives. An input whose id the result takes is not gone: the id names the
+result, as after an edit in place (the topology history continues under it, below), so its records
+stay and only the other input's go. This happens once the manifest has changed: a call that is refused,
+or that fails in the kernel or at the write, leaves every record as it was, and so does a call without
+`removeInputs`. A file that cannot be read is left as it is, and the answer ends
+`Warning: failed to update <name>.json: ...` for each, the inputs being removed all the same.
 
 [`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on. An input that stays in the scene is unchanged, so a selection on it resolves to its own face or edge and never to the result's. With `removeInputs` a selection on an input is `lost` unless the result takes that input's id. Then the topology history `boolean_op` records (via OCCTSwift `*WithFullHistory` variants) carries the selection onto the result, including after a union of disjoint bodies, where the kernel records no history because nothing changed. To find the face of a new result that matches one on a kept input, use [`find_correspondences`](selection.md#find_correspondences).
 

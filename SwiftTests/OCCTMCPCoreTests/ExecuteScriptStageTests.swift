@@ -48,7 +48,7 @@ struct ExecuteScriptStageTests {
                 ScriptManifest(
                     version: 1, timestamp: Date(), description: "before", bodies: descriptors))
             // A sidecar and a stray file the script knows nothing about.
-            try Data("{\"dimensions\":[]}".utf8).write(
+            try Data("{\"version\":1,\"dimensions\":[],\"primitives\":[]}".utf8).write(
                 to: dir.appendingPathComponent("annotations.json"))
             try Data("keep me".utf8).write(to: dir.appendingPathComponent("note.txt"))
         }
@@ -414,14 +414,19 @@ struct ExecuteScriptStageTests {
         }
         #expect(!result.isError, "\(result.text)")
         #expect(try Data(contentsOf: annotations) == kept, "the scene's annotations were replaced")
-        for name in [
-            "zones.json", "host.lock", "annotations.lock", "zones.lock", "provenance.lock",
-        ] {
+        for name in ["zones.json", "host.lock", "zones.lock", "provenance.lock"] {
             let path = scene.dir.appendingPathComponent(name).path
             #expect(
                 !FileManager.default.fileExists(atPath: path),
                 "a \(name) the scene never had was created from the stage")
         }
+        // The scene has an annotations.json, so the promotion's own cleanup of the bodies it
+        // removed takes its lock, which makes the file (SecondMouseAU/OCCTMCP#399): it is that
+        // lock, not the stage's.
+        let lock = scene.dir.appendingPathComponent("annotations.lock")
+        #expect(
+            (try? Data(contentsOf: lock)) != Data("overwritten".utf8),
+            "the stage's annotations.lock replaced the scene's")
         #expect(result.text.contains("Annotations.json"), "the script is told it was not heard")
         #expect(result.text.contains("host.lock"), "the script is told it was not heard")
     }
