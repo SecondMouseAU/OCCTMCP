@@ -231,6 +231,17 @@ public struct ZoneRecord: Sendable, Codable {
         self.meshSignature = meshSignature
         self.slippage = slippage
     }
+
+    /// The zone as it is once its body is called `newBodyId` instead of `bodyId`.
+    ///
+    /// Its `zoneId` follows when it is `zone:<bodyId>#<index>`, the id `segment_mesh_zones` mints;
+    /// an id of another shape (a table written by hand) is kept as it is.
+    func moved(from bodyId: String, to newBodyId: String) -> ZoneRecord {
+        ZoneRecord(
+            zoneId: zoneId == "zone:\(bodyId)#\(index)" ? "zone:\(newBodyId)#\(index)" : zoneId,
+            bodyId: newBodyId, index: index, triangleIndices: triangleIndices, areaMm2: areaMm2,
+            fit: fit, params: params, meshSignature: meshSignature, slippage: slippage)
+    }
 }
 
 public struct ZonesSidecar: Codable, Sendable {
@@ -381,13 +392,51 @@ public actor ZoneRegistry {
     /// cannot be read or written.
     @discardableResult
     public func clear(bodyId: String?, store: ZonesStore) throws -> Int {
+        try clear(bodyIds: bodyId.map { [$0] }, store: store)
+    }
+
+    /// Drop the zones of each of `bodyIds` in one change, or every zone when `bodyIds` is nil.
+    ///
+    /// Returns the count cleared from the sidecar. Throws, with nothing cleared, when the sidecar
+    /// cannot be read or written.
+    @discardableResult
+    public func clear(bodyIds: [String]?, store: ZonesStore) throws -> Int {
         let (cleared, zones) = try store.update { sidecar -> (Int, [ZoneRecord]) in
             let before = sidecar.zones.count
-            sidecar.zones.removeAll { bodyId == nil || $0.bodyId == bodyId }
+            sidecar.zones.removeAll { zone in
+                guard let bodyIds else { return true }
+                return bodyIds.contains(zone.bodyId)
+            }
             return (before - sidecar.zones.count, sidecar.zones)
         }
         adopt(zones)
         return cleared
+    }
+
+    /// Give the zones of `bodyId` to the body `newBodyId`, which is what `rename_body` does.
+    ///
+    /// Each zone takes the new `bodyId`, and its `zoneId` too when that is the one a segmentation
+    /// of the body mints, `zone:<bodyId>#<index>` (`ZoneRecord.moved`). A zone already under
+    /// `newBodyId` belongs to a body that is gone, since the rename is refused while the id is in
+    /// use, and is dropped first: it would be given the id of one of the moved zones. The table is
+    /// read, changed and written under the zones lock, so what another server wrote since is kept.
+    ///
+    /// Returns the count of zones moved. Throws, with nothing moved, when the sidecar cannot be
+    /// read or written.
+    @discardableResult
+    public func rename(bodyId: String, to newBodyId: String, store: ZonesStore) throws -> Int {
+        let (moved, zones) = try store.update { sidecar -> (Int, [ZoneRecord]) in
+            sidecar.zones.removeAll { $0.bodyId == newBodyId }
+            var moved = 0
+            sidecar.zones = sidecar.zones.map { zone in
+                guard zone.bodyId == bodyId else { return zone }
+                moved += 1
+                return zone.moved(from: bodyId, to: newBodyId)
+            }
+            return (moved, sidecar.zones)
+        }
+        adopt(zones)
+        return moved
     }
 
     /// Make the cache hold exactly `zones`, which the sidecar now holds.

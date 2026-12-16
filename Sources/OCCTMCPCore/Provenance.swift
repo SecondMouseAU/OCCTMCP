@@ -111,9 +111,40 @@ public actor ProvenanceStore {
     /// delete bodies. Throws `SidecarError.unreadable`, and writes nothing, when the sidecar
     /// cannot be read.
     public func remove(bodyId: String, outputDir: String) throws {
+        try remove(bodyIds: [bodyId], outputDir: outputDir)
+    }
+
+    /// Drop the record of each of `bodyIds`, in one change.
+    ///
+    /// No-op for an id with no record, and when there is no sidecar. Throws
+    /// `SidecarError.unreadable`, and writes nothing, when the sidecar cannot be read.
+    public func remove(bodyIds: [String], outputDir: String) throws {
         let file = file(outputDir: outputDir)
         guard FileManager.default.fileExists(atPath: file.path) else { return }
-        try file.update { $0.removeValue(forKey: bodyId) }
+        try file.update { records in
+            for bodyId in bodyIds { records.removeValue(forKey: bodyId) }
+        }
+    }
+
+    /// Move the record of `bodyId` to `newBodyId`, which is what `rename_body` does.
+    ///
+    /// The record of another body whose `sourceBodyId` is `bodyId` is made from the body that now
+    /// has the new id, so its source follows. A record already under `newBodyId` belongs to a body
+    /// that is gone, since the rename is refused while the id is in use, and is replaced: the body
+    /// has the record it had, or none. No-op when there is no sidecar. Throws
+    /// `SidecarError.unreadable`, and writes nothing, when the sidecar cannot be read.
+    public func rename(bodyId: String, to newBodyId: String, outputDir: String) throws {
+        let file = file(outputDir: outputDir)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        try file.update { records in
+            let moved = records.removeValue(forKey: bodyId)
+            records.removeValue(forKey: newBodyId)
+            if let moved { records[newBodyId] = moved }
+            for (key, record) in records where record.sourceBodyId == bodyId {
+                records[key] = ProvenanceRecord(
+                    sourceBodyId: newBodyId, transform: record.transform)
+            }
+        }
     }
 
     /// Wipe every record.

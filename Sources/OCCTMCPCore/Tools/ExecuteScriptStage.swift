@@ -138,11 +138,15 @@ extension ExecuteScriptTool {
     /// removed under the same lock hold as the swap, except one that a body or graph of the new
     /// manifest reads, through a link or not (SecondMouseAU/OCCTMCP#385). Unlisted artefacts of the
     /// run (`output.step`, a graph's `.sqlite`) replace their namesakes in the same hold. Other
-    /// files in the scene, sidecars included, are not touched.
+    /// files in the scene are not touched, but for what the sidecars hold of the bodies there were,
+    /// which goes once the swap has been made (SecondMouseAU/OCCTMCP#399): `provenance.json` is
+    /// deleted, and the zones and dimensions of a body the new scene lacks are dropped, as
+    /// `remove_body` drops them.
     ///
     /// - Returns: the manifest the swap replaced, and warnings for the parts that are best effort.
     static func promoteReplacing(
-        stage: URL, manifest staged: ScriptManifest, store: ManifestStore
+        stage: URL, manifest staged: ScriptManifest, store: ManifestStore,
+        zones: ZoneRegistry = .shared
     ) async throws -> Promotion {
         let fm = FileManager.default
         let sceneDirectory = (store.path as NSString).deletingLastPathComponent
@@ -267,10 +271,26 @@ extension ExecuteScriptTool {
             throw error
         }
 
+        // What the sidecars hold of the bodies there were goes after the swap, with the lock of each
+        // file taken alone and never with manifest.lock, and a file that cannot be cleaned is a
+        // warning: the scene is already replaced (SecondMouseAU/OCCTMCP#399). A script's run made
+        // every body of the new scene, so no record of how a tool made one holds: provenance.json is
+        // deleted, as clear_scene deletes it. The zones and the dimensions of a body the new scene
+        // has again stay, as they do after an edit in place, and those of a body it lacks go, by the
+        // rule of remove_body. The primitives stay.
         do {
             try await ProvenanceStore.shared.clear(outputDir: sceneDirectory)
         } catch {
             warnings.append("Failed to clear provenance.json: \(error.localizedDescription)")
+        }
+        let gone = (previous?.bodies ?? []).compactMap(\.id).filter { id in
+            !staged.bodies.contains { $0.id == id }
+        }
+        if !gone.isEmpty {
+            // Listed under "Warnings:" as the provenance one is, and worded as it is.
+            warnings += await SceneSidecars.dropWarnings(
+                of: gone, files: [.zones, .annotations], outputDir: sceneDirectory, zones: zones
+            ).map { $0.prefix(1).uppercased() + $0.dropFirst() }
         }
         return Promotion(previous: previous, warnings: warnings)
     }

@@ -91,7 +91,7 @@ public enum SceneTools {
         // of an absent body in the sidecars are only stale. Report a file that cannot be cleaned
         // rather than fail (#236, #393, #395).
         let warning = await SceneSidecars.dropRecords(
-            of: bodyId, outputDir: outputDir, zones: zones)
+            of: [bodyId], outputDir: outputDir, zones: zones)
         return .init(
             "Removed body \"\(bodyId)\" (file: \(file)). Remaining: \(changed.manifest.bodies.count)."
                 + SceneFiles.leftoverNote(changed.left, of: "a removed body") + warning
@@ -139,7 +139,8 @@ public enum SceneTools {
         bodyId: String,
         newBodyId: String,
         store: ManifestStore = ManifestStore(),
-        history: SceneHistory = .shared
+        history: SceneHistory = .shared,
+        zones: ZoneRegistry = .shared
     ) async -> ToolText {
         if let refusal = IDArguments.refusal(
             newBodyId, tool: "rename_body", argument: "newBodyId",
@@ -190,7 +191,12 @@ public enum SceneTools {
         // only keeps the GRAPH itself (and any future mutation chained
         // off it) alive under the new id.
         await HistoryRegistry.shared.rename(bodyId: bodyId, to: newBodyId)
-        return .init("Renamed \"\(bodyId)\" → \"\(newBodyId)\".")
+        // What the sidecars hold under the old id moves to the new one. Best effort by design, as in
+        // remove_body: the manifest write above is what renamed the body (#236, #400).
+        let outputDir = (store.path as NSString).deletingLastPathComponent
+        let warning = await SceneSidecars.renameRecords(
+            from: bodyId, to: newBodyId, outputDir: outputDir, zones: zones)
+        return .init("Renamed \"\(bodyId)\" → \"\(newBodyId)\"." + warning)
     }
 
     // ── set_appearance ─────────────────────────────────────────────────────

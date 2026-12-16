@@ -255,7 +255,8 @@ public enum ConstructionTools {
         outputBodyId: String? = nil,
         removeInputs: Bool = false,
         store: ManifestStore = ManifestStore(),
-        history: SceneHistory = .shared
+        history: SceneHistory = .shared,
+        zones: ZoneRegistry = .shared
     ) async -> ToolText {
         if let refusal = IDArguments.refusal(
             outputBodyId, tool: "boolean_op", argument: "outputBodyId",
@@ -478,10 +479,21 @@ public enum ConstructionTools {
             )
         }
 
+        // What a removed input leaves in the sidecars goes too, by the rule of remove_body (#399),
+        // once the manifest, which is the scene, has changed: a call that failed above has left the
+        // records alone. An input whose id the result takes is not gone: its id names the result, as
+        // after an edit in place, and its records stay. Best effort, as in remove_body (#236).
+        var warning = ""
+        let gone = removeInputs ? [aBodyId, bBodyId].filter { $0 != outId } : []
+        if !gone.isEmpty {
+            warning = await SceneSidecars.dropRecords(
+                of: gone, outputDir: outputDir, zones: zones)
+        }
+
         let extra = removeInputs ? "; inputs removed" : ""
         return .init(
             "Boolean \(op.rawValue)(\(aBodyId), \(bBodyId)) → \"\(outId)\" (\(outFile))\(extra)."
-                + SceneFiles.leftoverNote(left, of: "a removed input"))
+                + SceneFiles.leftoverNote(left, of: "a removed input") + warning)
     }
 
     // ── mirror_or_pattern ──────────────────────────────────────────────

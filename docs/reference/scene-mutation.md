@@ -46,14 +46,16 @@ servers then drop what the body leaves in the sidecars of the output directory
 |------|---------|------|
 | `provenance.json` | the record kept under the body's id | the record of a body that was made from it, which is that body's |
 | `zones.json` | every zone of the body | the zones of other bodies |
-| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it. A dimension anchored on a point that `pick_surface_point` was given an explicit `id` for stays too: that id names no body, and the point's body is known only to the running server |
+| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it. A dimension anchored on a point that `pick_surface_point` was given an explicit `id` for stays too: that id names no body, and the server does not record which body the point was picked on (see [`add_dimension`](annotations.md#add_dimension) for why, and what a fix would cost) |
 
 Each file is changed under its own lock (`provenance.lock`, `zones.lock`, `annotations.lock`, shared
 with the Swift server), a file that is not there is not made, and a file is written only when a
 record goes. That is best effort, since the body is already gone: a file that is there and cannot
 be read is left as it is, byte for byte, the other files are cleaned all the same, and the text
 ends `Warning: failed to update <name>.json: ...` for each file that was not cleaned. The viewport
-reloads on the manifest, not on these files.
+reloads on the manifest, not on these files. [`boolean_op`](construction.md#boolean_op) with
+`removeInputs` and the promotion of an [`execute_script`](core.md#execute_script) run take bodies out
+by the same rule ([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399)).
 A file of the body that stayed is named after the confirmation, before these warnings, in both servers, as
 `Could not remove ../x.brep, a file of a removed body: it is not inside the scene directory, so it was left
 alone.` or with the system's reason, such as `Permission denied`
@@ -112,7 +114,8 @@ deeper; it writes back what it read, so it loses nothing it does not understand.
 
 ## `rename_body`
 
-Change a body's id in the scene manifest. Fails if the new id is already in use.
+Change a body's id in the scene manifest, and move what the sidecars hold under the old id to the new
+one. Fails if the new id is already in use.
 
 **Server:** Swift + Node
 
@@ -123,7 +126,29 @@ Change a body's id in the scene manifest. Fails if the new id is already in use.
 | `bodyId` | string | yes | Current id of the body to rename. |
 | `newBodyId` | string | yes | The replacement id. Must not already exist in the scene, and must not be empty. |
 
-**Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken.
+**Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken. Both
+servers then move the records of the body in the sidecars of the output directory, by one rule
+([#400](https://github.com/SecondMouseAU/OCCTMCP/issues/400)):
+
+| File | Moved | Left as it is |
+|------|-------|---------------|
+| `provenance.json` | the record kept under the old id is kept under the new one, and the `sourceBodyId` of every record made from the body says the new id | the other records |
+| `zones.json` | every zone of the body takes the new `bodyId`, and the new `zoneId` where it is the id a segmentation mints, `zone:<bodyId>#<index>` (`list_zones` for the new id finds them, and `zone_continuity_sweep` takes `zone:<newBodyId>#<index>`); a `zoneId` of another shape is kept | the zones of other bodies |
+| `annotations.json` | the id in every anchor on the body: `sel:<old>#face[0]` becomes `sel:<new>#face[0]`, and `pick:<old>#<tag>` becomes `pick:<new>#<tag>` | the other dimensions, every primitive, and a dimension's `id`, `value`, `label` and `anchorPoints` |
+
+A record already under the new id belongs to a body that is gone (the rename is refused while the id
+is in use), so it is dropped first: the body has the records it had, or none, and two zones never
+share an id. Each file is changed under its own lock (`provenance.lock`, `zones.lock`,
+`annotations.lock`, shared with the Swift server), a file that is not there is not made, and a file
+is written only when a record changes. That is best effort, since the body is already renamed: a file
+that is there and cannot be read is left as it is, byte for byte, the other files are changed all the
+same, and the text ends `Warning: failed to update <name>.json: ...` for each file that was not. A
+rename that is refused changes none of them.
+
+What a rename does not move: a `selectionId` the caller holds (`sel:<old>#face[0]`) still goes stale,
+as it did, and the Swift server keeps the body's topology history under the new id; a body that
+`segment_mesh_zones` registered for a zone (`<bodyId>_zone<n>`) is another body and keeps its id; and
+the manifest's `graphs[].sourceBodyId` of a graph made from the body is not changed.
 
 **Example**
 

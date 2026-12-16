@@ -10,7 +10,7 @@ import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { idRefusal } from "./id-arguments.js";
 import { hasId, idKey, sameName } from "./names.js";
 import { leftoverNote, type Leftover } from "./scene-files.js";
-import { dropSidecarRecords } from "./scene-sidecars.js";
+import { dropSidecarRecords, renameSidecarRecords } from "./scene-sidecars.js";
 import { clearHistory, history } from "./scene-history.js";
 
 export { clearHistory, snapshotScene } from "./scene-history.js";
@@ -74,7 +74,7 @@ export async function removeBody(bodyId: string): Promise<ToolResult> {
 
   // What the body leaves in the sidecars goes too, once the manifest, which is the scene, has changed
   // (#393, #395): a file that cannot be changed is a warning, as in the Swift server.
-  const warnings = await dropSidecarRecords(bodyId);
+  const warnings = await dropSidecarRecords([bodyId]);
   const kept = leftoverNote(left, "a removed body");
   return text(`Removed body "${bodyId}" (file: ${file}). Remaining: ${remaining}.${kept}${warnings}`);
 }
@@ -116,7 +116,10 @@ export async function renameBody(
   });
   if (refusal !== undefined) return text(refusal);
 
-  return text(`Renamed "${bodyId}" → "${newBodyId}".`);
+  // What the sidecars hold under the old id moves to the new one, once the manifest, which is the
+  // scene, has changed (#400): a file that cannot be changed is a warning, as in remove_body.
+  const warnings = await renameSidecarRecords(bodyId, newBodyId);
+  return text(`Renamed "${bodyId}" → "${newBodyId}".${warnings}`);
 }
 
 // ── set_appearance ──────────────────────────────────────────────────────────

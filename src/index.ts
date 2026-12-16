@@ -329,7 +329,8 @@ server.tool(
 // ── rename_body ─────────────────────────────────────────────────────────────
 server.tool(
   "rename_body",
-  "Change a body's id in the scene manifest. Fails if the new id is already in use.",
+  "Change a body's id in the scene manifest, and move the body's records in provenance.json, " +
+    "zones.json and annotations.json to the new id. Fails if the new id is already in use.",
   {
     bodyId: z.string().describe("Current body id."),
     newBodyId: z.string().describe("New body id."),
@@ -665,7 +666,9 @@ server.tool(
   "boolean_op",
   "Boolean op (union / subtract / intersect / split) between two scene " +
     "bodies. Output is added as a new body. outputBodyId may be an input's id " +
-    "only with removeInputs true. Wraps occtkit boolean.",
+    "only with removeInputs true. With removeInputs the records a removed input leaves in " +
+    "provenance.json, zones.json and annotations.json go with it, unless the result takes its id. " +
+    "Wraps occtkit boolean.",
   {
     op: z.enum(["union", "subtract", "intersect", "split"]),
     aBodyId: z.string(),
