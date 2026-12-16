@@ -1,5 +1,5 @@
 {
-  "about": "What remove_body and clear_scene leave in zones.json, provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395). Both servers are held to this file: SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift and tests/unit/removed-body-sidecars.test.mjs. The scene has the bodies in `bodies`. `before` is what the three sidecars hold. `afterRemovingBeta` is what remove_body(\"beta\") leaves: the record kept under `beta` in provenance.json, the zones of `beta`, and the dimensions with an anchor on `beta` go (`dim_alpha_beta` by its second anchor, `dim_pick_beta` by a picked point); the record of `gamma`, made from `beta`, stays, since it is gamma's, and so do the primitives. `afterClearing` is what clear_scene leaves: provenance.json is deleted (null), no zone, no dimension, and the primitives. `anchors` is which anchors name which body, the rule for a dimension; a sidecar is JSON, so each side compares what it reads, not the bytes. `unreadable` lists documents that are JSON and that the Swift decoders refuse, which each server must leave as they are and name, as it does a file that is not JSON; `messages` is what the refusal says, with the reason (which the servers word for themselves) in `{reason}`.",
+  "about": "What remove_body, clear_scene, boolean_op with removeInputs, rename_body and an execute_script promotion leave in zones.json, provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395, #399, #400). Both servers are held to this file: SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift and tests/unit/removed-body-sidecars.test.mjs. The scene has the bodies in `bodies`. `before` is what the three sidecars hold. `afterRemovingBeta` is what remove_body(\"beta\") leaves: the record kept under `beta` in provenance.json, the zones of `beta`, and the dimensions with an anchor on `beta` go (`dim_alpha_beta` by its second anchor, `dim_pick_beta` by a picked point); the record of `gamma`, made from `beta`, stays, since it is gamma's, and so do the primitives. `afterClearing` is what clear_scene leaves: provenance.json is deleted (null), no zone, no dimension, and the primitives. `removingInputs` is what boolean_op(alpha, beta, removeInputs) leaves, for the `outputBodyId` it is given: `kept` lists the records that stay (provenance keys, zone ids, dimension ids, primitive ids), and an input whose id the result takes is not gone, so its records stay. `replacing` is what the promotion of a script's run leaves (the Swift server only: the Node server runs a script in place and has no promotion), for the bodies `newBodies` of the new scene: provenance.json is deleted (`null`), and the zones and dimensions of a body of the old scene that the new one lacks go. `renaming` is what rename_body(\"beta\", \"delta\") leaves: the record kept under `beta` moves to `delta`, the record of `gamma`, made from `beta`, says `delta`, the zones of `beta` are `delta`'s (their `zoneId` too), and the anchors on `beta` name `delta`; `staleUnderTheNewId` is records that a body which is gone left under `delta`, added to `before`, which the rename drops, so that `after` is the same. `anchorRenames` is what an anchor becomes when the body it names is renamed (`renamed` is null for an anchor of another body). `anchors` is which anchors name which body, the rule for a dimension; a sidecar is JSON, so each side compares what it reads, not the bytes. `unreadable` lists documents that are JSON and that the Swift decoders refuse, which each server must leave as they are and name, as it does a file that is not JSON; `messages` is what the refusal says, with the reason (which the servers word for themselves) in `{reason}`.",
   "bodies": ["alpha", "beta", "gamma"],
   "before": {
     "provenance": {
@@ -320,5 +320,213 @@
     { "anchor": "SEL:beta#face[0]", "bodyId": "beta", "names": false },
     { "anchor": "p1", "bodyId": "beta", "names": false },
     { "anchor": "beta", "bodyId": "beta", "names": false }
+  ],
+  "removingInputs": [
+    {
+      "what": "boolean_op(alpha, beta) with removeInputs and an outputBodyId of its own: both inputs go, with what they left",
+      "outputBodyId": "delta",
+      "kept": { "provenance": ["alpha-mirror", "gamma"], "zones": ["zone:gamma#0"], "dimensions": ["dim_gamma"], "primitives": ["wp_sketch", "pts"] }
+    },
+    {
+      "what": "the result takes the id of alpha: alpha is not gone, so only what beta left goes, as with remove_body of beta",
+      "outputBodyId": "alpha",
+      "kept": {
+        "provenance": ["alpha-mirror", "gamma"],
+        "zones": ["zone:alpha#0", "zone:gamma#0"],
+        "dimensions": ["dim_alpha", "dim_gamma", "dim_angle"],
+        "primitives": ["wp_sketch", "pts"]
+      }
+    },
+    {
+      "what": "the result takes the id of beta: only what alpha left goes",
+      "outputBodyId": "beta",
+      "kept": {
+        "provenance": ["alpha-mirror", "beta", "gamma"],
+        "zones": ["zone:beta#0", "zone:beta#1", "zone:gamma#0"],
+        "dimensions": ["dim_pick_beta", "dim_gamma"],
+        "primitives": ["wp_sketch", "pts"]
+      }
+    }
+  ],
+  "replacing": [
+    {
+      "what": "a script replaces the scene with one of alpha and delta: provenance.json is deleted, what beta and gamma left goes, what alpha left stays (a body the new scene has again keeps its zones and dimensions, as after an edit in place)",
+      "newBodies": ["alpha", "delta"],
+      "kept": { "provenance": null, "zones": ["zone:alpha#0"], "dimensions": ["dim_alpha", "dim_angle"], "primitives": ["wp_sketch", "pts"] }
+    },
+    {
+      "what": "a script replaces the scene with one that has none of the bodies there were: every zone and dimension goes, as in clear_scene",
+      "newBodies": ["delta"],
+      "kept": { "provenance": null, "zones": [], "dimensions": [], "primitives": ["wp_sketch", "pts"] }
+    }
+  ],
+  "renaming": {
+    "bodyId": "beta",
+    "newBodyId": "delta",
+    "after": {
+      "provenance": {
+        "alpha-mirror": {
+          "sourceBodyId": "alpha",
+          "transform": { "kind": "mirror", "planeOrigin": [0, 0, 0], "planeNormal": [1, 0, 0] }
+        },
+        "delta": {
+          "sourceBodyId": "alpha",
+          "transform": { "kind": "translate", "offset": [10, 0, 0] }
+        },
+        "gamma": {
+          "sourceBodyId": "delta",
+          "transform": { "kind": "translate", "offset": [10, 0, 0] }
+        }
+      },
+      "zones": {
+        "version": 1,
+        "zones": [
+          {
+            "zoneId": "zone:alpha#0",
+            "bodyId": "alpha",
+            "index": 0,
+            "triangleIndices": [0, 1, 2],
+            "areaMm2": 42.5,
+            "fit": { "kind": "plane", "params": [0, 0, 1, 0], "residualRmsMm": 0.01, "residualMaxMm": 0.02, "inlierRatio": 1 },
+            "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 },
+            "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] }
+          },
+          {
+            "zoneId": "zone:delta#0",
+            "bodyId": "delta",
+            "index": 0,
+            "triangleIndices": [0, 1, 2],
+            "areaMm2": 42.5,
+            "fit": { "kind": "plane", "params": [0, 0, 1, 0], "residualRmsMm": 0.01, "residualMaxMm": 0.02, "inlierRatio": 1 },
+            "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 },
+            "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] },
+            "slippage": { "kind": "plane", "axisDirection": [0, 0, 1], "confidence": 0.9, "erosionSkipped": false }
+          },
+          {
+            "zoneId": "zone:delta#1",
+            "bodyId": "delta",
+            "index": 1,
+            "triangleIndices": [0, 1, 2],
+            "areaMm2": 42.5,
+            "fit": { "kind": "plane", "params": [0, 0, 1, 0], "residualRmsMm": 0.01, "residualMaxMm": 0.02, "inlierRatio": 1 },
+            "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 },
+            "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] }
+          },
+          {
+            "zoneId": "zone:gamma#0",
+            "bodyId": "gamma",
+            "index": 0,
+            "triangleIndices": [0, 1, 2],
+            "areaMm2": 42.5,
+            "fit": { "kind": "plane", "params": [0, 0, 1, 0], "residualRmsMm": 0.01, "residualMaxMm": 0.02, "inlierRatio": 1 },
+            "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 },
+            "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] }
+          }
+        ]
+      },
+      "annotations": {
+        "version": 1,
+        "dimensions": [
+          {
+            "id": "dim_alpha_beta",
+            "kind": "linear",
+            "anchors": { "from": "sel:alpha#face[0]", "to": "sel:delta#face[1]" },
+            "value": 20,
+            "anchorPoints": [[0, 0, 0], [20, 0, 0]]
+          },
+          {
+            "id": "dim_alpha",
+            "kind": "linear",
+            "anchors": { "from": "sel:alpha#vertex[0]", "to": "sel:alpha#vertex[1]" },
+            "value": 10,
+            "anchorPoints": [[0, 0, 0], [10, 0, 0]]
+          },
+          {
+            "id": "dim_pick_beta",
+            "kind": "linear",
+            "anchors": { "from": "sel:gamma#edge[2]", "to": "pick:delta#1a2b3c4d" },
+            "value": 5,
+            "anchorPoints": [[0, 0, 5], [0, 0, 10]]
+          },
+          {
+            "id": "dim_gamma",
+            "kind": "linear",
+            "anchors": { "from": "sel:gamma#face[0]", "to": "sel:gamma#body" },
+            "value": 7.5,
+            "anchorPoints": [[1, 1, 1], [2, 2, 2]]
+          },
+          {
+            "id": "dim_angle",
+            "kind": "angular",
+            "anchors": { "armA": "sel:alpha#edge[0]", "apex": "sel:alpha#vertex[0]", "armB": "sel:alpha#edge[1]" },
+            "value": 90,
+            "anchorPoints": [[10, 0, 0], [0, 0, 0], [0, 10, 0]]
+          }
+        ],
+        "primitives": [
+          {
+            "id": "wp_sketch",
+            "kind": "workPlane",
+            "params": { "origin": [0, 0, 0], "normal": [0, 0, 1], "size": 100, "color": [0.5, 0.6, 0.85, 0.25] }
+          },
+          {
+            "id": "pts",
+            "kind": "pointCloud",
+            "params": {
+              "points": [[0, 0, 0], [1, 1, 1]],
+              "pointRadius": 0.5
+            }
+          }
+        ]
+      }
+    },
+    "staleUnderTheNewId": {
+      "provenance": {
+        "delta": {
+          "sourceBodyId": "alpha",
+          "transform": { "kind": "translate", "offset": [99, 0, 0] }
+        }
+      },
+      "zones": [
+        {
+          "zoneId": "zone:delta#0",
+          "bodyId": "delta",
+          "index": 0,
+          "triangleIndices": [0, 1, 2],
+          "areaMm2": 42.5,
+          "fit": { "kind": "plane", "params": [0, 0, 1, 0], "residualRmsMm": 0.01, "residualMaxMm": 0.02, "inlierRatio": 1 },
+          "params": { "maxDihedralDegrees": 20, "mergeRelativeTolerance": 0.004, "maxMergeAngleDegrees": 50, "minRegionTriangles": 8, "maxZones": 64, "deflection": 0.5 },
+          "meshSignature": { "triangleCount": 100, "bboxMin": [0, 0, 0], "bboxMax": [10, 10, 10] }
+        }
+      ],
+      "dimensions": [
+        {
+          "id": "dim_stale_delta",
+          "kind": "linear",
+          "anchors": { "from": "sel:delta#face[0]", "to": "sel:alpha#vertex[0]" },
+          "value": 3,
+          "anchorPoints": [[0, 0, 0], [3, 0, 0]]
+        }
+      ]
+    }
+  },
+  "anchorRenames": [
+    { "anchor": "sel:beta#body", "bodyId": "beta", "newBodyId": "delta", "renamed": "sel:delta#body" },
+    { "anchor": "sel:beta#face[12]", "bodyId": "beta", "newBodyId": "delta", "renamed": "sel:delta#face[12]" },
+    { "anchor": "sel:beta#edge[0]", "bodyId": "beta", "newBodyId": "delta", "renamed": "sel:delta#edge[0]" },
+    { "anchor": "sel:beta#vertex[-1]", "bodyId": "beta", "newBodyId": "delta", "renamed": "sel:delta#vertex[-1]" },
+    { "anchor": "pick:beta#1a2b3c4d", "bodyId": "beta", "newBodyId": "delta", "renamed": "pick:delta#1a2b3c4d" },
+    { "anchor": "sel:beta#face[1]", "bodyId": "beta", "newBodyId": "a#b", "renamed": "sel:a#b#face[1]" },
+    { "anchor": "sel:a#b#face[1]", "bodyId": "a#b", "newBodyId": "c", "renamed": "sel:c#face[1]" },
+    { "anchor": "pick:a#b#1a2b3c4d", "bodyId": "a#b", "newBodyId": "c", "renamed": "pick:c#1a2b3c4d" },
+    { "anchor": "sel:a#b#face[1]", "bodyId": "a", "newBodyId": "c", "renamed": null },
+    { "anchor": "pick:a#b#1a2b3c4d", "bodyId": "a", "newBodyId": "c", "renamed": null },
+    { "anchor": "sel:gamma#face[0]", "bodyId": "beta", "newBodyId": "delta", "renamed": null },
+    { "anchor": "sel:beta2#face[0]", "bodyId": "beta", "newBodyId": "delta", "renamed": null },
+    { "anchor": "sel:beta#face[x]", "bodyId": "beta", "newBodyId": "delta", "renamed": null },
+    { "anchor": "sel:beta#solid[0]", "bodyId": "beta", "newBodyId": "delta", "renamed": null },
+    { "anchor": "pick:beta#", "bodyId": "beta", "newBodyId": "delta", "renamed": null },
+    { "anchor": "beta#face[0]", "bodyId": "beta", "newBodyId": "delta", "renamed": null },
+    { "anchor": "p1", "bodyId": "beta", "newBodyId": "delta", "renamed": null }
   ]
 }
