@@ -72,9 +72,9 @@ public enum SceneTools {
         let outputDir = (store.path as NSString).deletingLastPathComponent
 
         var file = ""
-        let updated: ScriptManifest
+        let changed: (manifest: ScriptManifest, left: [SceneFiles.Leftover])
         do {
-            updated = try await store.change(recordingIn: history) { current, drop in
+            changed = try await store.change(recordingIn: history) { current, drop in
                 let current = try current.requiringScene()
                 guard let target = current.body(withId: bodyId) else {
                     throw ManifestError.bodyNotFound(bodyId)
@@ -95,8 +95,8 @@ public enum SceneTools {
             warning = " Warning: failed to update provenance.json: \(error.localizedDescription)"
         }
         return .init(
-            "Removed body \"\(bodyId)\" (file: \(file)). Remaining: \(updated.bodies.count)."
-                + warning
+            "Removed body \"\(bodyId)\" (file: \(file)). Remaining: \(changed.manifest.bodies.count)."
+                + SceneFiles.leftoverNote(changed.left, of: "a removed body") + warning
         )
     }
 
@@ -111,9 +111,10 @@ public enum SceneTools {
 
         let outputDir = (store.path as NSString).deletingLastPathComponent
         var removedCount = 0
+        var left: [SceneFiles.Leftover] = []
 
         do {
-            try await store.change(recordingIn: history) { current, drop in
+            (_, left) = try await store.change(recordingIn: history) { current, drop in
                 let current = try current.requiringScene()
                 removedCount = current.bodies.count
                 for body in current.bodies { drop(body.file) }
@@ -134,7 +135,7 @@ public enum SceneTools {
         }
         return .init(
             "Cleared \(removedCount) bodies from scene." + (keepHistory ? "" : " History reset.")
-                + warning
+                + SceneFiles.leftoverNote(left, of: "a removed body") + warning
         )
     }
 

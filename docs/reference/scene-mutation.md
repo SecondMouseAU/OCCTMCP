@@ -25,7 +25,9 @@ writes without the lock on a system with no `flock(1)`.
 
 Delete a single body from the scene by id. Re-emits the manifest and removes the body's BREP file
 from the output directory, unless another body names that file too, in which case it is kept.
-`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule.
+`clear_scene` and `boolean_op` with `removeInputs` delete files by the same rule. A file that is not
+inside the scene directory, or is one the scene keeps, is never deleted, whatever the manifest says
+(`"file": "../x.brep"`), and nor is one that the system will not let go.
 
 **Server:** Swift + Node
 
@@ -39,7 +41,10 @@ from the output directory, unless another body names that file too, in which cas
 server also drops the body's record from `provenance.json`, under `provenance.lock`; that is best
 effort, since the body is already gone: a `provenance.json` that cannot be read is left as it is and
 the text ends `Warning: failed to update provenance.json: ...`
-([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
+([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)). A file that stayed is named after the
+confirmation, in both servers, as `Could not remove ../x.brep, a file of a removed body: it is not
+inside the scene directory, so it was left alone.` or with the system's reason, such as `Permission
+denied` ([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
 
 **Example**
 
@@ -70,6 +75,8 @@ buffer so diffs against earlier states remain available after the reset.
 **Returns**: Confirmation text listing how many bodies were removed. The Swift server also deletes
 `provenance.json`, unless it cannot be read: then it is left as it is and the text ends `Warning:
 failed to clear provenance.json: ...` ([#383](https://github.com/SecondMouseAU/OCCTMCP/issues/383)).
+Each file that stayed is named in the same way as for `remove_body`
+([#391](https://github.com/SecondMouseAU/OCCTMCP/issues/391)).
 
 **Example**
 
