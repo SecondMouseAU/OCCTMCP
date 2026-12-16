@@ -37,11 +37,11 @@ enum SceneSidecars {
         provenance: ProvenanceStore = .shared
     ) async -> String {
         await dropWarnings(of: bodyIds, outputDir: outputDir, zones: zones, provenance: provenance)
-            .map { " " + $0 }.joined()
+            .map { " Warning: " + $0 }.joined()
     }
 
-    /// The warnings of `dropRecords`, one for each file that could not be changed, with no space
-    /// before them: for a tool that lists its warnings.
+    /// The warnings of `dropRecords`, one for each file that could not be changed, as a sentence
+    /// that starts with `failed to` and has no `Warning:` before it: for a tool that lists its warnings.
     ///
     /// Only the sidecars in `files` are changed, for a tool that has dealt with one of them.
     static func dropWarnings(
@@ -141,11 +141,11 @@ enum SceneSidecars {
                 warnings.append(warning("update", "annotations", error))
             }
         }
-        return warnings.map { " " + $0 }.joined()
+        return warnings.map { " Warning: " + $0 }.joined()
     }
 
     private static func warning(_ verb: String, _ sidecar: String, _ error: Error) -> String {
-        "Warning: failed to \(verb) \(sidecar).json: \(error.localizedDescription)"
+        "failed to \(verb) \(sidecar).json: \(error.localizedDescription)"
     }
 
     /// Whether `anchor` is a selection or a picked point of the body `bodyId`.

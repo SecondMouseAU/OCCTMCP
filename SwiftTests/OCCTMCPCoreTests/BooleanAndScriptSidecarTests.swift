@@ -366,8 +366,12 @@ struct BooleanAndScriptSidecarTests {
         }
 
         #expect(!result.isError, "\(result.text)")
+        // Listed under "Warnings:", worded as the provenance warning is.
         #expect(
-            result.text.contains("Warning: failed to update \(sidecar).json: "), "\(result.text)")
+            result.text.contains("Warnings:\n")
+                && result.text.contains("\nFailed to update \(sidecar).json: "),
+            "\(result.text)")
+        #expect(!result.text.contains("Warning: failed"), "\(result.text)")
         #expect(
             try RemovedBodySidecarTests.refuses(
                 result.text, sidecar, at: file.path), "\(result.text)")

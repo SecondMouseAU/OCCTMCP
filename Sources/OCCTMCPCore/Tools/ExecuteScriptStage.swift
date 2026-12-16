@@ -145,7 +145,8 @@ extension ExecuteScriptTool {
     ///
     /// - Returns: the manifest the swap replaced, and warnings for the parts that are best effort.
     static func promoteReplacing(
-        stage: URL, manifest staged: ScriptManifest, store: ManifestStore
+        stage: URL, manifest staged: ScriptManifest, store: ManifestStore,
+        zones: ZoneRegistry = .shared
     ) async throws -> Promotion {
         let fm = FileManager.default
         let sceneDirectory = (store.path as NSString).deletingLastPathComponent
@@ -286,8 +287,10 @@ extension ExecuteScriptTool {
             !staged.bodies.contains { $0.id == id }
         }
         if !gone.isEmpty {
+            // Listed under "Warnings:" as the provenance one is, and worded as it is.
             warnings += await SceneSidecars.dropWarnings(
-                of: gone, files: [.zones, .annotations], outputDir: sceneDirectory)
+                of: gone, files: [.zones, .annotations], outputDir: sceneDirectory, zones: zones
+            ).map { $0.prefix(1).uppercased() + $0.dropFirst() }
         }
         return Promotion(previous: previous, warnings: warnings)
     }

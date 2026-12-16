@@ -195,7 +195,10 @@ of [`remove_body`](scene-mutation.md#remove_body) and in the same words
 `annotations.json`, each file changed once under its own lock. A record of another body made from an
 input stays, as do the primitives. An input whose id the result takes is not gone: the id names the
 result, as after an edit in place (the topology history continues under it, below), so its records
-stay and only the other input's go. This happens once the manifest has changed: a call that is refused,
+stay and only the other input's go. They may no longer fit the result, which a boolean changes more
+than a transform: a zone's `meshSignature` is checked by a sweep, but a dimension keeps the value and
+anchor points it was measured with; remove one with
+[`remove_scene_annotation`](annotations.md#remove_scene_annotation), or give the result another id. This happens once the manifest has changed: a call that is refused,
 or that fails in the kernel or at the write, leaves every record as it was, and so does a call without
 `removeInputs`. A file that cannot be read is left as it is, and the answer ends
 `Warning: failed to update <name>.json: ...` for each, the inputs being removed all the same.

@@ -97,12 +97,15 @@ which goes once the swap has been made ([#399](https://github.com/SecondMouseAU/
 scene and no record of how a tool made one holds; and `zones.json` and `annotations.json` lose the zones
 and dimensions of a body of the previous scene that the new scene does not have, by the rule of
 [`remove_body`](scene-mutation.md#remove_body). The zones and dimensions of a body the new scene has
-again (the same id) stay, as they do after an edit in place: a zone carries a fingerprint of its mesh,
-which a sweep checks, but a dimension keeps the value and anchor points it was measured with, so one
-on a body a script has rebuilt is as stale as after `transform_body`. Primitives stay. Each file is
-changed under its own lock, a file that is not there is not made, and one that cannot be read is left as
-it is and the run warns (`Warning: failed to update zones.json: ...`; `Failed to clear
-provenance.json: ...`). A failed run, and a run that wrote no manifest, change none of them. A host that
+again (the same id) stay, as they do after an edit in place. That can leave a record that no longer fits:
+a zone carries a fingerprint of its mesh, which a sweep checks, but a dimension keeps the value and
+anchor points it was measured with, so one on a body a script has rebuilt is as stale as after
+`transform_body`, and a script can change a body more than a transform does. It is also the opposite of
+`provenance.json`, which goes whole, a body the new scene has again included. Remove such a dimension
+with [`remove_scene_annotation`](annotations.md#remove_scene_annotation), or `clear_scene` first.
+Primitives stay. Each file is changed under its own lock, a file that is not there is not made, and one
+that cannot be read is left as it is and the run warns, under `Warnings:` (`Failed to update
+zones.json: ...`, `Failed to update annotations.json: ...`, `Failed to clear provenance.json: ...`). A failed run, and a run that wrote no manifest, change none of them. A host that
 supplies its own `ScriptStagePromoter` promotes the run itself and owns its sidecars. The Node server
 runs the script in place (`occtkit run` writes the scene directory itself), has no promotion, and
 changes none of the three sidecars after a run, `provenance.json` included. The stage is removed

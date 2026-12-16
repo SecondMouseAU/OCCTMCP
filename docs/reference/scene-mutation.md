@@ -161,23 +161,6 @@ the manifest's `graphs[].sourceBodyId` of a graph made from the body is not chan
 { "renamed": { "from": "part", "to": "housing" } }
 ```
 
-------|------|:--------:|-------------|
-| `bodyId` | string | yes | Current id of the body to rename. |
-| `newBodyId` | string | yes | The replacement id. Must not already exist in the scene, and must not be empty. |
-
-**Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken.
-
-**Example**
-
-```json
-// tool call arguments
-{ "bodyId": "part", "newBodyId": "housing" }
-```
-```json
-// example result
-{ "renamed": { "from": "part", "to": "housing" } }
-```
-
 ---
 
 ## `set_appearance`

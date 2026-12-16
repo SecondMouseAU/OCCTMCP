@@ -80,11 +80,12 @@ struct ExecuteScriptStageTests {
         _ scene: Scene,
         promoter: ScriptStagePromoter? = nil,
         sceneHistory: SceneHistory = SceneHistory(),
+        zones: ZoneRegistry = ZoneRegistry(),
         _ script: @escaping @Sendable (URL) throws -> Int32
     ) async -> ToolText {
         await ExecuteScriptTool.executeStaged(
             code: "// a script", description: nil, history: ScriptHistoryStore(),
-            store: scene.store, sceneHistory: sceneHistory, promoter: promoter,
+            store: scene.store, sceneHistory: sceneHistory, promoter: promoter, zones: zones,
             runner: { _, stage in
                 let code = try script(stage)
                 return .init(stdout: "script output", stderr: "", exitCode: code)
