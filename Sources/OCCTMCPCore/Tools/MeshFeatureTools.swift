@@ -187,7 +187,7 @@ public enum MeshFeatureTools {
         // `containingZones`, and the report says so (#383).
         var zones: [ZoneRecord] = []
         do {
-            try await registry.loadSidecarIfNeeded(store: zonesStore)
+            try await registry.refresh(store: zonesStore)
             zones = await registry.zones(forBody: bodyId)
         } catch {
             warnings.append("containingZones omitted: \(error.localizedDescription)")

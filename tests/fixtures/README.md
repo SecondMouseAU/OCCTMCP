@@ -17,6 +17,13 @@ two reasons the servers give themselves. Both servers are held to it:
 `tests/unit/body-file-outside-scene.test.mjs` (SecondMouseAU/OCCTMCP#391). Change `SceneFiles.swift`
 and `src/scene-files.ts` together.
 
+`removed-body-sidecars.json` is what `remove_body` and `clear_scene` leave in `zones.json`,
+`provenance.json` and `annotations.json`: the sidecars before, after removing one body and after
+clearing the scene, and which anchors name which body. Both servers are held to it:
+`SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift` and
+`tests/unit/removed-body-sidecars.test.mjs` (SecondMouseAU/OCCTMCP#393, SecondMouseAU/OCCTMCP#395).
+Change `SceneSidecars.swift` and `src/scene-sidecars.ts` together, with this file.
+
 `cylinder.brep` is the starter body of the Node end-to-end suite
 (`tests/integration/canonical-chain.test.mjs`): a cylinder of radius 10 and height 20, along Z with
 its base at the origin, as OCCT BREP text (three faces). The suite copies it into a

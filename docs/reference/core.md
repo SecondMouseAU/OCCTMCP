@@ -753,15 +753,19 @@ that two bodies name is named once. The system's reason is its `strerror` text, 
 words as the Swift server does for the errors a delete meets (`File name too long`). The Node
 server used to ignore a failed delete without a word.
 
-Both servers give every new body the colour and name its source has when the body is written, so a
-`set_appearance` made while the call ran is in it
-([#386](https://github.com/SecondMouseAU/OCCTMCP/issues/386)). In the Swift server that is
-`transform_body`, `heal_shape` and `apply_feature` to a new body, `mirror_or_pattern`, `boolean_op`
-and the zone bodies `segment_mesh_zones` registers (named `<source name> zone <n>`); it carries the
-roughness and metallic too, which the Node server's new bodies do not have. A source that has gone,
+Both servers give every new body the colour, name, roughness and metallic its source has when the
+body is written, so a `set_appearance` made while the call ran is in it
+([#386](https://github.com/SecondMouseAU/OCCTMCP/issues/386),
+[#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395): the Node server copied the colour and
+name only until then). That is `transform_body`, `heal_shape` and `apply_feature` to a new body,
+`mirror_or_pattern` and `boolean_op` (from its first input) in both servers, and in the Swift server
+the zone bodies `segment_mesh_zones` registers (named `<source name> zone <n>`). A source with no
+roughness or metallic gives the new body none. A source that has gone,
 or has another id because of a `rename_body`, leaves nothing written, as above: the call answers
 `Body not found: <id>` (`segment_mesh_zones` adds `No zone bodies were registered.`, and drops the
-body's zones from `zones.json` again).
+body's zones from `zones.json` again; when it cannot, for a lock it waited for in vain or a
+`zones.json` it cannot read, the reply ends `Warning: the zones of "<id>" were not removed from
+zones.json: ...` ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393))).
 
 The Node server also adds all of a pattern's bodies or none of them.
 

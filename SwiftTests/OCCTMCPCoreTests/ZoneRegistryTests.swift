@@ -84,7 +84,7 @@ struct ZoneRegistryTests {
         // Persistence: a fresh actor instance reading the same sidecar sees
         // only the 2 superseding zones for "box", plus "other" unaffected.
         let reloaded = ZoneRegistry()
-        try await reloaded.loadSidecarIfNeeded(store: store)
+        try await reloaded.refresh(store: store)
         let reloadedBox = await reloaded.zones(forBody: "box")
         #expect(reloadedBox.map(\.zoneId).sorted() == ["zone:box#0", "zone:box#1"])
         #expect(await reloaded.zone("zone:box#2") == nil)
@@ -107,7 +107,7 @@ struct ZoneRegistryTests {
         // the SAME sidecar path must recover the prior zones on its first
         // touch, exactly the process-restart scenario the sidecar exists for.
         let reloaded = ZoneRegistry()
-        try await reloaded.loadSidecarIfNeeded(store: store)
+        try await reloaded.refresh(store: store)
         let zones = await reloaded.zones(forBody: "box")
         #expect(zones.count == 2)
         #expect(zones.map(\.zoneId).sorted() == ["zone:box#0", "zone:box#1"])
@@ -131,12 +131,78 @@ struct ZoneRegistryTests {
 
         // The clear must have persisted too — a fresh instance sees the same state.
         let reloaded = ZoneRegistry()
-        try await reloaded.loadSidecarIfNeeded(store: store)
+        try await reloaded.refresh(store: store)
         #expect(await reloaded.all().count == 1)
 
         let clearedAll = try await registry.clear(bodyId: nil, store: store)
         #expect(clearedAll == 1)
         #expect(await registry.all().isEmpty)
+    }
+
+    // ── #393: a read reflects the file ───────────────────────────────────
+
+    /// The ids `list_zones` lists for the scene whose directory is `dir`.
+    private func listed(_ dir: String, _ registry: ZoneRegistry) async throws -> ToolText {
+        await RegistryIntrospectionTools.listZones(
+            registry: registry, store: ManifestStore(path: "\(dir)/manifest.json"))
+    }
+
+    @Test("a zone another server records after this one has read the file is listed")
+    func listsAZoneRecordedSinceTheRead() async throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let store = ZonesStore(outputDir: dir)
+        try await ZoneRegistry().recordBatch([record("box", 0)], store: store)
+        let registry = ZoneRegistry()
+        #expect(try await listed(dir, registry).text.contains("zone:box#0"))
+
+        // Another server records, and this one does not write.
+        try await ZoneRegistry().recordBatch([record("cyl", 0)], store: store)
+
+        let after = try await listed(dir, registry).text
+        #expect(after.contains("zone:box#0") && after.contains("zone:cyl#0"), "\(after)")
+    }
+
+    @Test("a zone that another server removed is not listed")
+    func doesNotListAZoneRemovedSinceTheRead() async throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let store = ZonesStore(outputDir: dir)
+        try await ZoneRegistry().recordBatch([record("box", 0), record("cyl", 0)], store: store)
+        let registry = ZoneRegistry()
+        #expect(try await listed(dir, registry).text.contains("zone:cyl#0"))
+
+        try await ZoneRegistry().clear(bodyId: "cyl", store: store)
+        let after = try await listed(dir, registry).text
+        #expect(after.contains("zone:box#0") && !after.contains("zone:cyl#0"), "\(after)")
+
+        try FileManager.default.removeItem(atPath: store.path)
+        let gone = try await listed(dir, registry).text
+        #expect(gone.contains("\"count\" : 0"), "\(gone)")
+        #expect(await registry.all().isEmpty)
+    }
+
+    @Test("a file that became unreadable after it was read is reported, not answered from the read")
+    func reportsAFileThatBecameUnreadable() async throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let store = ZonesStore(outputDir: dir)
+        try await ZoneRegistry().recordBatch([record("box", 0)], store: store)
+        let registry = ZoneRegistry()
+        #expect(try await listed(dir, registry).text.contains("zone:box#0"))
+
+        let good = try Data(contentsOf: URL(fileURLWithPath: store.path))
+        try Data("{ half".utf8).write(to: URL(fileURLWithPath: store.path))
+        let result = try await listed(dir, registry)
+
+        #expect(result.isError, "\(result.text)")
+        #expect(result.text.contains("could not be read"), "\(result.text)")
+        #expect(!result.text.contains("zone:box#0"), "\(result.text)")
+        #expect(try Data(contentsOf: URL(fileURLWithPath: store.path)) == Data("{ half".utf8))
+
+        // A mended file is read again.
+        try good.write(to: URL(fileURLWithPath: store.path))
+        #expect(try await listed(dir, registry).text.contains("zone:box#0"))
     }
 
     @Test("MeshSignature.matches: same triangleCount + bbox (within epsilon) matches; either diverging doesn't")
