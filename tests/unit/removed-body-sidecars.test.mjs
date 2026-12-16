@@ -115,6 +115,36 @@ describe("remove_body drops what the body leaves in the sidecars (#393, #395)", 
     });
   }
 
+  it("takes another spelling of the body's id as the body, in every sidecar (SecondMouseAU/OCCTMCP#392)", async () => {
+    // `café` as one code point is the id; the call and nothing else spells it as `e` and an accent. The
+    // Swift server's dictionary and `hasPrefix` take the two as one id, and so does this one.
+    const nfc = "caf\u00e9";
+    const nfd = "cafe\u0301";
+    writeFileSync(join(scene, `${nfc}.brep`), nfc);
+    const manifest = JSON.parse(readFileSync(join(scene, "manifest.json"), "utf-8"));
+    manifest.bodies.push({ id: nfc, file: `${nfc}.brep`, format: "brep" });
+    writeFileSync(join(scene, "manifest.json"), JSON.stringify(manifest));
+    const zone = structuredClone(fixture.before.zones.zones[0]);
+    writeFileSync(
+      path("provenance"),
+      JSON.stringify({ [nfc]: { sourceBodyId: "alpha", transform: { kind: "translate", offset: [1, 0, 0] } } })
+    );
+    writeFileSync(path("zones"), JSON.stringify({ version: 1, zones: [{ ...zone, zoneId: `zone:${nfc}#0`, bodyId: nfc }] }));
+    writeFileSync(
+      path("annotations"),
+      JSON.stringify({
+        version: 1,
+        dimensions: [{ id: "dim_cafe", kind: "linear", anchors: { from: `sel:${nfc}#body`, to: `pick:${nfc}#1a2b3c4d` } }],
+        primitives: [],
+      })
+    );
+    const reply = text(await sceneTools.removeBody(nfd));
+    assert.match(reply, /^Removed body "cafe\u0301" /);
+    assert.deepEqual(read("provenance"), {});
+    assert.deepEqual(read("zones").zones, []);
+    assert.deepEqual(read("annotations").dimensions, []);
+  });
+
   it("writes nothing when the body has no record", async () => {
     writeSidecars();
     const manifest = JSON.parse(readFileSync(join(scene, "manifest.json"), "utf-8"));

@@ -18,6 +18,7 @@ import { randomUUID } from "crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
 import { currentScene, SceneRefusal, withSceneLock } from "./manifest-store.js";
+import { sameId } from "./names.js";
 import { describeClaim, isInSceneDirectory, sceneFileAt, storedPath, type SceneClaim, type SceneFiles } from "./scene-files.js";
 
 export type CallerOutput = {
@@ -109,7 +110,7 @@ export async function claimOutput(
       const now = sceneFileAt(scene, to, { hardLinks });
       // A body's file is allowed only to the tool that said it edits that very body: a path that has
       // become another body's file since the claim was made is not.
-      const isEdit = editsBody && now?.kind === "body" && claimedBody !== undefined && now.body.id === claimedBody.id;
+      const isEdit = editsBody && now?.kind === "body" && claimedBody !== undefined && sameId(now.body.id, claimedBody.id);
       if (now && !isEdit) {
         throw new SceneRefusal(
           `${path} became ${describeClaim(now)} while the tool ran. Nothing was written: run it again.`

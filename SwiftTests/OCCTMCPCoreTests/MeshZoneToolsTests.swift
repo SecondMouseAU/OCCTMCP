@@ -168,6 +168,54 @@ struct MeshZoneToolsTests {
         #expect(manifest.bodies.contains { $0.id == "box_zone1" })
         #expect(!manifest.bodies.contains { $0.id == "box_zone2" })
     }
+
+    @MainActor
+    @Test("registerZones refuses a source whose zone ids would be too long, before it segments anything (#392)")
+    func registerZonesHoldsTheZoneIdToTheRule() async throws {
+        let box = try #require(Shape.box(width: 10, height: 20, depth: 30))
+        // The last zone that registerCap = 32 allows is `_zone31`, 7 bytes, so 193 is the longest stem.
+        let longest = String(repeating: "b", count: 193)
+        let tooLong = longest + "b"
+        let store = try scene([(id: tooLong, shape: box), (id: longest, shape: box)])
+        let directory = (store.path as NSString).deletingLastPathComponent
+        let before = try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
+
+        let refused = await MeshZoneTools.segmentMeshZones(
+            bodyId: tooLong, minRegionTriangles: 1, registerZones: true, render: true,
+            registry: ZoneRegistry(), store: store)
+        #expect(refused.isError)
+        #expect(
+            refused.text.hasPrefix(
+                "segment_mesh_zones: `registerZones` makes a body for each zone, and the id made "
+                    + "for it, `<bodyId>_zone<n>`, cannot be used as an id: it is longer than 200 "
+                    + "bytes. "),
+            "\(refused.text)")
+        #expect(
+            refused.text.hasSuffix(
+                " Rename the body with `rename_body`, lower `registerCap`, or leave "
+                    + "`registerZones` out. Nothing was written."),
+            "\(refused.text)")
+        #expect(!refused.text.contains(tooLong), "the id is not repeated")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory).sorted() == before)
+
+        // A smaller cap makes shorter ids, so the same source is fine (the zones are what is held).
+        let capped = await MeshZoneTools.segmentMeshZones(
+            bodyId: tooLong, minRegionTriangles: 1, registerZones: true, registerCap: 2,
+            render: false, registry: ZoneRegistry(), store: store)
+        #expect(!capped.isError, "unexpected error: \(capped.text)")
+
+        // Leaving registerZones out makes no zone id, so the rule is not asked.
+        let plain = await MeshZoneTools.segmentMeshZones(
+            bodyId: tooLong, minRegionTriangles: 1, render: false,
+            registry: ZoneRegistry(), store: store)
+        #expect(!plain.isError, "unexpected error: \(plain.text)")
+
+        // 200 bytes for the longest zone id is allowed.
+        let exact = await MeshZoneTools.segmentMeshZones(
+            bodyId: longest, minRegionTriangles: 1, registerZones: true, render: false,
+            registry: ZoneRegistry(), store: store)
+        #expect(!exact.isError, "unexpected error: \(exact.text)")
+    }
 }
 
 @Suite("zone_continuity_sweep: change-point logic (pure)")

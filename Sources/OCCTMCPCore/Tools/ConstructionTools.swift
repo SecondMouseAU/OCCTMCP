@@ -264,6 +264,18 @@ public enum ConstructionTools {
         {
             return refusal
         }
+        let outId = outputBodyId ?? "\(op.rawValue)-\(aBodyId)-\(bBodyId)"
+        // The id made from the two inputs' ids is held to the rule too, before the scene is read
+        // (#392).
+        if outputBodyId == nil,
+            let refusal = IDArguments.derivedRefusal(
+                outId, tool: "boolean_op",
+                made: "`outputBodyId` was left out, and the id made for the result instead, "
+                    + "`<op>-<aBodyId>-<bBodyId>`,",
+                instead: "Give the result an id with `outputBodyId`.")
+        {
+            return refusal
+        }
         // With `removeInputs` this deletes the inputs' files, so it takes its turn with the edits
         // of them: one that started first is then in the result (#371).
         let turns =
@@ -283,7 +295,6 @@ public enum ConstructionTools {
         for body in [aBody, bBody] {
             if let refusal = BodyLoader.editRefusal(for: body) { return refusal }
         }
-        let outId = outputBodyId ?? "\(op.rawValue)-\(aBodyId)-\(bBodyId)"
         // An input's id is free for the result only when that input is removed (#364).
         let freed = removeInputs ? [aBodyId, bBodyId] : []
         if manifest.bodies.contains(where: { $0.id == outId }), !freed.contains(outId) {
@@ -516,6 +527,17 @@ public enum ConstructionTools {
         {
             return refusal
         }
+        let outId = outputBodyId ?? "\(kind.rawValue)-\(bodyId)"
+        // The id made from the body's is held to the rule too, before the scene is read (#392).
+        if outputBodyId == nil,
+            let refusal = IDArguments.derivedRefusal(
+                outId, tool: "mirror_or_pattern",
+                made: "`outputBodyId` was left out, and the id made for the result instead, "
+                    + "`<kind>-<bodyId>`,",
+                instead: "Give the result an id with `outputBodyId`.")
+        {
+            return refusal
+        }
         let manifest: ScriptManifest
         do { manifest = try store.requireScene() } catch { return .manifestFailure(error) }
         guard let body = manifest.body(withId: bodyId) else {
@@ -527,7 +549,6 @@ public enum ConstructionTools {
         guard FileManager.default.fileExists(atPath: inputPath) else {
             return .init("BREP file missing: \(inputPath)", isError: true)
         }
-        let outId = outputBodyId ?? "\(kind.rawValue)-\(bodyId)"
         if manifest.bodies.contains(where: { $0.id == outId }) {
             return .init("Output body id \"\(outId)\" already exists.", isError: true)
         }

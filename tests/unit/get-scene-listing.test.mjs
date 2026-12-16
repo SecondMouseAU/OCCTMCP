@@ -34,6 +34,22 @@ function scene(manifest, files) {
 const line = (text, prefix) => text.split("\n").find((l) => l.startsWith(prefix));
 
 describe("get_scene directory listing", () => {
+  it("lists a file as named however its name is spelled, as the Swift server does (#392)", async () => {
+    // The directory lists a name as the volume stores it, the manifest has the one it was given.
+    const spellings = [
+      ["caf\u00e9.brep", "cafe\u0301.brep"],
+      ["cafe\u0301.brep", "caf\u00e9.brep"],
+    ];
+    for (const [named, stored] of spellings) {
+      scene(
+        { version: 1, bodies: [{ id: "x", file: named }], graphs: [{ id: "g", file: named.replace(".brep", ".json") }] },
+        [stored, stored.replace(".brep", ".json")]
+      );
+      const text = (await getScene()).content[0].text;
+      assert.equal(line(text, "Not named by the manifest"), undefined, text);
+    }
+  });
+
   it("labels the list as the directory's and says only the manifest is the scene", async () => {
     scene(
       { version: 1, description: "listing", bodies: [{ id: "current", file: "current.brep" }] },

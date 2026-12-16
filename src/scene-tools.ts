@@ -8,6 +8,7 @@ import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
 import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { idRefusal } from "./id-arguments.js";
+import { hasId, idKey, sameName } from "./names.js";
 import { leftoverNote, type Leftover } from "./scene-files.js";
 import { dropSidecarRecords } from "./scene-sidecars.js";
 import { clearHistory, history } from "./scene-history.js";
@@ -108,7 +109,7 @@ export async function renameBody(
   if (refused !== undefined) return text(refused);
   const refusal = await updateManifest<Manifest>((now) => {
     const body = requireBody(now, bodyId);
-    if (now.bodies.some((b) => b.id === newBodyId)) {
+    if (hasId(now.bodies, newBodyId)) {
       throw new SceneRefusal(`Cannot rename: a body with id "${newBodyId}" already exists.`);
     }
     body.id = newBodyId;
@@ -182,7 +183,13 @@ type Diff = {
   unchanged: string[];
 };
 
+/** What a body is known by in a diff: its id, spelled any canonically equal way (#392). */
 function bodyKey(b: Body): string {
+  return idKey(b.id ?? `__noid_${b.file}`);
+}
+
+/** The id as the manifest spells it, for the answer. */
+function spelled(b: Body): string {
   return b.id ?? `__noid_${b.file}`;
 }
 
@@ -207,7 +214,7 @@ function diffManifests(prev: Manifest, curr: Manifest, since: number): Diff {
 
   for (const [k, b] of currById) {
     if (!prevById.has(k)) {
-      added.push(k);
+      added.push(spelled(b));
       continue;
     }
     const pb = prevById.get(k)!;
@@ -217,19 +224,19 @@ function diffManifests(prev: Manifest, curr: Manifest, since: number): Diff {
     for (const f of ["color", "name", "roughness", "metallic"]) {
       if (JSON.stringify(pa[f]) !== JSON.stringify(ca[f])) fields.push(f);
     }
-    if (pb.file !== b.file) {
-      fileChanged.push(k);
+    if (!sameName(pb.file, b.file)) {
+      fileChanged.push(spelled(b));
     }
     if (fields.length > 0) {
-      appearanceChanged.push({ id: k, fields });
+      appearanceChanged.push({ id: spelled(b), fields });
     }
-    if (fields.length === 0 && pb.file === b.file) {
-      unchanged.push(k);
+    if (fields.length === 0 && sameName(pb.file, b.file)) {
+      unchanged.push(spelled(b));
     }
   }
 
-  for (const k of prevById.keys()) {
-    if (!currById.has(k)) removed.push(k);
+  for (const [k, b] of prevById) {
+    if (!currById.has(k)) removed.push(spelled(b));
   }
 
   return { since, available: 0, added, removed, appearanceChanged, fileChanged, unchanged };
@@ -278,10 +285,11 @@ async function bodiesToExport(bodyIds?: string[]): Promise<Body[] | ToolResult> 
   const m = await readManifest();
   let bodies = m.bodies;
   if (bodyIds && bodyIds.length > 0) {
-    const idSet = new Set(bodyIds);
-    bodies = bodies.filter((b) => b.id !== undefined && idSet.has(b.id));
-    const found = new Set(bodies.map((b) => b.id));
-    const missing = bodyIds.filter((id) => !found.has(id));
+    // Ids that are canonically equal are one id (#392).
+    const idSet = new Set(bodyIds.map(idKey));
+    bodies = bodies.filter((b) => b.id !== undefined && idSet.has(idKey(b.id)));
+    const found = new Set(bodies.map((b) => idKey(b.id as string)));
+    const missing = bodyIds.filter((id) => !found.has(idKey(id)));
     if (missing.length > 0) {
       return text(`Body ids not found in scene: ${missing.join(", ")}`);
     }

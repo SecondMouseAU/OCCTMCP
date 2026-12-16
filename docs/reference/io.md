@@ -47,8 +47,10 @@ A file that parses but holds nothing with a bounding box (an empty or null shape
 Both servers add the body under `manifest.lock`, to the scene as it is then, so an import does not
 write over what another call or server did meanwhile. Both refuse an id the scene already has, with
 `Body id "<id>" already exists. Pass a different bodyId.` (`import_file` [numbers it](#import_file)
-instead). A file name made from the file's name is held to the rule for an id, so a BREP called
-`.plate.brep` needs a `bodyId`. The Node server's reply begins with a line, `Imported 1 bodies via
+instead), before the BREP is read in either server. An id made from the file's name is held to the rule
+for an id, so a BREP called `.plate.brep` needs a `bodyId`: ``read_brep: `bodyId` was left out, and the id
+made for the body instead, the file's name without its extension, cannot be used as an id: it starts
+with a dot. ... Give the body an id with `bodyId`. Nothing was written.`` The Node server's reply begins with a line, `Imported 1 bodies via
 load-brep: <id>.`, before the report, which the Swift server gives alone; the Node server gives a
 body file a new name when the name is taken, and creates the output directory when it is not there.
 

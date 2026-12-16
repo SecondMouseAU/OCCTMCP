@@ -28,6 +28,7 @@
 import { existsSync, readFileSync, rmSync } from "fs";
 import { join } from "path";
 import { lockManifest, replaceFile, SceneRefusal } from "./manifest-store.js";
+import { idKey, sameId } from "./names.js";
 import { outputDir } from "./paths.js";
 
 /** How long a change waits for another writer's lock, as long as the Swift server's `SidecarFile`. */
@@ -105,8 +106,12 @@ function readsAsInt(text: string): boolean {
 }
 
 /** Whether `anchor` is a selection or a picked point of the body `bodyId`, as the Swift server reads it. */
-export function anchorNamesBody(anchor: string, bodyId: string): boolean {
-  const sel = `sel:${bodyId}#`;
+export function anchorNamesBody(rawAnchor: string, bodyId: string): boolean {
+  // Canonical equivalence, as the Swift server's `hasPrefix` reads it: the `#` after an id starts a
+  // new character, so the form of the whole anchor is the form of its parts (SecondMouseAU/OCCTMCP#392).
+  const anchor = rawAnchor.normalize("NFC");
+  const id = idKey(bodyId);
+  const sel = `sel:${id}#`;
   if (anchor.startsWith(sel)) {
     // What `TopologyAnchor.parse` accepts after the `#`: `body`, or `face[n]`, `edge[n]`, `vertex[n]`.
     const rest = anchor.slice(sel.length);
@@ -114,7 +119,7 @@ export function anchorNamesBody(anchor: string, bodyId: string): boolean {
     const match = /^(face|edge|vertex)\[(.*)\]$/s.exec(rest);
     return match !== null && readsAsInt(match[2]);
   }
-  const pick = `pick:${bodyId}#`;
+  const pick = `pick:${id}#`;
   if (anchor.startsWith(pick)) {
     const rest = anchor.slice(pick.length);
     return rest !== "" && !rest.includes("#");
@@ -138,7 +143,11 @@ const SIDECARS: Sidecar[] = [
         checkRecord(record, `the record of "${id}"`, { sourceBodyId: "string", transform: "tagged" });
       }
       if (bodyId === undefined) return Object.keys(records).length > 0;
-      return Object.hasOwn(records, bodyId) && delete records[bodyId];
+      // A key is the body's when it is the same id up to canonical equivalence, as the Swift server's
+      // dictionary takes it (SecondMouseAU/OCCTMCP#392).
+      const owned = Object.keys(records).filter((id) => sameId(id, bodyId));
+      for (const id of owned) delete records[id];
+      return owned.length > 0;
     },
   },
   {
@@ -159,7 +168,7 @@ const SIDECARS: Sidecar[] = [
           params: "object",
           meshSignature: "object",
         });
-        return bodyId !== undefined && owner !== bodyId;
+        return bodyId !== undefined && !sameId(owner as string, bodyId);
       });
       sidecar.zones = kept;
       return kept.length !== zones.length;

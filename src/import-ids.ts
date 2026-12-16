@@ -10,6 +10,7 @@
  */
 
 import { basename, extname } from "path";
+import { idKey } from "./names.js";
 
 /** The prefix of an import's ids when `idPrefix` is left out, the Swift server's too. */
 export const DEFAULT_PREFIX = "imported";
@@ -55,21 +56,23 @@ function found(stdout: string): { report: Report; start: number; end: number } |
  * For `occtkit import`. When the scene has any id of the import, a body's or a tree node's, every
  * `<prefix>_<n>` of the import moves up by the smallest number that leaves all of them free. A STEP
  * assembly's nodes keep their order and stay apart, and none takes the id of another import's body,
- * the node with no body of its own included.
+ * the node with no body of its own included. An id is the scene's however it is spelled: ids that
+ * are canonically equal are one (#392).
  */
 export function shiftedNumbers(
   sceneIds: ReadonlySet<string>,
   bodyIds: string[],
   stdout: string
 ): Renaming {
+  const known = new Set([...sceneIds].map(idKey));
   const move = (id: string, by: number) =>
     id.replace(NUMBERED, (_, prefix: string, n: string) => `${prefix}_${Number(n) + by}`);
   const nodeIds = everyNode(found(stdout)?.report.assembly?.components).map((node) => node.id ?? "");
   // Only an id with a number moves, so only those can be asked to come free.
   const numbered = [...bodyIds, ...nodeIds].filter((id) => NUMBERED.test(id));
-  if (!numbered.some((id) => sceneIds.has(id))) return (id) => id;
+  if (!numbered.some((id) => known.has(idKey(id)))) return (id) => id;
   let by = 1;
-  while (numbered.some((id) => sceneIds.has(move(id, by)))) by++;
+  while (numbered.some((id) => known.has(idKey(move(id, by))))) by++;
   return (id) => move(id, by);
 }
 

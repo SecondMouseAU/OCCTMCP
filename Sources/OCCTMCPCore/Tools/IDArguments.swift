@@ -65,6 +65,28 @@ enum IDArguments {
         return "Invalid body id \"\(id)\": \(reason). \(idRules)"
     }
 
+    /// The refusal of the id a tool made for itself because it was given none, or nil when it can be
+    /// used (#392).
+    ///
+    /// It is the rule an id the tool is given is held to (`unusableReason`), with the same reasons
+    /// in the same order. The ids it is made from are ids the scene already has, so each can be as
+    /// long as the rule allows and two joined can be more than a file name holds (`boolean_op`'s
+    /// `<op>-<aBodyId>-<bBodyId>`), and a tool that waited for the file system to say so failed
+    /// after its work, with an error about the file. The Node server's `derivedIdRefusal`, with the
+    /// same words. The id is not repeated: it can be 400 bytes, or hold a control character.
+    ///
+    /// `made` says what the id is made from, up to the point where the answer says it cannot be
+    /// used, and `instead` says what to give, so that the caller is told which argument decides it.
+    static func derivedRefusal(
+        _ id: String, tool: String, made: String, instead: String
+    ) -> ToolText? {
+        guard let reason = unusableReason(id) else { return nil }
+        return ToolText(
+            "\(tool): \(made) cannot be used as an id: \(reason). \(idRules) \(instead) "
+                + "Nothing was written.",
+            isError: true)
+    }
+
     /// The refusal of `id`, the argument `argument` of `tool`, or nil when it was left out or can be
     /// used: an empty string (#373), or one that cannot be a body's file (#382).
     ///

@@ -9,6 +9,7 @@ import { resolveOcctkit } from "./occtkit.js";
 import { idRefusal, REPLACE_OR_ADD } from "./id-arguments.js";
 import { claimOutput } from "./caller-output.js";
 import { requireBody, requireFreeId, requireUnchanged, updateManifest } from "./manifest-store.js";
+import { findById, sameId } from "./names.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -41,7 +42,7 @@ async function readManifest(): Promise<Manifest | null> {
 }
 
 function findBody(m: Manifest, bodyId: string): Body | null {
-  return m.bodies.find((b) => b.id === bodyId) ?? null;
+  return findById(m.bodies, bodyId) ?? null;
 }
 
 async function runVerb(
@@ -70,7 +71,7 @@ export async function validateGeometry(bodyId?: string): Promise<ToolResult> {
   if (!m) return text("No scene loaded. Run execute_script first.");
 
   const targets = bodyId
-    ? m.bodies.filter((b) => b.id === bodyId)
+    ? m.bodies.filter((b) => sameId(b.id, bodyId))
     : m.bodies.filter((b) => b.format === undefined || b.format === "brep");
 
   if (bodyId && targets.length === 0) return text(`Body not found: ${bodyId}`);
@@ -276,7 +277,7 @@ export async function applyFeature(
   const badField = arrayRefusal(feature, kind) ?? fieldRefusal(feature, kind);
   if (badField) return text(badField);
 
-  const inPlace = !outputBodyId || outputBodyId === bodyId;
+  const inPlace = !outputBodyId || sameId(outputBodyId, bodyId);
   if (!inPlace && findBody(m, outputBodyId)) {
     return text(`Output body id "${outputBodyId}" already exists.`);
   }

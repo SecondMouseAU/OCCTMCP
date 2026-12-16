@@ -78,6 +78,42 @@ runs on take them, and a Windows volume gives its own error for a name it cannot
 `tests/fixtures/body-ids.json` lists ids both servers accept and refuse, and both are tested against
 it. A body already in a scene, such as one a script named, is not checked: only an id a tool is given.
 
+**The id a tool makes when it is given none is held to the same rule** (SecondMouseAU/OCCTMCP#392). The
+default id of a result is made from ids the scene already has, `<op>-<aBodyId>-<bBodyId>` for
+`boolean_op`, `<kind>-<bodyId>` for `mirror_or_pattern`, and the file's name without its extension for
+`read_brep`, and with `registerZones` `segment_mesh_zones` (Swift server) makes `<bodyId>_zone<n>`.
+Each of those ids can be as long as the rule allows, so two joined can be more than a file name holds,
+and the call used to fail after its work with an error about the file. Both servers now check the
+default before reading the scene or running anything, with the reasons above and in the same order, and
+answer with a message of this shape: ``<tool>: `outputBodyId` was left out, and the id made for the
+result instead, <what it is made of>, cannot be used as an id: <reason>. <the rule> Give the result an
+id with `outputBodyId`. Nothing was written.`` (`bodyId` for `read_brep`; for the zones, to rename the
+body with `rename_body`, lower `registerCap` or leave `registerZones` out). An id is never
+cut short or hashed to fit: the caller gives one. The number a pattern's instances are numbered with
+(`<outputBodyId>-<n>` in the Node server) is not counted, so a given id of 200 bytes still makes them.
+`apply_feature`, `heal_shape` and `transform_body` make no default id: a call that leaves
+`outputBodyId` out edits the source body in place.
+
+**An id the scene already has is found before the work, too.** `boolean_op`, `transform_body`,
+`heal_shape`, `apply_feature` and `mirror_or_pattern` refuse it before they run anything, in both
+servers; the Node `read_brep` did so only after the verb had run, and now does it first, as the Swift
+one does, and the Node `mirror_or_pattern` looks at every instance id its arguments say it will make
+(`<id>-0` to `<id>-<count - 1>`) and not only at `<id>-0`. The manifest lock still decides when the
+bodies are added. `segment_mesh_zones` with `registerZones` is the exception: a zone id the scene has
+is a warning and that zone is skipped, so that a second run still reports its zones.
+
+**Ids that are canonically equal are one id** (SecondMouseAU/OCCTMCP#392). `café` spelled with one code
+point and with `e` plus a combining accent are one id in the Swift server, whose string comparison is
+canonical, and are one file on a volume such as APFS. The Node server compared ids with `===` and file
+names with `toLowerCase()` only, so it made two bodies of them, or took one for the other's file. It now
+compares ids by canonical equivalence (NFC), and file names by canonical equivalence and without case
+(`src/names.ts`), wherever it looks a body up, asks whether an id or a file name is taken, decides
+which files a write may land on or a delete may remove, lists the files the manifest names, or compares
+two versions of the scene. Only the comparison is canonical: the manifest keeps the spelling the caller
+gave, and `café` is not `cafe` or `CAFÉ`, nor is `ﬁ` (a ligature) `fi`, since that is a compatibility
+equivalence and not a canonical one. The pairs both servers are tested with are in
+`tests/fixtures/body-ids.json` (`canonical`).
+
 `mirror_or_pattern` takes `outputBodyId` in both servers; the Node server's older name,
 `outputBodyIdPrefix`, is accepted by both as the same argument, and two that differ are refused
 (SecondMouseAU/OCCTMCP#387).

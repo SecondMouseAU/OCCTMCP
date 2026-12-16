@@ -21,6 +21,7 @@
 import { existsSync, lstatSync, readlinkSync, realpathSync, statSync, unlinkSync } from "fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "path";
 import { getSystemErrorMap } from "util";
+import { fileKey } from "./names.js";
 import { outputDir } from "./paths.js";
 
 type SceneFile = { id?: string; file: string };
@@ -43,7 +44,8 @@ function graphsOf(scene: SceneFiles | undefined): SceneFile[] {
 
 /**
  * The files OCCTMCP and an embedding host keep in the scene directory, in lower case. The match
- * ignores case because the scene may sit on a volume that does. The Swift server's
+ * ignores case because the scene may sit on a volume that does, and takes two spellings of a name
+ * for one (`fileKey`, #392). The Swift server's
  * `SceneFiles.sidecars`, which a test holds equal.
  */
 export const SCENE_SIDECARS: ReadonlySet<string> = new Set([
@@ -95,8 +97,9 @@ export function isInSceneDirectory(path: string): boolean {
 function namesFile(file: string, written: string, inode: string | undefined): boolean {
   const path = join(outputDir(), file);
   const stored = storedPath(path);
-  // A missing file is matched without case: the volume cannot be asked.
-  if (!existsSync(path)) return stored.toLowerCase() === written.toLowerCase();
+  // A missing file is matched without case, and without the form of its name: the volume cannot be
+  // asked (#392).
+  if (!existsSync(path)) return fileKey(stored) === fileKey(written);
   return stored === written || (inode !== undefined && inodeOf(path) === inode);
 }
 
@@ -161,8 +164,8 @@ export function sceneFileAt(
     }
   }
   const directory = storedPath(outputDir());
-  const prefix = directory.toLowerCase() + sep;
-  const lowered = written.toLowerCase();
+  const prefix = fileKey(directory) + sep;
+  const lowered = fileKey(written);
   if (lowered.startsWith(prefix)) {
     const parts = lowered.slice(prefix.length).split(sep);
     if (parts.length === 1 && SCENE_SIDECARS.has(parts[0])) return { kind: "sidecar", name: parts[0] };
@@ -198,15 +201,12 @@ function entry(path: string): string | undefined {
   return (stored.endsWith(sep) ? stored : stored + sep) + basename(whole);
 }
 
-/** What places are compared by: in lower case, and one spelling of what a volume takes as one name. */
-const keyOf = (place: string): string => place.normalize("NFC").toLowerCase();
-
 /** The longest chain of links followed, as the kernel's own limit. */
 const MAX_LINKS = 40;
 
 /**
- * Every place that reading `path` goes through, in lower case: its own, each symlink it passes
- * through and the file it ends at.
+ * Every place that reading `path` goes through, as `fileKey` has it (lower case, one form of a name):
+ * its own, each symlink it passes through and the file it ends at.
  */
 export function placesRead(path: string): string[] {
   const places: string[] = [];
@@ -214,7 +214,7 @@ export function placesRead(path: string): string[] {
   for (let hop = 0; hop < MAX_LINKS; hop++) {
     const place = entry(current);
     if (place === undefined) break;
-    places.push(keyOf(place));
+    places.push(fileKey(place));
     let target: string;
     try {
       target = readlinkSync(place);
@@ -351,8 +351,8 @@ export function deleteUnnamed(scene: SceneFiles, files: string[]): Leftover[] {
     // A manifest another program wrote can hold a body with no file, and this runs after the write.
     if (typeof file !== "string") continue;
     const place = entry(at(file));
-    if (place === undefined || !isThere(place) || read.has(keyOf(place)) || done.has(keyOf(place))) continue;
-    done.add(keyOf(place));
+    if (place === undefined || !isThere(place) || read.has(fileKey(place)) || done.has(fileKey(place))) continue;
+    done.add(fileKey(place));
     const reason = whyKept(place, directory);
     if (reason !== undefined) {
       left.push({ file, reason });

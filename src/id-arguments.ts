@@ -2,6 +2,8 @@
  * The argument that gives an id to the body a tool is to make. The Swift server's `IDArguments`.
  */
 
+import { sameId } from "./names.js";
+
 /** What to do instead, for the tools that replace the source body when `outputBodyId` is left out. */
 export const REPLACE_OR_ADD =
   "To replace the source body, leave `outputBodyId` out. To keep it and add the result as a new body, give it an id.";
@@ -52,12 +54,28 @@ export const ID_RULES =
   `contain a control character, or be longer than ${MAX_ID_BYTES} bytes.`;
 
 /**
- * The answer to an id that is not usable as the file a body is kept in, with the reason, or
- * undefined when it is. For an id the tool was not sent, such as one made from a file's name.
+ * The answer to the id a tool made for itself, because it was given none, when that id cannot be used
+ * (SecondMouseAU/OCCTMCP#392), or undefined when it can.
+ *
+ * It is the rule an id the tool is given is held to (`unusableIdReason`), with the same reasons in the
+ * same order. The ids it is made from are ids the scene already has, so each can be as long as the
+ * rule allows and two joined can be more than a file name holds (`boolean_op`'s
+ * `<op>-<aBodyId>-<bBodyId>`), and a tool that waited for the file system to say so failed after its
+ * work, with an error about the file. The Swift server's `IDArguments.derivedRefusal`, with the same
+ * words. The id is not repeated: it can be 400 bytes, or hold a control character.
+ *
+ * `made` says what the id is made from, up to the point where the answer says it cannot be used, and
+ * `instead` says what to give, so that the caller is told which argument decides it.
  */
-export function invalidIdMessage(id: string): string | undefined {
+export function derivedIdRefusal(
+  id: string,
+  tool: string,
+  made: string,
+  instead: string
+): string | undefined {
   const reason = unusableIdReason(id);
-  return reason === undefined ? undefined : `Invalid body id "${id}": ${reason}. ${ID_RULES}`;
+  if (reason === undefined) return undefined;
+  return `${tool}: ${made} cannot be used as an id: ${reason}. ${ID_RULES} ${instead} Nothing was written.`;
 }
 
 /**
@@ -93,7 +111,8 @@ export function oneSpelling(
   olderArgument: string,
   olderValue: string | undefined
 ): { value: string | undefined } | { refusal: string } {
-  if (value !== undefined && olderValue !== undefined && value !== olderValue) {
+  // Two spellings of one id agree, as the Swift server's `!=` on a String has it (#392).
+  if (value !== undefined && olderValue !== undefined && !sameId(value, olderValue)) {
     return {
       refusal:
         `${tool}: \`${argument}\` and \`${olderArgument}\` are two names for one argument, and the two differ. ` +

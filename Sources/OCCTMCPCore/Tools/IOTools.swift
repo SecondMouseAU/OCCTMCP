@@ -38,6 +38,18 @@ public enum IOTools {
         guard FileManager.default.fileExists(atPath: inputPath) else {
             return .init("BREP file not found: \(inputPath)", isError: true)
         }
+        let resolvedId = bodyId ?? defaultBodyId(from: inputPath)
+        // The id made from the file's name is held to the rule too, before the scene is read or the
+        // file is (#392).
+        if bodyId == nil,
+            let refusal = IDArguments.derivedRefusal(
+                resolvedId, tool: "read_brep",
+                made: "`bodyId` was left out, and the id made for the body instead, "
+                    + "the file's name without its extension,",
+                instead: "Give the body an id with `bodyId`.")
+        {
+            return refusal
+        }
         let manifest: ScriptManifest
         do {
             manifest =
@@ -47,7 +59,6 @@ public enum IOTools {
             return .manifestFailure(error)
         }
 
-        let resolvedId = bodyId ?? defaultBodyId(from: inputPath)
         if manifest.bodies.contains(where: { $0.id == resolvedId }) {
             return .init(
                 "Body id \"\(resolvedId)\" already exists. Pass a different bodyId.", isError: true)

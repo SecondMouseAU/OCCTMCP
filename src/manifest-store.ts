@@ -8,10 +8,11 @@
  */
 
 import { randomUUID } from "crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
 import type { FileHandle } from "fs/promises";
 import { dirname, join } from "path";
 import { setTimeout as sleep } from "timers/promises";
+import { findById, hasId, sameName } from "./names.js";
 import { manifestPath, outputDir } from "./paths.js";
 import { deleteUnnamed, type Leftover } from "./scene-files.js";
 import { pushSnapshot } from "./scene-history.js";
@@ -34,14 +35,31 @@ export class SceneRefusal extends Error {}
  * its colour and name, from this entry and not from the one read before the run.
  */
 export function requireBody<S extends Scene>(scene: S, bodyId: string): S["bodies"][number] {
-  const body = scene.bodies.find((b) => b.id === bodyId);
+  const body = findById(scene.bodies, bodyId);
   if (!body) throw new SceneRefusal(`Body not found: ${bodyId}`);
   return body;
 }
 
 export function requireFreeId(scene: Scene, bodyId: string): void {
-  if (scene.bodies.some((b) => b.id === bodyId)) {
+  if (hasId(scene.bodies, bodyId)) {
     throw new SceneRefusal(`A body with id "${bodyId}" already exists.`);
+  }
+}
+
+/**
+ * Whether a body that names `stored` still names the file `file`. Another spelling of the name is the
+ * same file only where the volume says so (APFS does, ext4 does not), and the file the body now reads
+ * is not the one that was edited otherwise, so it is left to the volume (#392).
+ */
+function stillNames(stored: string | undefined, file: string): boolean {
+  if (stored === file) return true;
+  if (stored === undefined || !sameName(stored, file)) return false;
+  try {
+    const now = statSync(join(outputDir(), stored), { bigint: true });
+    const then = statSync(join(outputDir(), file), { bigint: true });
+    return now.dev === then.dev && now.ino === then.ino;
+  } catch {
+    return false;
   }
 }
 
@@ -59,7 +77,7 @@ export function requireUnchanged<S extends Scene>(
   const body = requireBody(scene, bodyId);
   const path = join(outputDir(), file);
   const same =
-    body.file === file &&
+    stillNames(body.file, file) &&
     madeFrom !== null &&
     existsSync(path) &&
     readFileSync(path).equals(madeFrom);
