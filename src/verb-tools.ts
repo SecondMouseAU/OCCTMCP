@@ -13,6 +13,7 @@ import { DEFAULT_PREFIX, defaultBodyId, importedNames, nextFreeName, renamedRepo
 import { currentScene, requireBody, requireFreeId, requireUnchanged, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { fileKey, findById, hasId, idKey, sameFile, sameId } from "./names.js";
 import { leftoverNote, type Leftover } from "./scene-files.js";
+import { dropSidecarRecords } from "./scene-sidecars.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
@@ -553,8 +554,15 @@ export async function booleanOp(
     if (refusal !== undefined) return text(refusal);
     kept = true;
 
+    // What a removed input leaves in the sidecars goes too, by the rule of remove_body (#399), once
+    // the manifest, which is the scene, has changed: a call that failed above has left the records
+    // alone. An input whose id the result takes is not gone: its id names the result, as after an
+    // edit in place, and its records stay. A file that cannot be changed is a warning.
+    const gone = removeInputs ? [aBodyId, bBodyId].filter((id) => !sameId(id, outId)) : [];
+    const warnings = gone.length > 0 ? await dropSidecarRecords(gone) : "";
+
     return text(
-      `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.${leftoverNote(left, "a removed input")}\n\n${r.stdout}`
+      `Boolean ${op}(${aBodyId}, ${bBodyId}) → "${outId}" (${basename(outputPath)})${removeInputs ? "; inputs removed" : ""}.${leftoverNote(left, "a removed input")}${warnings}\n\n${r.stdout}`
     );
   } finally {
     if (!kept) await unlink(outputPath).catch(() => {});

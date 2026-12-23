@@ -105,6 +105,7 @@ public enum ExecuteScriptTool {
         store: ManifestStore,
         sceneHistory: SceneHistory,
         promoter: ScriptStagePromoter?,
+        zones: ZoneRegistry = .shared,
         runner: Runner
     ) async -> ToolText {
         await history.set(code)
@@ -156,7 +157,7 @@ public enum ExecuteScriptTool {
                     try await promoter(stage, sceneDirectory)
                 } else {
                     let promotion = try await promoteReplacing(
-                        stage: stage, manifest: manifest, store: store)
+                        stage: stage, manifest: manifest, store: store, zones: zones)
                     warnings = promotion.warnings
                     replaced = promotion.previous
                 }

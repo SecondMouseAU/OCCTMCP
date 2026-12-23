@@ -1190,7 +1190,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "rename_body",
             description:
-                "Change a body's id in the scene manifest. Fails if the new id is already in use.",
+                "Change a body's id in the scene manifest, and move the body's records in provenance.json, zones.json and annotations.json to the new id. Fails if the new id is already in use.",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([
@@ -1616,7 +1616,7 @@ private func listedBuiltinTools() -> [Tool] {
         Tool(
             name: "boolean_op",
             description:
-                "Boolean op (union / subtract / intersect / split) between two scene bodies. Output is added as a new body. outputBodyId may be an input's id only with removeInputs true. Brep bodies only (a body of another manifest format is refused).",
+                "Boolean op (union / subtract / intersect / split) between two scene bodies. Output is added as a new body. outputBodyId may be an input's id only with removeInputs true. With removeInputs the records a removed input leaves in provenance.json, zones.json and annotations.json go with it, unless the result takes its id. Brep bodies only (a body of another manifest format is refused).",
             inputSchema: .object([
                 "type": .string("object"),
                 "properties": .object([

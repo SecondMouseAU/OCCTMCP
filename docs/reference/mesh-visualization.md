@@ -216,7 +216,7 @@ Cast a ray through pixel (`screenX`, `screenY`) of a `render_preview`-framed vie
 | `screenX` | number | yes | Pixel X coordinate (top-left origin) within the `options.width × options.height` image. |
 | `screenY` | number | yes | Pixel Y coordinate (top-left origin) within the `options.width × options.height` image. |
 | `options` | object | no | Camera / framing — same shape as `render_preview.options` (`camera`, `cameraPosition`/`Target`/`Up`, `width`, `height`). Must match the preview you are picking into. |
-| `id` | string | no | Optional explicit `selectionId` to assign to the picked point. |
+| `id` | string | no | Optional explicit `selectionId` to assign to the picked point. Left out, the point is `pick:<bodyId>#<tag>`, which names its body. An explicit id names no body, so a dimension anchored on it is not dropped or renamed with the body (see [`add_dimension`](annotations.md#add_dimension)). |
 
 **Returns** — World-space `point [x, y, z]`, `bodyId`, and `selectionId`. The `selectionId` is a valid anchor for `add_dimension`, enabling you to measure to an arbitrary surface point rather than a topology centroid.
 
