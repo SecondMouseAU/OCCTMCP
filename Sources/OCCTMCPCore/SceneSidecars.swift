@@ -16,6 +16,12 @@
 // Each file is changed under its own lock, one after the other and never with the manifest's, and a
 // file that is there and cannot be read is left as it is (`SidecarFile`). A failure to clean one file
 // is a warning on the reply and does not stop the other two: the manifest is already changed (#236).
+//
+// The manifest's lock is let go before the first sidecar's is taken, so the scene can change in
+// between: a body can be added under an id that was just freed, with records of its own. Each change
+// therefore reads the manifest again once it holds the sidecar's lock (`heldIds`), and the records of
+// an id the scene holds by then are left: they are that body's (SecondMouseAU/OCCTMCP#404). A rename
+// moves a file's records unless the scene holds the old id again by then.
 
 import Foundation
 
@@ -50,13 +56,16 @@ enum SceneSidecars {
     ) async -> [String] {
         let verb = bodyIds == nil ? "clear" : "update"
         var warnings: [String] = []
+        // Asked under each file's lock, not here: the scene can change until the lock is held.
+        let held: @Sendable () -> [String] = { heldIds(outputDir: outputDir) }
 
         if files.contains(.provenance) {
             do {
                 if let bodyIds {
-                    try await provenance.remove(bodyIds: bodyIds, outputDir: outputDir)
+                    try await provenance.remove(
+                        bodyIds: bodyIds, outputDir: outputDir, sparing: held)
                 } else {
-                    try await provenance.clear(outputDir: outputDir)
+                    try await provenance.clear(outputDir: outputDir, sparing: held)
                 }
             } catch {
                 warnings.append(warning(verb, "provenance", error))
@@ -66,7 +75,7 @@ enum SceneSidecars {
         let zonesStore = ZonesStore(outputDir: outputDir)
         if files.contains(.zones), FileManager.default.fileExists(atPath: zonesStore.path) {
             do {
-                try await zones.clear(bodyIds: bodyIds, store: zonesStore)
+                try await zones.clear(bodyIds: bodyIds, store: zonesStore, sparing: held)
             } catch {
                 warnings.append(warning(verb, "zones", error))
             }
@@ -76,10 +85,19 @@ enum SceneSidecars {
         if files.contains(.annotations), FileManager.default.fileExists(atPath: annotations.path) {
             do {
                 try annotations.update { sidecar in
+                    let held = held()
+                    let gone = bodyIds?.filter { !held.contains($0) }
                     sidecar.dimensions.removeAll { dimension in
-                        guard let bodyIds else { return true }
-                        return dimension.anchors.values.contains { anchor in
-                            bodyIds.contains { Self.anchor(anchor, names: $0) }
+                        let anchors = dimension.anchors.values
+                        guard let gone else {
+                            // Every dimension goes but one that is wholly on bodies the scene has.
+                            return anchors.isEmpty
+                                || !anchors.allSatisfy { anchor in
+                                    held.contains { Self.anchor(anchor, names: $0) }
+                                }
+                        }
+                        return anchors.contains { anchor in
+                            gone.contains { Self.anchor(anchor, names: $0) }
                         }
                     }
                 }
@@ -97,15 +115,22 @@ enum SceneSidecars {
     /// empty string when every file is clean. A file that is not there is not made, and no lock file
     /// is made for it. A record, zone or dimension already under `newBodyId` is of a body that is
     /// gone (the rename is refused while the id is in use) and is dropped first, so that the body
-    /// has the records it had, or none, and two zones do not share an id.
+    /// has the records it had, or none, and two zones do not share an id. A file is left as it is
+    /// when the scene, read under that file's lock, holds `bodyId` again: the records under it may
+    /// be the new holder's. A body that has been renamed again or removed by then still has its
+    /// records moved to `newBodyId`, where the cleanup of that later call finds them.
     static func renameRecords(
         from bodyId: String, to newBodyId: String, outputDir: String,
         zones: ZoneRegistry = .shared, provenance: ProvenanceStore = .shared
     ) async -> String {
         var warnings: [String] = []
+        let stillRenamed: @Sendable () -> Bool = {
+            !heldIds(outputDir: outputDir).contains(bodyId)
+        }
 
         do {
-            try await provenance.rename(bodyId: bodyId, to: newBodyId, outputDir: outputDir)
+            try await provenance.rename(
+                bodyId: bodyId, to: newBodyId, outputDir: outputDir, while: stillRenamed)
         } catch {
             warnings.append(warning("update", "provenance", error))
         }
@@ -113,7 +138,8 @@ enum SceneSidecars {
         let zonesStore = ZonesStore(outputDir: outputDir)
         if FileManager.default.fileExists(atPath: zonesStore.path) {
             do {
-                try await zones.rename(bodyId: bodyId, to: newBodyId, store: zonesStore)
+                try await zones.rename(
+                    bodyId: bodyId, to: newBodyId, store: zonesStore, while: stillRenamed)
             } catch {
                 warnings.append(warning("update", "zones", error))
             }
@@ -123,6 +149,7 @@ enum SceneSidecars {
         if FileManager.default.fileExists(atPath: annotations.path) {
             do {
                 try annotations.update { sidecar in
+                    guard stillRenamed() else { return }
                     sidecar.dimensions.removeAll { dimension in
                         dimension.anchors.values.contains { Self.anchor($0, names: newBodyId) }
                     }
@@ -142,6 +169,16 @@ enum SceneSidecars {
             }
         }
         return warnings.map { " Warning: " + $0 }.joined()
+    }
+
+    /// The ids of the bodies the scene of `outputDir` has now, as its manifest lists them.
+    ///
+    /// The manifest is replaced whole when it is written, so it is read without its lock, which a
+    /// caller holding a sidecar's lock must not take. No manifest, or one that cannot be read, is a
+    /// scene with no body: no id is held.
+    static func heldIds(outputDir: String) -> [String] {
+        let manifest = URL(fileURLWithPath: outputDir).appendingPathComponent("manifest.json")
+        return (try? ManifestStore(path: manifest.path).read())?.bodies.compactMap(\.id) ?? []
     }
 
     private static func warning(_ verb: String, _ sidecar: String, _ error: Error) -> String {

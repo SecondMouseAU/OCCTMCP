@@ -98,6 +98,33 @@ struct SidecarFile<Document: Codable> {
         }
     }
 
+    /// Reads the document and has `change` alter it, then deletes the file when `isEmpty` says
+    /// nothing is left in it and writes it back otherwise, all under the lock.
+    ///
+    /// Nothing is written when `change` leaves a document that is not empty as it was, or when it
+    /// throws. A file that cannot be read throws `SidecarError.unreadable` and is left as it is. A
+    /// file another process has deleted meanwhile is gone, which is what was asked. `change` must
+    /// not take any other lock of the scene directory.
+    func update(
+        _ change: (inout Document) throws -> Void, removingWhen isEmpty: (Document) -> Bool
+    ) throws {
+        try withLock {
+            var document = try load()
+            let before = try encoded(document)
+            try change(&document)
+            guard isEmpty(document) else {
+                let after = try encoded(document)
+                if after != before { try commit(after) }
+                return
+            }
+            do {
+                try FileManager.default.removeItem(atPath: path)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                return
+            }
+        }
+    }
+
     /// Deletes the file, under the lock, once it has been read.
     ///
     /// A file that cannot be read is not deleted: it throws `SidecarError.unreadable`. A file

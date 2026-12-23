@@ -201,7 +201,9 @@ anchor points it was measured with; remove one with
 [`remove_scene_annotation`](annotations.md#remove_scene_annotation), or give the result another id. This happens once the manifest has changed: a call that is refused,
 or that fails in the kernel or at the write, leaves every record as it was, and so does a call without
 `removeInputs`. A file that cannot be read is left as it is, and the answer ends
-`Warning: failed to update <name>.json: ...` for each, the inputs being removed all the same.
+`Warning: failed to update <name>.json: ...` for each, the inputs being removed all the same. As
+after `remove_body`, the records of an id that another call has given to a new body before the
+cleanup runs stay ([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)).
 
 [`remap_selection`](selection.md#remap_selection) looks a `selectionId` up under the body id it was made on. An input that stays in the scene is unchanged, so a selection on it resolves to its own face or edge and never to the result's. With `removeInputs` a selection on an input is `lost` unless the result takes that input's id. Then the topology history `boolean_op` records (via OCCTSwift `*WithFullHistory` variants) carries the selection onto the result, including after a union of disjoint bodies, where the kernel records no history because nothing changed. To find the face of a new result that matches one on a kept input, use [`find_correspondences`](selection.md#find_correspondences).
 

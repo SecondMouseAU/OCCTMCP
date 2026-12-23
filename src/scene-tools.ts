@@ -8,7 +8,7 @@ import { withScriptLock } from "./script-lock.js";
 import { limitedExec } from "./limited-exec.js";
 import { requireBody, SceneRefusal, updateManifest } from "./manifest-store.js";
 import { idRefusal } from "./id-arguments.js";
-import { hasId, idKey, sameName } from "./names.js";
+import { hasId, idKey, sameId, sameName } from "./names.js";
 import { leftoverNote, type Leftover } from "./scene-files.js";
 import { dropSidecarRecords, renameSidecarRecords } from "./scene-sidecars.js";
 import { clearHistory, history } from "./scene-history.js";
@@ -113,6 +113,10 @@ export async function renameBody(
       throw new SceneRefusal(`Cannot rename: a body with id "${newBodyId}" already exists.`);
     }
     body.id = newBodyId;
+    // A graph made from the body now says the id it has, in the same write (#402).
+    for (const graph of now.graphs ?? []) {
+      if (typeof graph?.sourceBodyId === "string" && sameId(graph.sourceBodyId, bodyId)) graph.sourceBodyId = newBodyId;
+    }
   });
   if (refusal !== undefined) return text(refusal);
 

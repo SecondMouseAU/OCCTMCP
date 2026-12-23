@@ -24,7 +24,8 @@ private stage directory, never the scene; when it succeeds, its manifest and BRE
 scene.
 
 **Server:** Swift + Node. The stage directory, the failure checks and the promotion described here
-are the Swift server's; the Node server runs `occtkit` against the scene directory as before. With
+are the Swift server's; the Node server runs `occtkit` against the scene directory as before, and
+then cleans the sidecars by the promotion's rule (below). With
 `OCCTMCP_OUTPUT_DIR` set, the Node server hands it to the script as `OCCTSWIFT_OUTPUT_DIR`, the
 variable `ScriptContext` reads, so the script writes the directory the server reads
 (SecondMouseAU/OCCTMCP#344).
@@ -105,10 +106,27 @@ anchor points it was measured with, so one on a body a script has rebuilt is as 
 with [`remove_scene_annotation`](annotations.md#remove_scene_annotation), or `clear_scene` first.
 Primitives stay. Each file is changed under its own lock, a file that is not there is not made, and one
 that cannot be read is left as it is and the run warns, under `Warnings:` (`Failed to update
-zones.json: ...`, `Failed to update annotations.json: ...`, `Failed to clear provenance.json: ...`). A failed run, and a run that wrote no manifest, change none of them. A host that
-supplies its own `ScriptStagePromoter` promotes the run itself and owns its sidecars. The Node server
-runs the script in place (`occtkit run` writes the scene directory itself), has no promotion, and
-changes none of the three sidecars after a run, `provenance.json` included. The stage is removed
+zones.json: ...`, `Failed to update annotations.json: ...`, `Failed to clear provenance.json: ...`). A failed run, and a run that wrote no manifest, change none of them. The zones and dimensions
+of a body that another call has added again under its id before the cleanup runs stay too, as after
+`remove_body` ([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)), and so does the
+`provenance.json` record of a body another call has added since the swap under an id the script did
+not make: the file then stays, with those records.
+A host that supplies its own `ScriptStagePromoter` promotes the run itself and owns its sidecars.
+
+The Node server runs the script in place (`occtkit run` writes the scene directory itself) and has no
+promotion, and it keeps the same rule for the sidecars
+([#403](https://github.com/SecondMouseAU/OCCTMCP/issues/403)). It marks the manifest before the run
+(which file it is, and what it holds) and looks again when the run has ended. A manifest that is not
+the one it marked is the run's, since a script writes its manifest whole: `provenance.json` is then
+deleted, and the zones and dimensions of each body the marked scene had and the new one lacks go, each
+file under its own lock and never with `manifest.lock`, which is not held across the run. A run that
+wrote no manifest changes nothing. Two things differ from the Swift server. A run that replaced the
+scene and then failed is cleaned up after too, since the scene is already the one it wrote. And the
+run holds no lock of the scene, so another call can write the manifest during it. A manifest that is
+the one a tool of this server last wrote is that tool's, and nothing is changed for it; one that
+another program wrote (a Swift server on the same directory, `occtkit import`) during a run that wrote
+none is taken for the run's, and `provenance.json` goes. A file that could not be cleaned is listed under
+`Warnings:`, before the manifest, in the Swift server's words. The stage is removed
 afterwards. The SPM workspace is
 `~/.occtmcp-cache/workspace`, or the directory in `OCCTMCP_SCRIPT_WORKSPACE` when that is set. Cold
 start is ~60 s on the first call (full SPM build of OCCTSwift); subsequent calls

@@ -190,6 +190,16 @@ export function replaceFile(path: string, contents: string): void {
  * Answers why nothing was written, or undefined when the change was made, in which case
  * `compare_versions` gets the scene it was made to.
  */
+let lastWritten: string | undefined;
+
+/**
+ * What this server last wrote to a manifest, or undefined when it has written none. A manifest that
+ * holds exactly this was written by a tool of this server, not by a script's run (#403).
+ */
+export function lastManifestWritten(): string | undefined {
+  return lastWritten;
+}
+
 export async function updateManifest<M extends Scene>(
   change: (scene: M, drop: (file: string) => void) => void,
   {
@@ -220,7 +230,8 @@ export async function updateManifest<M extends Scene>(
     const dropped: string[] = [];
     change(scene, (file) => dropped.push(file));
     scene.timestamp = new Date().toISOString();
-    replaceFile(path, JSON.stringify(scene, null, 2));
+    lastWritten = JSON.stringify(scene, null, 2);
+    replaceFile(path, lastWritten);
     onLeft?.(deleteUnnamed(scene, dropped));
     // Parsed again: `change` has altered `scene`, and the snapshot is of the scene before it.
     if (replaced !== undefined) pushSnapshot(JSON.parse(replaced));

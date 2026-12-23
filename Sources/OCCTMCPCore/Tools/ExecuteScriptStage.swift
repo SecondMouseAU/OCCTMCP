@@ -278,8 +278,15 @@ extension ExecuteScriptTool {
         // deleted, as clear_scene deletes it. The zones and the dimensions of a body the new scene
         // has again stay, as they do after an edit in place, and those of a body it lacks go, by the
         // rule of remove_body. The primitives stay.
+        // A body another call has added since the swap is not one the script made: its record
+        // stays (SecondMouseAU/OCCTMCP#404).
+        let made = staged.bodies.compactMap(\.id)
         do {
-            try await ProvenanceStore.shared.clear(outputDir: sceneDirectory)
+            try await ProvenanceStore.shared.clear(
+                outputDir: sceneDirectory,
+                sparing: {
+                    SceneSidecars.heldIds(outputDir: sceneDirectory).filter { !made.contains($0) }
+                })
         } catch {
             warnings.append("Failed to clear provenance.json: \(error.localizedDescription)")
         }

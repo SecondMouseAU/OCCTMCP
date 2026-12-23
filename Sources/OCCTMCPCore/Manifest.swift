@@ -258,6 +258,27 @@ extension ScriptManifest {
         )
     }
 
+    /// Return a copy in which each graph made from the body `bodyId` names `newBodyId` as its source.
+    ///
+    /// This is what `rename_body` does to `graphs[].sourceBodyId`, which names the body a graph was
+    /// built from (SecondMouseAU/OCCTMCP#402). A graph of another body, or of none, is carried over
+    /// as it is, and so are the graph's own id, file and stats.
+    func withGraphs(madeFrom bodyId: String, nowMadeFrom newBodyId: String) -> ScriptManifest {
+        guard let graphs, graphs.contains(where: { $0.sourceBodyId == bodyId }) else { return self }
+        return ScriptManifest(
+            version: version,
+            timestamp: timestamp,
+            description: description,
+            bodies: bodies,
+            graphs: graphs.map { graph in
+                guard graph.sourceBodyId == bodyId else { return graph }
+                return GraphDescriptor(
+                    id: graph.id, file: graph.file, sourceBodyId: newBodyId, stats: graph.stats)
+            },
+            metadata: metadata
+        )
+    }
+
     /// Return a copy with `timestamp` reset to now.
     ///
     /// The struct is value-type and immutable so this is the natural mutation primitive.

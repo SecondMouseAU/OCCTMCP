@@ -116,13 +116,20 @@ public actor ProvenanceStore {
 
     /// Drop the record of each of `bodyIds`, in one change.
     ///
-    /// No-op for an id with no record, and when there is no sidecar. Throws
-    /// `SidecarError.unreadable`, and writes nothing, when the sidecar cannot be read.
-    public func remove(bodyIds: [String], outputDir: String) throws {
+    /// No-op for an id with no record, and when there is no sidecar. `held` answers the ids the
+    /// scene has when it is asked, which is under the lock: the record of an id a body holds again
+    /// is that body's, and stays (SecondMouseAU/OCCTMCP#404). Throws `SidecarError.unreadable`, and
+    /// writes nothing, when the sidecar cannot be read.
+    public func remove(
+        bodyIds: [String], outputDir: String, sparing held: @Sendable () -> [String] = { [] }
+    ) throws {
         let file = file(outputDir: outputDir)
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         try file.update { records in
-            for bodyId in bodyIds { records.removeValue(forKey: bodyId) }
+            let held = held()
+            for bodyId in bodyIds where !held.contains(bodyId) {
+                records.removeValue(forKey: bodyId)
+            }
         }
     }
 
@@ -131,12 +138,19 @@ public actor ProvenanceStore {
     /// The record of another body whose `sourceBodyId` is `bodyId` is made from the body that now
     /// has the new id, so its source follows. A record already under `newBodyId` belongs to a body
     /// that is gone, since the rename is refused while the id is in use, and is replaced: the body
-    /// has the record it had, or none. No-op when there is no sidecar. Throws
-    /// `SidecarError.unreadable`, and writes nothing, when the sidecar cannot be read.
-    public func rename(bodyId: String, to newBodyId: String, outputDir: String) throws {
+    /// has the record it had, or none. `stillRenamed` is asked under the lock, and nothing moves
+    /// when it answers false: the scene holds the old id again, so the records under it are no
+    /// longer this rename's to move (SecondMouseAU/OCCTMCP#404). No-op
+    /// when there is no sidecar. Throws `SidecarError.unreadable`, and writes nothing, when the
+    /// sidecar cannot be read.
+    public func rename(
+        bodyId: String, to newBodyId: String, outputDir: String,
+        while stillRenamed: @Sendable () -> Bool = { true }
+    ) throws {
         let file = file(outputDir: outputDir)
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         try file.update { records in
+            guard stillRenamed() else { return }
             let moved = records.removeValue(forKey: bodyId)
             records.removeValue(forKey: newBodyId)
             if let moved { records[newBodyId] = moved }
@@ -150,11 +164,18 @@ public actor ProvenanceStore {
     /// Wipe every record.
     ///
     /// Used by `clear_scene`, which removes every body in the scene at once: cheaper than removing
-    /// each id individually, and correct since none of them survive. A sidecar that cannot be read
-    /// is not deleted: it throws `SidecarError.unreadable`.
-    public func clear(outputDir: String) throws {
+    /// each id individually, and correct since none of them survive. The file is deleted. `held`
+    /// answers the ids the scene has when it is asked, which is under the lock: the record of a
+    /// body the scene holds by then is that body's and stays, and the file with it
+    /// (SecondMouseAU/OCCTMCP#404). A sidecar that cannot be read is not deleted: it throws
+    /// `SidecarError.unreadable`.
+    public func clear(outputDir: String, sparing held: @Sendable () -> [String] = { [] }) throws {
         let file = file(outputDir: outputDir)
         guard FileManager.default.fileExists(atPath: file.path) else { return }
-        try file.remove()
+        try file.update(
+            { records in
+                let held = held()
+                records = records.filter { held.contains($0.key) }
+            }, removingWhen: \.isEmpty)
     }
 }

@@ -329,8 +329,9 @@ server.tool(
 // ── rename_body ─────────────────────────────────────────────────────────────
 server.tool(
   "rename_body",
-  "Change a body's id in the scene manifest, and move the body's records in provenance.json, " +
-    "zones.json and annotations.json to the new id. Fails if the new id is already in use.",
+  "Change a body's id in the scene manifest, in its bodies and in the graphs made from the body, " +
+    "and move the body's records in provenance.json, zones.json and annotations.json to the new id. " +
+    "Fails if the new id is already in use.",
   {
     bodyId: z.string().describe("Current body id."),
     newBodyId: z.string().describe("New body id."),
