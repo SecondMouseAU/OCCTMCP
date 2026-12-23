@@ -1,6 +1,8 @@
 /**
  * What remove_body, clear_scene, boolean_op with removeInputs and rename_body leave in zones.json,
- * provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395, #399, #400).
+ * provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395, #399, #400), what rename_body
+ * leaves in the manifest's graphs (#402), and what the cleanup leaves of a body that holds a freed id
+ * again by the time it runs (#404). What a script's run leaves is execute-script-sidecars.test.mjs.
  *
  * The Node server never writes those files otherwise, but a scene directory can be shared with a
  * Swift server, so the tools drop the records of what is gone and move those of a body that is
@@ -553,6 +555,151 @@ describe("rename_body moves what the body has in the sidecars (#400)", () => {
       for (const other of NAMES.filter((n) => n !== name)) assert.deepEqual(read(other), renamed[other], `${other} was not changed`);
     });
   }
+});
+
+describe("rename_body gives the graphs made from the body its new id (#402)", () => {
+  const { bodyId, newBodyId, graphs } = fixture.renaming;
+  const manifest = () => JSON.parse(readFileSync(join(scene, "manifest.json"), "utf-8"));
+  const withGraphs = (list) => writeFileSync(join(scene, "manifest.json"), JSON.stringify({ ...manifest(), graphs: list }));
+
+  it("in the write that renames the body, and leaves the other graphs as they were", async () => {
+    withGraphs(graphs.before);
+    assert.equal(text(await sceneTools.renameBody(bodyId, newBodyId)), `Renamed "${bodyId}" → "${newBodyId}".`);
+    assert.deepEqual(ids(), ["alpha", newBodyId, "gamma"]);
+    assert.deepEqual(manifest().graphs, graphs.after);
+  });
+
+  it("takes another spelling of the body's id as the body (SecondMouseAU/OCCTMCP#392)", async () => {
+    const composed = "caf\u00e9";
+    const decomposed = "cafe\u0301";
+    const scene0 = manifest();
+    scene0.bodies[1].id = composed;
+    writeFileSync(join(scene, "manifest.json"), JSON.stringify(scene0));
+    withGraphs([{ id: "g", file: "g.json", sourceBodyId: decomposed }]);
+    await sceneTools.renameBody(composed, newBodyId);
+    assert.deepEqual(manifest().graphs, [{ id: "g", file: "g.json", sourceBodyId: newBodyId }]);
+  });
+
+  it("leaves the graphs alone when the rename is refused", async () => {
+    withGraphs(graphs.before);
+    await sceneTools.renameBody(bodyId, "alpha");
+    await sceneTools.renameBody("nobody", newBodyId);
+    assert.deepEqual(manifest().graphs, graphs.before);
+  });
+
+  it("adds no graphs to a manifest that has none", async () => {
+    await sceneTools.renameBody(bodyId, newBodyId);
+    assert.equal("graphs" in manifest(), false);
+  });
+});
+
+describe("the cleanup leaves the records of a body that holds the id again (#404)", () => {
+  /** The scene as another call left it between the manifest's lock and the sidecar's. */
+  const setScene = (bodyIds) =>
+    writeFileSync(
+      join(scene, "manifest.json"),
+      JSON.stringify({ version: 1, timestamp: "t", bodies: bodyIds.map((id) => ({ id, file: `${id}.brep`, format: "brep" })) })
+    );
+
+  for (const { what, dropping, scene: bodyIds, kept } of fixture.held) {
+    it(what, async () => {
+      writeSidecars();
+      setScene(bodyIds);
+      assert.equal(await sidecars.dropSidecarRecords(dropping ?? undefined), "");
+      assertKept(kept);
+    });
+  }
+
+  it("writes nothing when every body it was to drop is held again", async () => {
+    writeSidecars();
+    const before = NAMES.map(bytes);
+    assert.equal(await sidecars.dropSidecarRecords(["beta"]), "");
+    assert.deepEqual(NAMES.map(bytes), before, "a sidecar was rewritten for nothing");
+  });
+
+  it("takes another spelling of an id the scene holds as that body (SecondMouseAU/OCCTMCP#392)", async () => {
+    writeSidecars();
+    const provenance = read("provenance");
+    provenance["cafe\u0301"] = provenance.beta;
+    writeFileSync(path("provenance"), JSON.stringify(provenance));
+    setScene(["alpha", "caf\u00e9"]);
+    assert.equal(await sidecars.dropSidecarRecords(["cafe\u0301", "beta"]), "");
+    assert.deepEqual(Object.keys(read("provenance")).sort(), ["alpha-mirror", "cafe\u0301", "gamma"]);
+  });
+
+  it("takes a scene with no manifest, or one that cannot be read, as a scene with no body", async () => {
+    for (const manifest of [undefined, "{ half", "[]", '{"bodies":7}']) {
+      writeSidecars();
+      if (manifest === undefined) rmSync(join(scene, "manifest.json"));
+      else writeFileSync(join(scene, "manifest.json"), manifest);
+      assert.equal(await sidecars.dropSidecarRecords(["beta"]), "");
+      for (const name of NAMES) assert.deepEqual(read(name), fixture.afterRemovingBeta[name], `${name} with ${manifest}`);
+    }
+  });
+
+  for (const name of NAMES) {
+    it(`reads the scene once it holds ${name}.json's lock, not before`, async () => {
+      writeSidecars();
+      setScene(["alpha", "gamma"]);
+      const release = await holdLock(join(scene, `${name}.lock`));
+      let done = false;
+      const dropping = sidecars.dropSidecarRecords(["beta"]).finally(() => (done = true));
+      await sleep(300);
+      assert.equal(done, false, "the cleanup did not wait for the lock");
+      // Another call takes the freed id while the cleanup waits.
+      setScene(["alpha", "beta", "gamma"]);
+      await release();
+      assert.equal(await dropping, "");
+      // The files before the locked one were cleaned while the id was free; it and those after were not.
+      const index = NAMES.indexOf(name);
+      for (const [i, other] of NAMES.entries()) {
+        const want = i < index ? fixture.afterRemovingBeta[other] : fixture.before[other];
+        assert.deepEqual(read(other), want, other);
+      }
+    });
+  }
+
+  describe("rename_body", () => {
+    const { bodyId, newBodyId, after: renamed, notStillRenamed } = fixture.renaming;
+
+    for (const { what, scene: bodyIds } of notStillRenamed) {
+      it(`moves nothing when ${what}`, async () => {
+        writeSidecars();
+        setScene(bodyIds);
+        const before = NAMES.map(bytes);
+        assert.equal(await sidecars.renameSidecarRecords(bodyId, newBodyId), "");
+        assert.deepEqual(NAMES.map(bytes), before, "a sidecar was rewritten");
+      });
+    }
+
+    it("still names a file it cannot read when it moves nothing", async () => {
+      writeSidecars();
+      writeFileSync(path("zones"), "{ half");
+      const reply = await sidecars.renameSidecarRecords(bodyId, newBodyId);
+      assert.match(reply, /^ Warning: failed to update zones\.json: /);
+      assert.match(reply, refusal("zones"));
+    });
+
+    for (const name of NAMES) {
+      it(`reads the scene once it holds ${name}.json's lock, not before`, async () => {
+        writeSidecars();
+        setScene(["alpha", newBodyId, "gamma"]);
+        const release = await holdLock(join(scene, `${name}.lock`));
+        let done = false;
+        const renaming = sidecars.renameSidecarRecords(bodyId, newBodyId).finally(() => (done = true));
+        await sleep(300);
+        assert.equal(done, false, "the rename did not wait for the lock");
+        // Another call adds a body under the old id while the rename waits.
+        setScene(["alpha", newBodyId, "gamma", bodyId]);
+        await release();
+        assert.equal(await renaming, "");
+        const index = NAMES.indexOf(name);
+        for (const [i, other] of NAMES.entries()) {
+          assert.deepEqual(read(other), i < index ? renamed[other] : fixture.before[other], other);
+        }
+      });
+    }
+  });
 });
 
 describe("what an anchor becomes when its body is renamed (#400)", () => {

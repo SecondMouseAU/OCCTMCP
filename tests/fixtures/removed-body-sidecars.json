@@ -1,5 +1,5 @@
 {
-  "about": "What remove_body, clear_scene, boolean_op with removeInputs, rename_body and an execute_script promotion leave in zones.json, provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395, #399, #400). Both servers are held to this file: SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift and tests/unit/removed-body-sidecars.test.mjs. The scene has the bodies in `bodies`. `before` is what the three sidecars hold. `afterRemovingBeta` is what remove_body(\"beta\") leaves: the record kept under `beta` in provenance.json, the zones of `beta`, and the dimensions with an anchor on `beta` go (`dim_alpha_beta` by its second anchor, `dim_pick_beta` by a picked point); the record of `gamma`, made from `beta`, stays, since it is gamma's, and so do the primitives. `afterClearing` is what clear_scene leaves: provenance.json is deleted (null), no zone, no dimension, and the primitives. `removingInputs` is what boolean_op(alpha, beta, removeInputs) leaves, for the `outputBodyId` it is given: `kept` lists the records that stay (provenance keys, zone ids, dimension ids, primitive ids), and an input whose id the result takes is not gone, so its records stay. `replacing` is what the promotion of a script's run leaves (the Swift server only: the Node server runs a script in place and has no promotion), for the bodies `newBodies` of the new scene: provenance.json is deleted (`null`), and the zones and dimensions of a body of the old scene that the new one lacks go. `renaming` is what rename_body(\"beta\", \"delta\") leaves: the record kept under `beta` moves to `delta`, the record of `gamma`, made from `beta`, says `delta`, the zones of `beta` are `delta`'s (their `zoneId` too), and the anchors on `beta` name `delta`; `staleUnderTheNewId` is records that a body which is gone left under `delta`, added to `before`, which the rename drops, so that `after` is the same. `anchorRenames` is what an anchor becomes when the body it names is renamed (`renamed` is null for an anchor of another body). `anchors` is which anchors name which body, the rule for a dimension; a sidecar is JSON, so each side compares what it reads, not the bytes. `unreadable` lists documents that are JSON and that the Swift decoders refuse, which each server must leave as they are and name, as it does a file that is not JSON; `messages` is what the refusal says, with the reason (which the servers word for themselves) in `{reason}`.",
+  "about": "What remove_body, clear_scene, boolean_op with removeInputs, rename_body and an execute_script promotion leave in zones.json, provenance.json and annotations.json (SecondMouseAU/OCCTMCP#393, #395, #399, #400, #402, #403, #404). Both servers are held to this file: SwiftTests/OCCTMCPCoreTests/RemovedBodySidecarTests.swift and tests/unit/removed-body-sidecars.test.mjs. The scene has the bodies in `bodies`. `before` is what the three sidecars hold. `afterRemovingBeta` is what remove_body(\"beta\") leaves: the record kept under `beta` in provenance.json, the zones of `beta`, and the dimensions with an anchor on `beta` go (`dim_alpha_beta` by its second anchor, `dim_pick_beta` by a picked point); the record of `gamma`, made from `beta`, stays, since it is gamma's, and so do the primitives. `afterClearing` is what clear_scene leaves: provenance.json is deleted (null), no zone, no dimension, and the primitives. `removingInputs` is what boolean_op(alpha, beta, removeInputs) leaves, for the `outputBodyId` it is given: `kept` lists the records that stay (provenance keys, zone ids, dimension ids, primitive ids), and an input whose id the result takes is not gone, so its records stay. `replacing` is what the promotion of a script's run leaves, for the bodies `newBodies` of the new scene: provenance.json is deleted (`null`), and the zones and dimensions of a body of the old scene that the new one lacks go. `renaming` is what rename_body(\"beta\", \"delta\") leaves: the record kept under `beta` moves to `delta`, the record of `gamma`, made from `beta`, says `delta`, the zones of `beta` are `delta`'s (their `zoneId` too), and the anchors on `beta` name `delta`; `staleUnderTheNewId` is records that a body which is gone left under `delta`, added to `before`, which the rename drops, so that `after` is the same. `anchorRenames` is what an anchor becomes when the body it names is renamed (`renamed` is null for an anchor of another body). `anchors` is which anchors name which body, the rule for a dimension; a sidecar is JSON, so each side compares what it reads, not the bytes. `unreadable` lists documents that are JSON and that the Swift decoders refuse, which each server must leave as they are and name, as it does a file that is not JSON; `messages` is what the refusal says, with the reason (which the servers word for themselves) in `{reason}`. `replacing` holds the Node server too since SecondMouseAU/OCCTMCP#403: it runs a script in the scene directory, and a run that leaves another manifest than it found has replaced the scene. `renaming.graphs` is the manifest's `graphs` before and after the rename: each graph made from `beta` says `delta`, and the others are as they were (SecondMouseAU/OCCTMCP#402). `held` is what the cleanup leaves when the scene has changed again before it runs (SecondMouseAU/OCCTMCP#404): it reads the manifest under each sidecar's lock, and the records of an id the scene holds by then stay, being that body's. Each entry drops the records of `dropping` (null for every body, as clear_scene does) from `before` while the scene has the bodies `scene`, and `kept` lists what stays. `renaming.notStillRenamed` lists scenes in which the rename of `beta` to `delta` moves nothing, because the scene no longer has `delta` without `beta`: every sidecar stays as `before`.",
   "bodies": ["alpha", "beta", "gamma"],
   "before": {
     "provenance": {
@@ -360,9 +360,64 @@
       "kept": { "provenance": null, "zones": [], "dimensions": [], "primitives": ["wp_sketch", "pts"] }
     }
   ],
+  "held": [
+    {
+      "what": "the id of the removed body is taken again before the cleanup: nothing goes",
+      "dropping": ["beta"],
+      "scene": ["alpha", "beta", "gamma"],
+      "kept": {
+        "provenance": ["alpha-mirror", "beta", "gamma"],
+        "zones": ["zone:alpha#0", "zone:beta#0", "zone:beta#1", "zone:gamma#0"],
+        "dimensions": ["dim_alpha_beta", "dim_alpha", "dim_pick_beta", "dim_gamma", "dim_angle"],
+        "primitives": ["wp_sketch", "pts"]
+      }
+    },
+    {
+      "what": "two bodies removed and the id of one taken again: only what the other left goes",
+      "dropping": ["alpha", "beta"],
+      "scene": ["beta", "gamma"],
+      "kept": {
+        "provenance": ["alpha-mirror", "beta", "gamma"],
+        "zones": ["zone:beta#0", "zone:beta#1", "zone:gamma#0"],
+        "dimensions": ["dim_pick_beta", "dim_gamma"],
+        "primitives": ["wp_sketch", "pts"]
+      }
+    },
+    {
+      "what": "every body dropped, as clear_scene does, and a body added before the cleanup: its records stay, and provenance.json with them",
+      "dropping": null,
+      "scene": ["gamma"],
+      "kept": { "provenance": ["gamma"], "zones": ["zone:gamma#0"], "dimensions": ["dim_gamma"], "primitives": ["wp_sketch", "pts"] }
+    },
+    {
+      "what": "every body dropped and none added: provenance.json is deleted, as after clear_scene",
+      "dropping": null,
+      "scene": [],
+      "kept": { "provenance": null, "zones": [], "dimensions": [], "primitives": ["wp_sketch", "pts"] }
+    }
+  ],
   "renaming": {
     "bodyId": "beta",
     "newBodyId": "delta",
+    "graphs": {
+      "before": [
+        { "id": "graph-beta", "file": "graph-beta.json", "sourceBodyId": "beta" },
+        { "id": "graph-alpha", "file": "graph-alpha.json", "sourceBodyId": "alpha" },
+        { "id": "graph-free", "file": "graph-free.json" },
+        { "id": "graph-beta-again", "file": "graph-beta-again.json", "sourceBodyId": "beta" }
+      ],
+      "after": [
+        { "id": "graph-beta", "file": "graph-beta.json", "sourceBodyId": "delta" },
+        { "id": "graph-alpha", "file": "graph-alpha.json", "sourceBodyId": "alpha" },
+        { "id": "graph-free", "file": "graph-free.json" },
+        { "id": "graph-beta-again", "file": "graph-beta-again.json", "sourceBodyId": "delta" }
+      ]
+    },
+    "notStillRenamed": [
+      { "what": "the old id is taken again and the new one is gone: the records under the old id are the new holder's", "scene": ["alpha", "beta", "gamma"] },
+      { "what": "the new id is there and the old id is taken again", "scene": ["alpha", "beta", "gamma", "delta"] },
+      { "what": "the renamed body is gone", "scene": ["alpha", "gamma"] }
+    ],
     "after": {
       "provenance": {
         "alpha-mirror": {

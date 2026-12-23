@@ -54,8 +54,17 @@ record goes. That is best effort, since the body is already gone: a file that is
 be read is left as it is, byte for byte, the other files are cleaned all the same, and the text
 ends `Warning: failed to update <name>.json: ...` for each file that was not cleaned. The viewport
 reloads on the manifest, not on these files. [`boolean_op`](construction.md#boolean_op) with
-`removeInputs` and the promotion of an [`execute_script`](core.md#execute_script) run take bodies out
-by the same rule ([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399)).
+`removeInputs` and an [`execute_script`](core.md#execute_script) run that replaces the scene take
+bodies out by the same rule ([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399),
+[#403](https://github.com/SecondMouseAU/OCCTMCP/issues/403)).
+
+The manifest's lock is let go before the first of these locks is taken, so another call can add a
+body under the id that was just freed, with records of its own, before the cleanup runs. The cleanup
+therefore reads the manifest again once it holds each file's lock, and leaves the records of an id
+the scene has by then: they are that body's
+([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)). What is left over is the other order:
+when the cleanup runs after the new body is in the manifest and before that body's own records are
+written, what the removed body left stays under the id, and is stale, not lost.
 A file of the body that stayed is named after the confirmation, before these warnings, in both servers, as
 `Could not remove ../x.brep, a file of a removed body: it is not inside the scene directory, so it was left
 alone.` or with the system's reason, such as `Permission denied`
@@ -91,7 +100,11 @@ buffer so diffs against earlier states remain available after the reset.
 the bodies leave in the sidecars, by the rule of [`remove_body`](#remove_body) applied to every body
 ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393),
 [#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)): `provenance.json` is deleted, `zones.json`
-keeps no zone, `annotations.json` keeps no dimension and every primitive. A file that cannot be read is
+keeps no zone, `annotations.json` keeps no dimension and every primitive. A body another call added
+before the cleanup ran keeps its records, as after `remove_body`
+([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)): `provenance.json` then stays, with the
+records of the bodies the scene has, and a dimension stays when every anchor of it is on such a body.
+A file that cannot be read is
 left as it is and the text ends `Warning: failed to clear <name>.json: ...` for each such file, as
 `remove_body`'s does. What cannot be read is what the Swift server's decoders refuse. The Node server
 checks each record for the fields a decoder needs and their types, not what is inside them (a zone's
@@ -114,8 +127,9 @@ deeper; it writes back what it read, so it loses nothing it does not understand.
 
 ## `rename_body`
 
-Change a body's id in the scene manifest, and move what the sidecars hold under the old id to the new
-one. Fails if the new id is already in use.
+Change a body's id in the scene manifest, in its `bodies` and in the `sourceBodyId` of each graph made
+from the body, and move what the sidecars hold under the old id to the new one. Fails if the new id is
+already in use.
 
 **Server:** Swift + Node
 
@@ -126,8 +140,12 @@ one. Fails if the new id is already in use.
 | `bodyId` | string | yes | Current id of the body to rename. |
 | `newBodyId` | string | yes | The replacement id. Must not already exist in the scene, and must not be empty. |
 
-**Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken. Both
-servers then move the records of the body in the sidecars of the output directory, by one rule
+**Returns**: Confirmation text, or an error if `bodyId` is not found or `newBodyId` is taken. In the
+write that renames the body, both servers give each entry of the manifest's `graphs` whose
+`sourceBodyId` is the old id the new one, so a graph still names the body it was built from
+([#402](https://github.com/SecondMouseAU/OCCTMCP/issues/402)); a graph's own `id`, `file` and `stats`
+are kept, and so is a graph of another body or of none. Both servers then move the records of the body
+in the sidecars of the output directory, by one rule
 ([#400](https://github.com/SecondMouseAU/OCCTMCP/issues/400)):
 
 | File | Moved | Left as it is |
@@ -143,12 +161,19 @@ share an id. Each file is changed under its own lock (`provenance.lock`, `zones.
 is written only when a record changes. That is best effort, since the body is already renamed: a file
 that is there and cannot be read is left as it is, byte for byte, the other files are changed all the
 same, and the text ends `Warning: failed to update <name>.json: ...` for each file that was not. A
-rename that is refused changes none of them.
+rename that is refused changes none of them, and no graph.
+
+The sidecars are changed after the manifest's lock is let go, so each file is changed only while the
+scene, read again under that file's lock, still has the new id and not the old one
+([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)). If another call has by then added a
+body under the old id, or removed or renamed the body again, the records under either id may be
+another body's, and the file is left as it is. One window is left: a record another call writes for
+the new id after the manifest has it and before the file is changed is taken for one a gone body
+left, and dropped.
 
 What a rename does not move: a `selectionId` the caller holds (`sel:<old>#face[0]`) still goes stale,
 as it did, and the Swift server keeps the body's topology history under the new id; a body that
-`segment_mesh_zones` registered for a zone (`<bodyId>_zone<n>`) is another body and keeps its id; and
-the manifest's `graphs[].sourceBodyId` of a graph made from the body is not changed.
+`segment_mesh_zones` registered for a zone (`<bodyId>_zone<n>`) is another body and keeps its id.
 
 **Example**
 
