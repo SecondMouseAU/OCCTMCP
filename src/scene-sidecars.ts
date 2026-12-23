@@ -1,11 +1,12 @@
 /**
  * What a body leaves behind in the scene's sidecars when it goes or is renamed
- * (SecondMouseAU/OCCTMCP#393, #395, #399, #400).
+ * (SecondMouseAU/OCCTMCP#393, #395, #399, #400, #403, #404).
  *
  * Only the Swift server writes `provenance.json`, `zones.json` and `annotations.json`, but a scene
  * directory can be used by both servers, so `remove_body`, `clear_scene`, `boolean_op` with
- * `removeInputs` (`dropSidecarRecords`) and `rename_body` (`renameSidecarRecords`) here change the
- * records of the body, by the Swift server's rules (`SceneSidecars.swift`, held equal by
+ * `removeInputs` (`dropSidecarRecords`), `rename_body` (`renameSidecarRecords`) and an
+ * `execute_script` run that replaces the scene (`dropReplacedSceneRecords`) here change the records
+ * of the body, by the Swift server's rules (`SceneSidecars.swift`, held equal by
  * tests/fixtures/removed-body-sidecars.json):
  *
  * - `provenance.json`: the record kept under the body's id; `clear_scene` deletes the file. A rename
@@ -22,6 +23,12 @@
  * byte for byte, and named in a warning. A failure to change one file is a warning on the reply, not a
  * failed call: the manifest is already changed, and the other two files are still changed.
  *
+ * The scene can change between the manifest's lock and a sidecar's: a body can be added under an id
+ * that was just freed, with records of its own. So each change reads the manifest again once it holds
+ * the sidecar's lock (`heldIds`), and leaves the records of an id the scene holds by then: they are
+ * that body's (#404). A rename moves a file's records only while the scene still has the new id and
+ * not the old one.
+ *
  * What counts as a file that cannot be read is what the Swift server's decoders refuse, as far as
  * the shape of each record goes: the fields a record must have, and their types (`checkRecord`).
  * What is inside the fields (a zone's `fit`, a primitive's `params`) is not checked: this server
@@ -29,11 +36,11 @@
  * the shared fixture's `unreadable` list holds the two servers to the same refusals.
  */
 
-import { existsSync, readFileSync, rmSync } from "fs";
+import { existsSync, readFileSync, rmSync, statSync } from "fs";
 import { join } from "path";
 import { lockManifest, replaceFile, SceneRefusal } from "./manifest-store.js";
 import { idKey, sameId } from "./names.js";
-import { outputDir } from "./paths.js";
+import { manifestPath, outputDir } from "./paths.js";
 
 /** How long a change waits for another writer's lock, as long as the Swift server's `SidecarFile`. */
 const LOCK_WAIT_MS = 30_000;
@@ -91,18 +98,22 @@ function checkRecord(record: unknown, what: string, fields: Record<string, Kind 
 type Sidecar = {
   name: "provenance" | "zones" | "annotations";
   /**
-   * Drops the records of each of `bodyIds`, or of every body, from `document`. Answers whether any
-   * went, and throws `Unreadable` for a document whose records it cannot tell apart.
+   * Drops the records of each of `bodyIds`, or of every body, from `document`, but for those of the
+   * bodies `held`, which the scene has now. Answers whether any went, and throws `Unreadable` for a
+   * document whose records it cannot tell apart.
    */
-  drop(document: unknown, bodyIds: readonly string[] | undefined): boolean;
+  drop(document: unknown, bodyIds: readonly string[] | undefined, held: readonly string[]): boolean;
   /**
    * Gives the records of `from` to the body `to`, in `document`, after dropping those already under
    * `to`, which belong to a body that is gone (a rename is refused while the id is in use). Answers
    * whether anything changed, and throws `Unreadable` as `drop` does.
    */
   rename(document: unknown, from: string, to: string): boolean;
-  /** Whether `clear_scene` deletes the file, as the Swift server does for `provenance.json`. */
-  deletedWhenCleared: boolean;
+  /**
+   * Whether `clear_scene` deletes the file once `document` holds no record, as the Swift server does
+   * for `provenance.json`. The other two are kept, empty.
+   */
+  deletedWhenCleared(document: unknown): boolean;
 };
 
 const INT64_MIN = -(2n ** 63n);
@@ -218,13 +229,14 @@ function dimensionRecords(document: unknown): { sidecar: Json; dimensions: { rec
 const SIDECARS: Sidecar[] = [
   {
     name: "provenance",
-    deletedWhenCleared: true,
-    drop(document, bodyIds) {
+    deletedWhenCleared: (document) => Object.keys(document as Json).length === 0,
+    drop(document, bodyIds, held) {
       const records = provenanceRecords(document);
-      if (bodyIds === undefined) return Object.keys(records).length > 0;
       // A key is the body's when it is the same id up to canonical equivalence, as the Swift server's
       // dictionary takes it (SecondMouseAU/OCCTMCP#392).
-      const owned = Object.keys(records).filter((id) => isAnyOf(id, bodyIds));
+      const owned = Object.keys(records).filter(
+        (id) => !isAnyOf(id, held) && (bodyIds === undefined || isAnyOf(id, bodyIds))
+      );
       for (const id of owned) delete records[id];
       return owned.length > 0;
     },
@@ -251,10 +263,13 @@ const SIDECARS: Sidecar[] = [
   },
   {
     name: "zones",
-    deletedWhenCleared: false,
-    drop(document, bodyIds) {
+    deletedWhenCleared: () => false,
+    drop(document, bodyIds, held) {
       const { sidecar, zones } = zoneRecords(document);
-      const kept = zones.filter((zone) => bodyIds !== undefined && !isAnyOf(zone.bodyId as string, bodyIds));
+      const kept = zones.filter(
+        (zone) =>
+          isAnyOf(zone.bodyId as string, held) || (bodyIds !== undefined && !isAnyOf(zone.bodyId as string, bodyIds))
+      );
       sidecar.zones = kept;
       return kept.length !== zones.length;
     },
@@ -275,14 +290,17 @@ const SIDECARS: Sidecar[] = [
   },
   {
     name: "annotations",
-    deletedWhenCleared: false,
-    drop(document, bodyIds) {
+    deletedWhenCleared: () => false,
+    drop(document, bodyIds, held) {
       const { sidecar, dimensions } = dimensionRecords(document);
-      const kept = dimensions.filter(
-        ({ anchors }) =>
-          bodyIds !== undefined &&
-          !Object.values(anchors).some((anchor) => bodyIds.some((id) => anchorNamesBody(anchor as string, id)))
-      );
+      const names = (anchor: unknown, ids: readonly string[]) => ids.some((id) => anchorNamesBody(anchor as string, id));
+      const gone = bodyIds?.filter((id) => !isAnyOf(id, held));
+      const kept = dimensions.filter(({ anchors }) => {
+        const all = Object.values(anchors);
+        // With no list, every dimension goes but one that is wholly on bodies the scene has.
+        if (gone === undefined) return all.length > 0 && all.every((anchor) => names(anchor, held));
+        return !all.some((anchor) => names(anchor, gone));
+      });
       sidecar.dimensions = kept.map(({ record }) => record);
       return kept.length !== dimensions.length;
     },
@@ -321,15 +339,40 @@ function unreadable(sidecar: Sidecar, path: string, reason: string): string {
   );
 }
 
+/** A change to one sidecar's document, given the ids the scene holds now. Answers whether a record changed. */
+type Edit = (sidecar: Sidecar, document: unknown, held: readonly string[]) => boolean;
+
 /**
- * Changes one sidecar with `edit`, which answers whether the records changed, and deletes the file
- * instead when `deleting` is set, once it has been read. Answers why it could not, or undefined.
+ * The ids of the bodies the scene has now, as its manifest lists them. The manifest is replaced whole
+ * when it is written, so it is read without its lock, which a caller holding a sidecar's lock must
+ * not take. No manifest, or one that cannot be read, is a scene with no body: no id is held.
  */
-async function changeSidecar(
-  sidecar: Sidecar,
-  edit: (sidecar: Sidecar, document: unknown) => boolean,
-  deleting: boolean
-): Promise<string | undefined> {
+export function heldIds(): string[] {
+  try {
+    return bodyIdsIn(readFileSync(manifestPath(), "utf-8")) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** The ids of the bodies the manifest `raw` lists, or undefined when it is not a manifest. */
+function bodyIdsIn(raw: string): string[] | undefined {
+  let scene: unknown;
+  try {
+    scene = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isObject(scene) || !Array.isArray(scene.bodies)) return undefined;
+  return scene.bodies.map((body) => (isObject(body) ? body.id : undefined)).filter((id) => typeof id === "string");
+}
+
+/**
+ * Changes one sidecar with `edit`, which answers whether the records changed, and when `clearing`
+ * deletes instead a file the sidecar says is deleted once it is empty. Answers why it could not, or
+ * undefined.
+ */
+async function changeSidecar(sidecar: Sidecar, edit: Edit, clearing: boolean): Promise<string | undefined> {
   const directory = outputDir();
   const path = join(directory, `${sidecar.name}.json`);
   // Nothing to change in a file that is not there, and no lock file is made for it.
@@ -350,8 +393,9 @@ async function changeSidecar(
     let document: unknown;
     try {
       document = JSON.parse(raw);
-      const changed = edit(sidecar, document);
-      if (deleting) {
+      // Read here, under the sidecar's lock: the scene can change until the lock is held (#404).
+      const changed = edit(sidecar, document, heldIds());
+      if (clearing && sidecar.deletedWhenCleared(document)) {
         rmSync(path, { force: true });
       } else if (changed) {
         replaceFile(path, JSON.stringify(document, null, 2));
@@ -369,45 +413,111 @@ async function changeSidecar(
   }
 }
 
-/** Changes the three sidecars one after the other, and answers a warning for each that could not be. */
+/** A sidecar that could not be changed, and why. */
+type Failure = { name: Sidecar["name"]; verb: "clear" | "update"; why: string };
+
+/** Changes each of `sidecars`, one after the other, and answers which could not be changed. */
 async function changeSidecars(
   verb: "clear" | "update",
-  edit: (sidecar: Sidecar, document: unknown) => boolean,
-  deleting: (sidecar: Sidecar) => boolean
-): Promise<string> {
-  let warnings = "";
-  for (const sidecar of SIDECARS) {
-    const why = await changeSidecar(sidecar, edit, deleting(sidecar));
-    if (why !== undefined) warnings += ` Warning: failed to ${verb} ${sidecar.name}.json: ${why}`;
+  edit: Edit,
+  sidecars: readonly Sidecar[] = SIDECARS
+): Promise<Failure[]> {
+  const failures: Failure[] = [];
+  for (const sidecar of sidecars) {
+    const why = await changeSidecar(sidecar, edit, verb === "clear");
+    if (why !== undefined) failures.push({ name: sidecar.name, verb, why });
   }
-  return warnings;
+  return failures;
+}
+
+/** The failures as they end a tool's reply: one `Warning:` for each file. */
+function warnings(failures: readonly Failure[]): string {
+  return failures.map(({ name, verb, why }) => ` Warning: failed to ${verb} ${name}.json: ${why}`).join("");
 }
 
 /**
  * Drops the records of each of the bodies `bodyIds`, or of every body when it is undefined, from the
  * three sidecars of the scene directory. Each file is read and written once, whatever the number of
- * bodies.
+ * bodies. The records of a body the scene has when a file's lock is held stay: an id that was freed
+ * and is taken again names another body (#404).
  *
  * Answers one warning, ready to end the tool's reply, for each file that could not be changed.
  */
 export async function dropSidecarRecords(bodyIds: readonly string[] | undefined): Promise<string> {
-  return changeSidecars(
-    bodyIds === undefined ? "clear" : "update",
-    (sidecar, document) => sidecar.drop(document, bodyIds),
-    (sidecar) => bodyIds === undefined && sidecar.deletedWhenCleared
+  return warnings(
+    await changeSidecars(bodyIds === undefined ? "clear" : "update", (sidecar, document, held) =>
+      sidecar.drop(document, bodyIds, held)
+    )
   );
 }
 
 /**
  * Moves the records of the body `bodyId` to its new id `newBodyId` in the three sidecars of the
- * scene directory, which is what `rename_body` does once the manifest has the new id.
+ * scene directory, which is what `rename_body` does once the manifest has the new id. A file is
+ * changed only while the scene, read under that file's lock, still has `newBodyId` and not `bodyId`:
+ * after that the records under either id may be another body's (#404).
  *
  * Answers one warning, ready to end the tool's reply, for each file that could not be changed.
  */
 export async function renameSidecarRecords(bodyId: string, newBodyId: string): Promise<string> {
-  return changeSidecars(
-    "update",
-    (sidecar, document) => sidecar.rename(document, bodyId, newBodyId),
-    () => false
+  return warnings(
+    await changeSidecars("update", (sidecar, document, held) => {
+      // Read as a drop of nothing reads it, so a file that cannot be read is named either way.
+      if (!isAnyOf(newBodyId, held) || isAnyOf(bodyId, held)) return sidecar.drop(document, [], held);
+      return sidecar.rename(document, bodyId, newBodyId);
+    })
   );
+}
+
+/** The manifest as it is at one moment: what it holds, and which file it is. */
+export type SceneMark = { file: string; raw: string } | undefined;
+
+/**
+ * Marks the manifest, so that `dropReplacedSceneRecords` can tell whether a run wrote one. A manifest
+ * is replaced whole when it is written, so another file, or the same one with other contents, is
+ * another manifest. Undefined when there is none.
+ */
+export function markScene(): SceneMark {
+  try {
+    const path = manifestPath();
+    const stat = statSync(path);
+    return { file: `${stat.ino}:${stat.mtimeMs}:${stat.size}`, raw: readFileSync(path, "utf-8") };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Drops what the bodies of a scene that an `execute_script` run replaced leave in the sidecars, by
+ * the rule of the Swift server's promotion (#399, #403). `before` is the mark taken before the run.
+ * The Node server runs a script in the scene directory, and the run writes the manifest itself, so a
+ * manifest that is not the one marked is the run's. Then `provenance.json` is deleted, since the run
+ * made every body of the new scene and no record of how a tool made one holds, and the zones and
+ * dimensions of each body the scene had and no longer has go as after `remove_body`. Those of a body
+ * the new scene has again stay. A run that wrote no manifest, or left none, changes nothing.
+ *
+ * The run can take minutes and holds no lock of the scene, so a manifest another call wrote
+ * meanwhile, during a run that wrote none, is taken for the run's.
+ *
+ * Answers one sentence for each file that could not be changed, as the Swift server lists them under
+ * `Warnings:`.
+ */
+export async function dropReplacedSceneRecords(before: SceneMark): Promise<string[]> {
+  const after = markScene();
+  if (after === undefined || (after.file === before?.file && after.raw === before.raw)) return [];
+  const now = bodyIdsIn(after.raw);
+  if (now === undefined) return [];
+  const had = (before && bodyIdsIn(before.raw)) ?? [];
+  const gone = had.filter((id) => !isAnyOf(id, now));
+
+  const [provenance, ...others] = SIDECARS;
+  const failures = await changeSidecars("clear", (sidecar, document) => sidecar.drop(document, undefined, []), [
+    provenance!,
+  ]);
+  if (gone.length > 0) {
+    failures.push(
+      ...(await changeSidecars("update", (sidecar, document, held) => sidecar.drop(document, gone, held), others))
+    );
+  }
+  return failures.map(({ name, verb, why }) => `Failed to ${verb} ${name}.json: ${why}`);
 }

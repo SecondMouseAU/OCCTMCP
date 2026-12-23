@@ -397,13 +397,19 @@ public actor ZoneRegistry {
 
     /// Drop the zones of each of `bodyIds` in one change, or every zone when `bodyIds` is nil.
     ///
-    /// Returns the count cleared from the sidecar. Throws, with nothing cleared, when the sidecar
-    /// cannot be read or written.
+    /// `held` answers the ids of bodies whose zones stay whatever `bodyIds` says. It is asked
+    /// under the zones lock, so a caller that drops what a removed body left can spare a body that
+    /// holds the id again by then (SecondMouseAU/OCCTMCP#404). Returns the count cleared from the
+    /// sidecar. Throws, with nothing cleared, when the sidecar cannot be read or written.
     @discardableResult
-    public func clear(bodyIds: [String]?, store: ZonesStore) throws -> Int {
+    public func clear(
+        bodyIds: [String]?, store: ZonesStore, sparing held: @Sendable () -> [String] = { [] }
+    ) throws -> Int {
         let (cleared, zones) = try store.update { sidecar -> (Int, [ZoneRecord]) in
             let before = sidecar.zones.count
+            let held = held()
             sidecar.zones.removeAll { zone in
+                guard !held.contains(zone.bodyId) else { return false }
                 guard let bodyIds else { return true }
                 return bodyIds.contains(zone.bodyId)
             }
@@ -420,12 +426,18 @@ public actor ZoneRegistry {
     /// `newBodyId` belongs to a body that is gone, since the rename is refused while the id is in
     /// use, and is dropped first: it would be given the id of one of the moved zones. The table is
     /// read, changed and written under the zones lock, so what another server wrote since is kept.
+    /// `stillRenamed` is asked under that lock, and nothing moves when it answers false
+    /// (SecondMouseAU/OCCTMCP#404).
     ///
     /// Returns the count of zones moved. Throws, with nothing moved, when the sidecar cannot be
     /// read or written.
     @discardableResult
-    public func rename(bodyId: String, to newBodyId: String, store: ZonesStore) throws -> Int {
+    public func rename(
+        bodyId: String, to newBodyId: String, store: ZonesStore,
+        while stillRenamed: @Sendable () -> Bool = { true }
+    ) throws -> Int {
         let (moved, zones) = try store.update { sidecar -> (Int, [ZoneRecord]) in
+            guard stillRenamed() else { return (0, sidecar.zones) }
             sidecar.zones.removeAll { $0.bodyId == newBodyId }
             var moved = 0
             sidecar.zones = sidecar.zones.map { zone in

@@ -18,6 +18,7 @@ import {
 } from "./occtkit-serve.js";
 import { nameKey } from "./names.js";
 import { snapshotScene } from "./scene-history.js";
+import { dropReplacedSceneRecords, markScene, type SceneMark } from "./scene-sidecars.js";
 
 /** The limit on one script run once the script workspace is built: compiling the script and running it. */
 export const SCRIPT_RUN_TIMEOUT_MS = 120_000;
@@ -68,13 +69,15 @@ export async function executeScript(
     return await withScriptLock(async (lockFd) => {
       // Taken after the waits, which can take minutes: other tools can change the scene meanwhile.
       await snapshotScene();
+      // What the scene is before the run, to tell afterwards whether the run replaced it (#403).
+      const before = markScene();
 
       if (!serveDisabled()) {
         const serve = getServeProcess();
         if (serve.isSupported()) {
           try {
             const env = await serve.send(scriptPath, runTimeoutMs, lockFd);
-            return await formatServeResult(env, description);
+            return await formatServeResult(env, before, description);
           } catch (err) {
             // A second run beside processes that would not end is what the lock is there to prevent.
             if (err instanceof RunNotEnded) return notRun(err);
@@ -85,7 +88,7 @@ export async function executeScript(
           }
         }
       }
-      return await executeOneShot(scriptPath, runTimeoutMs, lockFd, description);
+      return await executeOneShot(scriptPath, runTimeoutMs, lockFd, before, description);
     }, limits.lockWaitMs);
   } catch (err) {
     if (err instanceof ScriptLockTimeout) return notRun(err);
@@ -95,12 +98,24 @@ export async function executeScript(
   }
 }
 
+/**
+ * What the sidecars could not be cleaned of once a run has ended, as a `Warnings:` section, or an
+ * empty string. A run that replaced the scene leaves the records of the bodies that are gone, which
+ * go here, whether the script then failed or not: the scene is the manifest the run wrote (#403).
+ */
+async function sidecarWarnings(before: SceneMark): Promise<string> {
+  const warnings = await dropReplacedSceneRecords(before);
+  return warnings.length === 0 ? "" : `\n\nWarnings:\n${warnings.join("\n")}`;
+}
+
 async function formatServeResult(
   env: ServeEnvelope,
+  before: SceneMark,
   description?: string
 ): Promise<ToolResult> {
   const combined = [env.stdout, env.stderr].filter(Boolean).join("\n");
   const filtered = filterBuildOutput(combined);
+  const warnings = await sidecarWarnings(before);
   if (env.ok) {
     let manifest = "";
     const mp = manifestPath();
@@ -112,7 +127,7 @@ async function formatServeResult(
       content: [
         {
           type: "text" as const,
-          text: `Script executed successfully.${description ? ` (${description})` : ""}\n\nOutput:\n${filtered || "(no output)"}${manifest}`,
+          text: `Script executed successfully.${description ? ` (${description})` : ""}\n\nOutput:\n${filtered || "(no output)"}${warnings}${manifest}`,
         },
       ],
     };
@@ -122,7 +137,7 @@ async function formatServeResult(
     content: [
       {
         type: "text" as const,
-        text: `Script failed.\n\n${filtered}${errorTail}`.trim() || "Unknown error",
+        text: (`Script failed.\n\n${filtered}${errorTail}`.trim() || "Unknown error") + warnings,
       },
     ],
   };
@@ -132,6 +147,7 @@ async function executeOneShot(
   scriptPath: string,
   timeoutMs: number,
   lockFd: number | undefined,
+  before: SceneMark,
   description?: string
 ): Promise<ToolResult> {
   const oc = await resolveOcctkit();
@@ -151,6 +167,7 @@ async function executeOneShot(
     const filteredStdout = filterBuildOutput(stdout || "");
     const filteredStderr = filterBuildOutput(stderr || "");
     const output = [filteredStdout, filteredStderr].filter(Boolean).join("\n").trim();
+    const warnings = await sidecarWarnings(before);
 
     let manifest = "";
     const mp = manifestPath();
@@ -163,7 +180,7 @@ async function executeOneShot(
       content: [
         {
           type: "text" as const,
-          text: `Script executed successfully.${description ? ` (${description})` : ""}\n\nOutput:\n${output || "(no output)"}${manifest}`,
+          text: `Script executed successfully.${description ? ` (${description})` : ""}\n\nOutput:\n${output || "(no output)"}${warnings}${manifest}`,
         },
       ],
     };
@@ -180,7 +197,7 @@ async function executeOneShot(
       content: [
         {
           type: "text" as const,
-          text: `Script failed.\n\n${output}`,
+          text: `Script failed.\n\n${output}${await sidecarWarnings(before)}`,
         },
       ],
     };

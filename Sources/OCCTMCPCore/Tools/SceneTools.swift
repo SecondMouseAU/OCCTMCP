@@ -180,7 +180,9 @@ public enum SceneTools {
                             roughness: body.roughness,
                             metallic: body.metallic
                         )
-                    })
+                    }
+                    // In the same write, so no reader sees a graph of a body that has no such id (#402).
+                ).withGraphs(madeFrom: bodyId, nowMadeFrom: newBodyId)
             }
         } catch {
             return .manifestFailure(error)
