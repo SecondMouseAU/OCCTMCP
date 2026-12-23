@@ -306,6 +306,25 @@ struct BooleanAndScriptSidecarTests {
         return scene
     }
 
+    @Test("provenance.json goes whole when the new scene has the same bodies, and the rest stays")
+    func sameBodiesLoseTheirProvenance() async throws {
+        let stage = ExecuteScriptStageTests()
+        let scene = try promotedScene(stage)
+        defer { stage.cleanUp(scene) }
+        let before = try Kept(reading: scene.dir.path)
+
+        let result = await stage.run(scene) { dir in
+            try stage.emit(["alpha", "beta", "gamma"], to: dir)
+            return 0
+        }
+
+        #expect(!result.isError, "\(result.text)")
+        // The records under beta and gamma are of bodies the script has made again.
+        var kept = before
+        kept.provenance = nil
+        #expect(try Kept(reading: scene.dir.path) == kept)
+    }
+
     @Test("a body another call adds after the swap keeps its records, provenance included")
     func bodyAddedAfterTheSwapKeepsItsRecords() async throws {
         let stage = ExecuteScriptStageTests()
