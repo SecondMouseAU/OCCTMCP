@@ -66,7 +66,8 @@ struct RenamedBodyGraphTests {
         let result = await rename(fixture, "beta", "delta")
 
         #expect(result.text == "Renamed \"beta\" → \"delta\".")
-        #expect(try fixture.store.requireScene().bodies.compactMap(\.id) == ["alpha", "delta", "gamma"])
+        let ids = try fixture.store.requireScene().bodies.compactMap(\.id)
+        #expect(ids == ["alpha", "delta", "gamma"])
         let got = try #require(try written(fixture))
         #expect((got as NSArray).isEqual(try Self.graphs("after")), "\(got)")
     }

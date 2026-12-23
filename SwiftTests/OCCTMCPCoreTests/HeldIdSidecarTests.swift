@@ -58,7 +58,9 @@ struct HeldIdSidecarTests {
         #expect(Self.notStillRenamed().count == 3)
     }
 
-    @Test("a drop leaves what the rule says for the scene there is by then", arguments: BooleanAndScriptSidecarTests.cases("held").indices)
+    @Test(
+        "a drop leaves what the rule says for the scene there is by then",
+        arguments: BooleanAndScriptSidecarTests.cases("held").indices)
     func heldIdsAreSpared(index: Int) async throws {
         let entry = BooleanAndScriptSidecarTests.cases("held")[index]
         let fixture = try RemovedBodySidecarTests.scene()
@@ -154,13 +156,16 @@ struct HeldIdSidecarTests {
         for (index, other) in order.enumerated() {
             let state = index < locked ? "afterRemovingBeta" : "before"
             let want = try #require(try RemovedBodySidecarTests.expected(state, other, in: rule))
-            #expect((try json(fixture, other) as AnyObject).isEqual(want), "\(other) is not \(state)")
+            let got = try json(fixture, other)
+            #expect((got as AnyObject).isEqual(want), "\(other) is not \(state)")
         }
     }
 
     // MARK: - rename_body
 
-    @Test("a rename moves nothing when the scene is no longer the one it left", arguments: notStillRenamed().indices)
+    @Test(
+        "a rename moves nothing when the scene is no longer the one it left",
+        arguments: notStillRenamed().indices)
     func renameMovesNothing(index: Int) async throws {
         let entry = Self.notStillRenamed()[index]
         let fixture = try RemovedBodySidecarTests.scene()
