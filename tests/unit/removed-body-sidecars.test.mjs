@@ -674,7 +674,8 @@ describe("the cleanup leaves the records of a body that holds the id again (#404
 
     it("still names a file it cannot read when it moves nothing", async () => {
       writeSidecars();
-      writeFileSync(path("zones"), "{ half");
+      // JSON, so that it is the reading of its records that refuses it, not the parse.
+      writeFileSync(path("zones"), "[]");
       const reply = await sidecars.renameSidecarRecords(bodyId, newBodyId);
       assert.match(reply, /^ Warning: failed to update zones\.json: /);
       assert.match(reply, refusal("zones"));
