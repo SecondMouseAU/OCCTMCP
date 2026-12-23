@@ -139,8 +139,8 @@ public actor ProvenanceStore {
     /// has the new id, so its source follows. A record already under `newBodyId` belongs to a body
     /// that is gone, since the rename is refused while the id is in use, and is replaced: the body
     /// has the record it had, or none. `stillRenamed` is asked under the lock, and nothing moves
-    /// when it answers false: the scene no longer has the body under the new id and the old id
-    /// free, so the records are no longer this rename's to move (SecondMouseAU/OCCTMCP#404). No-op
+    /// when it answers false: the scene holds the old id again, so the records under it are no
+    /// longer this rename's to move (SecondMouseAU/OCCTMCP#404). No-op
     /// when there is no sidecar. Throws `SidecarError.unreadable`, and writes nothing, when the
     /// sidecar cannot be read.
     public func rename(

@@ -19,6 +19,10 @@ struct HeldIdSidecarTests {
         ((try? RenamedBodySidecarTests.renaming())?["notStillRenamed"] as? [[String: Any]]) ?? []
     }
 
+    static func stillMoved() -> [[String: Any]] {
+        ((try? RenamedBodySidecarTests.renaming())?["stillMoved"] as? [[String: Any]]) ?? []
+    }
+
     /// Makes the scene hold the bodies `ids`, as another call left it before the cleanup ran.
     func setScene(_ fixture: Fixture, _ ids: [String]) throws {
         try fixture.store.write(
@@ -55,7 +59,8 @@ struct HeldIdSidecarTests {
     @Test("the rule has cases")
     func theCasesAreThere() {
         #expect(BooleanAndScriptSidecarTests.cases("held").count == 4)
-        #expect(Self.notStillRenamed().count == 3)
+        #expect(Self.notStillRenamed().count == 2)
+        #expect(Self.stillMoved().count == 2)
     }
 
     @Test(
@@ -177,6 +182,26 @@ struct HeldIdSidecarTests {
 
         #expect(warning.isEmpty, "\(warning)")
         #expect(try bytes(fixture) == before, "\(entry["what"] ?? "")")
+    }
+
+    @Test(
+        "a rename moves the records all the same when the scene has not the old id",
+        arguments: stillMoved().indices)
+    func renameStillMoves(index: Int) async throws {
+        let entry = Self.stillMoved()[index]
+        let renaming = try RenamedBodySidecarTests.renaming()
+        let fixture = try RemovedBodySidecarTests.scene()
+        defer { fixture.remove() }
+        try setScene(fixture, try #require(entry["scene"] as? [String]))
+
+        let warning = await rename(fixture)
+
+        #expect(warning.isEmpty, "\(warning)")
+        for sidecar in RemovedBodySidecar.allCases {
+            let want = try RenamedBodySidecarTests.after(sidecar, in: renaming)
+            let got = try json(fixture, sidecar)
+            #expect((got as AnyObject).isEqual(want), "\(sidecar): \(entry["what"] ?? "")")
+        }
     }
 
     @Test("a rename that moves nothing still names a file it cannot read")

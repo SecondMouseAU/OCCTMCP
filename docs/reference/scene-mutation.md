@@ -63,8 +63,10 @@ body under the id that was just freed, with records of its own, before the clean
 therefore reads the manifest again once it holds each file's lock, and leaves the records of an id
 the scene has by then: they are that body's
 ([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)). What is left over is the other order:
-when the cleanup runs after the new body is in the manifest and before that body's own records are
-written, what the removed body left stays under the id, and is stale, not lost.
+when the cleanup runs after the new body is in the manifest, what the removed body left stays under
+the id and reads as the new body's, until a tool writes that body's own records over it
+(`segment_mesh_zones` replaces a body's zones) or the body is removed. Nothing of a body that is in
+the scene is lost.
 A file of the body that stayed is named after the confirmation, before these warnings, in both servers, as
 `Could not remove ../x.brep, a file of a removed body: it is not inside the scene directory, so it was left
 alone.` or with the system's reason, such as `Permission denied`
@@ -163,13 +165,13 @@ that is there and cannot be read is left as it is, byte for byte, the other file
 same, and the text ends `Warning: failed to update <name>.json: ...` for each file that was not. A
 rename that is refused changes none of them, and no graph.
 
-The sidecars are changed after the manifest's lock is let go, so each file is changed only while the
-scene, read again under that file's lock, still has the new id and not the old one
-([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)). If another call has by then added a
-body under the old id, or removed or renamed the body again, the records under either id may be
-another body's, and the file is left as it is. One window is left: a record another call writes for
-the new id after the manifest has it and before the file is changed is taken for one a gone body
-left, and dropped.
+The sidecars are changed after the manifest's lock is let go, so each file is left as it is when the
+scene, read again under that file's lock, holds the old id again
+([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)): another call has added a body under
+it, and the records under it may be that body's. A body that has been renamed again or removed by
+then still has its records moved to the new id, where the cleanup of that later call finds them. One
+window is left: a record another call writes for the new id after the manifest has it and before the
+file is changed is taken for one a gone body left, and dropped.
 
 What a rename does not move: a `selectionId` the caller holds (`sel:<old>#face[0]`) still goes stale,
 as it did, and the Swift server keeps the body's topology history under the new id; a body that

@@ -306,6 +306,45 @@ struct BooleanAndScriptSidecarTests {
         return scene
     }
 
+    @Test("a body another call adds after the swap keeps its records, provenance included")
+    func bodyAddedAfterTheSwapKeepsItsRecords() async throws {
+        let stage = ExecuteScriptStageTests()
+        let scene = try promotedScene(stage)
+        defer { stage.cleanUp(scene) }
+        let store = ManifestStore(path: scene.dir.appendingPathComponent("manifest.json").path)
+        let lock = scene.dir.appendingPathComponent("provenance.lock").path
+
+        let call = try await SidecarLockTests().holdingLock(lock) {
+            // Its wait for the lock blocks a thread, so it gets one of its own.
+            let call = Task(executorPreference: SingleThreadExecutor()) {
+                await stage.run(scene) { dir in
+                    try stage.emit(["delta"], to: dir)
+                    return 0
+                }
+            }
+            // The swap is made, and the promotion waits for provenance.lock.
+            for _ in 0..<1000 {
+                if (try? store.read())?.bodies.compactMap(\.id) == ["delta"] { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let promoted = try store.requireScene()
+            #expect(promoted.bodies.compactMap(\.id) == ["delta"])
+            // Another call adds a body under an id the old scene had.
+            try store.write(
+                promoted.replacing(
+                    bodies: promoted.bodies + [BodyDescriptor(id: "gamma", file: "late.brep")]))
+            return call
+        }
+
+        let result = await call.value
+        #expect(!result.isError, "\(result.text)")
+        let kept = Kept(rule: [
+            "provenance": ["gamma"], "zones": ["zone:gamma#0"], "dimensions": ["dim_gamma"],
+            "primitives": ["wp_sketch", "pts"],
+        ])
+        #expect(try Kept(reading: scene.dir.path) == kept)
+    }
+
     @Test(
         "a script's promotion deletes provenance.json and drops what the bodies the new scene lacks left",
         arguments: cases("replacing").indices)

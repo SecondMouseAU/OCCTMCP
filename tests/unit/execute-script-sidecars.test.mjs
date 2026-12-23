@@ -12,7 +12,9 @@
  * A fake "occtkit" at the front of PATH stands in for the real one, as `run <script>` and as
  * `run --serve`. It does what the first line of the script says, `// run: <json>`: with `bodies` it
  * writes a manifest of those bodies, as `ScriptContext.emit` does, and with `fail` it fails after
- * that. A script without the line, such as the one that builds the workspace, writes nothing.
+ * that. With `wait` it first writes `started` in the scene directory and waits for `release` there,
+ * so a test can change the scene during the run. A script without the line, such as the one that
+ * builds the workspace, writes nothing.
  *
  * Run with:  node --test tests/unit/
  */
@@ -22,21 +24,30 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { useAccountHome } from "./helpers/account-home.mjs";
+import { holdLock } from "./helpers/manifest-lock.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/removed-body-sidecars.json", import.meta.url), "utf-8"));
 const NAMES = ["provenance", "zones", "annotations"];
 
 const FAKE_OCCTKIT_SOURCE = `#!/usr/bin/env node
-const { readFileSync, renameSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 
-function run(scriptPath) {
+async function run(scriptPath) {
   const line = readFileSync(scriptPath, "utf-8").match(/^\\/\\/ run: (.*)$/m);
   const plan = line ? JSON.parse(line[1]) : {};
+  const scene = process.env.OCCTSWIFT_OUTPUT_DIR;
+  if (plan.wait) {
+    writeFileSync(join(scene, "started"), "");
+    for (let waited = 0; !existsSync(join(scene, "release")); waited += 10) {
+      if (waited > 20000) process.exit(9);
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  }
   if (plan.bodies) {
-    const scene = process.env.OCCTSWIFT_OUTPUT_DIR;
     const manifest = {
       version: 1,
       timestamp: new Date().toISOString(),
@@ -51,14 +62,18 @@ function run(scriptPath) {
 
 const [, argument] = process.argv.slice(2);
 if (argument === "--serve") {
+  let queue = Promise.resolve(); // the real loop takes one request at a time
   createInterface({ input: process.stdin }).on("line", (line) => {
-    process.stdout.write(JSON.stringify(run(JSON.parse(line).args[0])) + "\\n");
+    queue = queue.then(async () => {
+      process.stdout.write(JSON.stringify(await run(JSON.parse(line).args[0])) + "\\n");
+    });
   });
 } else {
-  const result = run(argument);
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
-  process.exitCode = result.exit;
+  run(argument).then((result) => {
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    process.exitCode = result.exit;
+  });
 }
 `;
 
@@ -67,6 +82,15 @@ let scene;
 let restoreAccountHome;
 let executeScript;
 let serveModule;
+let sceneTools;
+
+async function until(condition, what) {
+  for (let waited = 0; waited < 20_000; waited += 20) {
+    if (condition()) return;
+    await sleep(20);
+  }
+  assert.fail(`never saw ${what}`);
+}
 
 const saved = {};
 function setEnv(name, value) {
@@ -128,6 +152,7 @@ before(async () => {
   restoreAccountHome = useAccountHome(accountHome);
   ({ executeScript } = await import("../../dist/tools.js"));
   serveModule = await import("../../dist/occtkit-serve.js");
+  sceneTools = await import("../../dist/scene-tools.js");
 });
 
 beforeEach(() => {
@@ -247,6 +272,31 @@ for (const mode of ["serve", "one-shot"]) {
         }
       });
     }
+
+    it("takes a manifest a tool of this server wrote during a run that wrote none for the tool's", async () => {
+      writeSidecars();
+      const run = executeScript(script({ wait: true }));
+      await until(() => existsSync(join(scene, "started")), "the run start");
+      assert.equal(text(await sceneTools.renameBody("gamma", "omega")), 'Renamed "gamma" → "omega".');
+      writeFileSync(join(scene, "release"), "");
+      assert.match(text(await run), /^Script executed successfully\./);
+      // provenance.json is there, with the record the rename moved: the run replaced no scene.
+      assert.deepEqual(Object.keys(read("provenance")).sort(), ["alpha-mirror", "beta", "omega"]);
+      assert.equal(read("zones").zones.length, fixture.before.zones.zones.length);
+    });
+
+    it("keeps the records of a body another call adds after the run, provenance included (#404)", async () => {
+      writeSidecars();
+      const release = await holdLock(join(scene, "provenance.lock"));
+      const run = executeScript(script({ bodies: ["delta"] }));
+      await until(() => ids().join() === "delta", "the run's manifest");
+      // Long enough for the server to have read the run's manifest and be waiting for the lock.
+      await sleep(500);
+      writeScene(["delta", "gamma"]);
+      await release();
+      assert.match(text(await run), /^Script executed successfully\./);
+      assertKept({ provenance: ["gamma"], zones: ["zone:gamma#0"], dimensions: ["dim_gamma"], primitives: ["wp_sketch", "pts"] });
+    });
 
     it("lists a file it could not clean after a script that failed, too", async () => {
       writeSidecars();

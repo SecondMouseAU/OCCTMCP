@@ -26,8 +26,7 @@
  * The scene can change between the manifest's lock and a sidecar's: a body can be added under an id
  * that was just freed, with records of its own. So each change reads the manifest again once it holds
  * the sidecar's lock (`heldIds`), and leaves the records of an id the scene holds by then: they are
- * that body's (#404). A rename moves a file's records only while the scene still has the new id and
- * not the old one.
+ * that body's (#404). A rename moves a file's records unless the scene holds the old id again by then.
  *
  * What counts as a file that cannot be read is what the Swift server's decoders refuse, as far as
  * the shape of each record goes: the fields a record must have, and their types (`checkRecord`).
@@ -38,7 +37,7 @@
 
 import { existsSync, readFileSync, rmSync, statSync } from "fs";
 import { join } from "path";
-import { lockManifest, replaceFile, SceneRefusal } from "./manifest-store.js";
+import { lastManifestWritten, lockManifest, replaceFile, SceneRefusal } from "./manifest-store.js";
 import { idKey, sameId } from "./names.js";
 import { manifestPath, outputDir } from "./paths.js";
 
@@ -453,9 +452,10 @@ export async function dropSidecarRecords(bodyIds: readonly string[] | undefined)
 
 /**
  * Moves the records of the body `bodyId` to its new id `newBodyId` in the three sidecars of the
- * scene directory, which is what `rename_body` does once the manifest has the new id. A file is
- * changed only while the scene, read under that file's lock, still has `newBodyId` and not `bodyId`:
- * after that the records under either id may be another body's (#404).
+ * scene directory, which is what `rename_body` does once the manifest has the new id. A file is left
+ * as it is when the scene, read under that file's lock, holds `bodyId` again: the records under it may
+ * be the new holder's (#404). A body that has been renamed again or removed by then still has its
+ * records moved to `newBodyId`, where the cleanup of that later call finds them.
  *
  * Answers one warning, ready to end the tool's reply, for each file that could not be changed.
  */
@@ -463,7 +463,7 @@ export async function renameSidecarRecords(bodyId: string, newBodyId: string): P
   return warnings(
     await changeSidecars("update", (sidecar, document, held) => {
       // Read as a drop of nothing reads it, so a file that cannot be read is named either way.
-      if (!isAnyOf(newBodyId, held) || isAnyOf(bodyId, held)) return sidecar.drop(document, [], held);
+      if (isAnyOf(bodyId, held)) return sidecar.drop(document, [], held);
       return sidecar.rename(document, bodyId, newBodyId);
     })
   );
@@ -496,8 +496,11 @@ export function markScene(): SceneMark {
  * dimensions of each body the scene had and no longer has go as after `remove_body`. Those of a body
  * the new scene has again stay. A run that wrote no manifest, or left none, changes nothing.
  *
- * The run can take minutes and holds no lock of the scene, so a manifest another call wrote
- * meanwhile, during a run that wrote none, is taken for the run's.
+ * The run can take minutes and holds no lock of the scene, so another call can write the manifest
+ * meanwhile. A manifest that is the one a tool of this server last wrote is not the run's, and nothing
+ * is changed for it. One another program wrote, during a run that wrote none, is taken for the run's.
+ * A body added after the run's manifest was read is not one the script made, and its provenance
+ * record stays (#404).
  *
  * Answers one sentence for each file that could not be changed, as the Swift server lists them under
  * `Warnings:`.
@@ -505,15 +508,23 @@ export function markScene(): SceneMark {
 export async function dropReplacedSceneRecords(before: SceneMark): Promise<string[]> {
   const after = markScene();
   if (after === undefined || (after.file === before?.file && after.raw === before.raw)) return [];
+  if (after.raw === lastManifestWritten()) return [];
   const now = bodyIdsIn(after.raw);
   if (now === undefined) return [];
   const had = (before && bodyIdsIn(before.raw)) ?? [];
   const gone = had.filter((id) => !isAnyOf(id, now));
 
   const [provenance, ...others] = SIDECARS;
-  const failures = await changeSidecars("clear", (sidecar, document) => sidecar.drop(document, undefined, []), [
-    provenance!,
-  ]);
+  const failures = await changeSidecars(
+    "clear",
+    (sidecar, document, held) =>
+      sidecar.drop(
+        document,
+        undefined,
+        held.filter((id) => !isAnyOf(id, now))
+      ),
+    [provenance!]
+  );
   if (gone.length > 0) {
     failures.push(
       ...(await changeSidecars("update", (sidecar, document, held) => sidecar.drop(document, gone, held), others))

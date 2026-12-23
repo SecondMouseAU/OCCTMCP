@@ -660,7 +660,16 @@ describe("the cleanup leaves the records of a body that holds the id again (#404
   }
 
   describe("rename_body", () => {
-    const { bodyId, newBodyId, after: renamed, notStillRenamed } = fixture.renaming;
+    const { bodyId, newBodyId, after: renamed, notStillRenamed, stillMoved } = fixture.renaming;
+
+    for (const { what, scene: bodyIds } of stillMoved) {
+      it(`moves the records all the same when ${what}`, async () => {
+        writeSidecars();
+        setScene(bodyIds);
+        assert.equal(await sidecars.renameSidecarRecords(bodyId, newBodyId), "");
+        for (const name of NAMES) assert.deepEqual(read(name), renamed[name], name);
+      });
+    }
 
     for (const { what, scene: bodyIds } of notStillRenamed) {
       it(`moves nothing when ${what}`, async () => {

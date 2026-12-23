@@ -108,8 +108,9 @@ Primitives stay. Each file is changed under its own lock, a file that is not the
 that cannot be read is left as it is and the run warns, under `Warnings:` (`Failed to update
 zones.json: ...`, `Failed to update annotations.json: ...`, `Failed to clear provenance.json: ...`). A failed run, and a run that wrote no manifest, change none of them. The zones and dimensions
 of a body that another call has added again under its id before the cleanup runs stay too, as after
-`remove_body` ([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)); `provenance.json` is
-deleted whole all the same, so a record a tool writes between the swap and that delete goes with it.
+`remove_body` ([#404](https://github.com/SecondMouseAU/OCCTMCP/issues/404)), and so does the
+`provenance.json` record of a body another call has added since the swap under an id the script did
+not make: the file then stays, with those records.
 A host that supplies its own `ScriptStagePromoter` promotes the run itself and owns its sidecars.
 
 The Node server runs the script in place (`occtkit run` writes the scene directory itself) and has no
@@ -121,8 +122,10 @@ deleted, and the zones and dimensions of each body the marked scene had and the 
 file under its own lock and never with `manifest.lock`, which is not held across the run. A run that
 wrote no manifest changes nothing. Two things differ from the Swift server. A run that replaced the
 scene and then failed is cleaned up after too, since the scene is already the one it wrote. And the
-run holds no lock of the scene, so a manifest another call wrote during a run that wrote none is taken
-for the run's, and `provenance.json` goes. A file that could not be cleaned is listed under
+run holds no lock of the scene, so another call can write the manifest during it. A manifest that is
+the one a tool of this server last wrote is that tool's, and nothing is changed for it; one that
+another program wrote (a Swift server on the same directory, `occtkit import`) during a run that wrote
+none is taken for the run's, and `provenance.json` goes. A file that could not be cleaned is listed under
 `Warnings:`, before the manifest, in the Swift server's words. The stage is removed
 afterwards. The SPM workspace is
 `~/.occtmcp-cache/workspace`, or the directory in `OCCTMCP_SCRIPT_WORKSPACE` when that is set. Cold

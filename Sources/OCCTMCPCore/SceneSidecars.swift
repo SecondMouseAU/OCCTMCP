@@ -21,7 +21,7 @@
 // between: a body can be added under an id that was just freed, with records of its own. Each change
 // therefore reads the manifest again once it holds the sidecar's lock (`heldIds`), and the records of
 // an id the scene holds by then are left: they are that body's (SecondMouseAU/OCCTMCP#404). A rename
-// moves a file's records only while the scene still has the new id and not the old one.
+// moves a file's records unless the scene holds the old id again by then.
 
 import Foundation
 
@@ -115,17 +115,17 @@ enum SceneSidecars {
     /// empty string when every file is clean. A file that is not there is not made, and no lock file
     /// is made for it. A record, zone or dimension already under `newBodyId` is of a body that is
     /// gone (the rename is refused while the id is in use) and is dropped first, so that the body
-    /// has the records it had, or none, and two zones do not share an id. A file is changed only
-    /// while the scene, read under that file's lock, still has `newBodyId` and not `bodyId`: after
-    /// that the records under either id may be another body's.
+    /// has the records it had, or none, and two zones do not share an id. A file is left as it is
+    /// when the scene, read under that file's lock, holds `bodyId` again: the records under it may
+    /// be the new holder's. A body that has been renamed again or removed by then still has its
+    /// records moved to `newBodyId`, where the cleanup of that later call finds them.
     static func renameRecords(
         from bodyId: String, to newBodyId: String, outputDir: String,
         zones: ZoneRegistry = .shared, provenance: ProvenanceStore = .shared
     ) async -> String {
         var warnings: [String] = []
         let stillRenamed: @Sendable () -> Bool = {
-            let held = heldIds(outputDir: outputDir)
-            return held.contains(newBodyId) && !held.contains(bodyId)
+            !heldIds(outputDir: outputDir).contains(bodyId)
         }
 
         do {

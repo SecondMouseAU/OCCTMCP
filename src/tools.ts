@@ -80,7 +80,8 @@ export async function executeScript(
             return await formatServeResult(env, before, description);
           } catch (err) {
             // A second run beside processes that would not end is what the lock is there to prevent.
-            if (err instanceof RunNotEnded) return notRun(err);
+            // The run may have written its manifest before it was given up on.
+            if (err instanceof RunNotEnded) return warned(notRun(err), await sidecarWarnings(before));
             const msg = err instanceof Error ? err.message : String(err);
             process.stderr.write(
               `[occtmcp] serve mode failed (${msg}); falling back to one-shot occtkit run\n`
@@ -106,6 +107,11 @@ export async function executeScript(
 async function sidecarWarnings(before: SceneMark): Promise<string> {
   const warnings = await dropReplacedSceneRecords(before);
   return warnings.length === 0 ? "" : `\n\nWarnings:\n${warnings.join("\n")}`;
+}
+
+/** `result` with `warnings` after its text. */
+function warned(result: ToolResult, warnings: string): ToolResult {
+  return { content: [{ type: "text" as const, text: result.content[0]!.text + warnings }] };
 }
 
 async function formatServeResult(
