@@ -425,7 +425,7 @@ struct IntegrationTests {
         // The centre pixel ray passes through the framing pivot (bbox centre),
         // which is interior to the solid, so it must hit a boundary face. Two
         // different camera presets give two distinct surface points.
-        func pick(id: Int, camera: String) throws -> String {
+        func pick(id: Int, camera: String, named: String? = nil) throws -> String {
             try harness.send(.init(
                 id: id, method: "tools/call",
                 params: .object([
@@ -438,7 +438,7 @@ struct IntegrationTests {
                             "width": .int(400),
                             "height": .int(300),
                         ]),
-                    ]),
+                    ].merging(named.map { ["id": .string($0)] } ?? [:]) { $1 }),
                 ])
             ))
             let resp = try harness.recv(timeout: 30)
@@ -490,6 +490,25 @@ struct IntegrationTests {
         // A non-zero span between two distinct surface points.
         let value = (dimParsed["value"] as? Double) ?? 0
         #expect(value > 0, "dimension between two picked points was \(value)")
+
+        // A point given an id of its own names no body, so the dimension says which body it is on
+        // (SecondMouseAU/OCCTMCP#399).
+        #expect(try pick(id: 53, camera: "top", named: "corner") == "corner")
+        try harness.send(.init(
+            id: 54, method: "tools/call",
+            params: .object([
+                "name": .string("add_dimension"),
+                "arguments": .object([
+                    "kind": .string("linear"),
+                    "id": .string("named_span"),
+                    "anchors": .object(["from": .string(front), "to": .string("corner")]),
+                ]),
+            ])
+        ))
+        expectToolOK(try harness.recv(timeout: 10))
+        let dimensions = AnnotationsStore(outputDir: scene).read().dimensions
+        #expect(dimensions.first { $0.id == "pick_span" }?.anchorBodies == nil)
+        #expect(dimensions.first { $0.id == "named_span" }?.anchorBodies == ["to": "box"])
     }
 
     // Inputs removed and the result under `a`'s id: a kept input is unchanged and records nothing

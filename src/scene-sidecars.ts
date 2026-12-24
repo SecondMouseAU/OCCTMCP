@@ -13,7 +13,8 @@
  *   moves the record to the new id, and the records made from the body now say the new id.
  * - `zones.json`: every zone of the body; `clear_scene` empties the list. A rename gives the zones the
  *   new `bodyId`, and the new `zoneId` where it is the one a segmentation mints, `zone:<id>#<index>`.
- * - `annotations.json`: every dimension with an anchor on the body (`sel:<id>#...`, `pick:<id>#...`);
+ * - `annotations.json`: every dimension with an anchor on the body (`sel:<id>#...`, `pick:<id>#...`, or
+ *   a point of another id that the dimension's `anchorBodies` puts on the body);
  *   `clear_scene` drops every dimension. A rename writes the new id into those anchors. Primitives
  *   belong to no body and stay: `remove_scene_annotation` removes them.
  *
@@ -203,8 +204,32 @@ function zoneRecords(document: unknown): { sidecar: Json; zones: Json[] } {
   return { sidecar, zones };
 }
 
+/** A dimension of `annotations.json`, with its anchors and the bodies its `anchorBodies` gives them, by role. */
+type Dimension = { record: Json; anchors: Json; bodies: Json };
+
+/**
+ * Whether the anchor of `role` is on any of the bodies `ids`: by its `anchorBodies` entry when it has
+ * one, which says where the anchor is whatever its id reads as, and by its id otherwise.
+ */
+function anchorIsOn({ anchors, bodies }: Dimension, role: string, ids: readonly string[]): boolean {
+  const body = Object.hasOwn(bodies, role) ? bodies[role] : undefined;
+  if (typeof body === "string") return isAnyOf(body, ids);
+  return ids.some((id) => anchorNamesBody(anchors[role] as string, id));
+}
+
+/** Whether an anchor of `dimension` is on any of the bodies `ids`. */
+function isOn(dimension: Dimension, ids: readonly string[]): boolean {
+  return Object.keys(dimension.anchors).some((role) => anchorIsOn(dimension, role, ids));
+}
+
+/** Whether `dimension` has an anchor and each one is on a body of `ids`. */
+function isWhollyOn(dimension: Dimension, ids: readonly string[]): boolean {
+  const roles = Object.keys(dimension.anchors);
+  return roles.length > 0 && roles.every((role) => anchorIsOn(dimension, role, ids));
+}
+
 /** The dimensions of `annotations.json`, each checked, with their anchors, and the document that holds them. */
-function dimensionRecords(document: unknown): { sidecar: Json; dimensions: { record: Json; anchors: Json }[] } {
+function dimensionRecords(document: unknown): { sidecar: Json; dimensions: Dimension[] } {
   const sidecar = objectOf(document);
   checkRecord(sidecar, "it", { version: "integer", dimensions: "array", primitives: "array" });
   const dimensions = (sidecar.dimensions as unknown[]).map((dimension) => {
@@ -215,12 +240,18 @@ function dimensionRecords(document: unknown): { sidecar: Json; dimensions: { rec
       value: ["number", OPTIONAL],
       label: ["string", OPTIONAL],
       anchorPoints: ["array", OPTIONAL],
+      anchorBodies: ["object", OPTIONAL],
     });
     const anchors = record.anchors as Json;
     if (!Object.values(anchors).every((anchor) => typeof anchor === "string")) {
       throw new Unreadable("a dimension has an anchor that is not a string");
     }
-    return { record, anchors };
+    // The body of an anchor whose id does not name it, by role (#399). Absent from most dimensions.
+    const bodies = (record.anchorBodies ?? {}) as Json;
+    if (!Object.values(bodies).every((body) => typeof body === "string")) {
+      throw new Unreadable("a dimension has an anchor body that is not a string");
+    }
+    return { record, anchors, bodies };
   });
   return { sidecar, dimensions };
 }
@@ -292,25 +323,27 @@ const SIDECARS: Sidecar[] = [
     deletedWhenCleared: () => false,
     drop(document, bodyIds, held) {
       const { sidecar, dimensions } = dimensionRecords(document);
-      const names = (anchor: unknown, ids: readonly string[]) => ids.some((id) => anchorNamesBody(anchor as string, id));
       const gone = bodyIds?.filter((id) => !isAnyOf(id, held));
-      const kept = dimensions.filter(({ anchors }) => {
-        const all = Object.values(anchors);
-        // With no list, every dimension goes but one that is wholly on bodies the scene has.
-        if (gone === undefined) return all.length > 0 && all.every((anchor) => names(anchor, held));
-        return !all.some((anchor) => names(anchor, gone));
-      });
+      // With no list, every dimension goes but one that is wholly on bodies the scene has.
+      const kept = dimensions.filter((dimension) =>
+        gone === undefined ? isWhollyOn(dimension, held) : !isOn(dimension, gone)
+      );
       sidecar.dimensions = kept.map(({ record }) => record);
       return kept.length !== dimensions.length;
     },
     rename(document, from, to) {
       const { sidecar, dimensions } = dimensionRecords(document);
-      const kept = dimensions.filter(
-        ({ anchors }) => !Object.values(anchors).some((anchor) => anchorNamesBody(anchor as string, to))
-      );
+      const kept = dimensions.filter((dimension) => !isOn(dimension, [to]));
       let changed = kept.length !== dimensions.length;
-      for (const { anchors } of kept) {
+      for (const { anchors, bodies } of kept) {
         for (const [role, anchor] of Object.entries(anchors)) {
+          // An anchor with an entry has the entry renamed and keeps its id, which is a name and no more.
+          if (Object.hasOwn(bodies, role)) {
+            if (!sameId(bodies[role] as string, from)) continue;
+            bodies[role] = to;
+            changed = true;
+            continue;
+          }
           const renamed = renamedAnchor(anchor as string, from, to);
           if (renamed === undefined) continue;
           anchors[role] = renamed;

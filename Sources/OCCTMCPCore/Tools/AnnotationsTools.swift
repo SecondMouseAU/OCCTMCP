@@ -42,6 +42,25 @@ public enum AnnotationsTools {
         }
     }
 
+    /// The body of each of `anchors` that is a picked point whose id does not name it, by role.
+    ///
+    /// Nil when there is none. A point picked without an id is `pick:<bodyId>#<tag>` and needs no
+    /// entry; one `pick_surface_point` was given an id for names no body, and one whose body has
+    /// been renamed since names the old id, so the dimension says which body it is on
+    /// (SecondMouseAU/OCCTMCP#399).
+    private static func pickedBodies(
+        of anchors: [String: String], in registry: SelectionRegistry
+    ) async -> [String: String]? {
+        var bodies: [String: String] = [:]
+        for (role, selectionId) in anchors {
+            guard let bodyId = await registry.pointBody(for: selectionId),
+                !SceneSidecars.anchor(selectionId, names: bodyId)
+            else { continue }
+            bodies[role] = bodyId
+        }
+        return bodies.isEmpty ? nil : bodies
+    }
+
     // MARK: - add_dimension
 
     public enum DimensionKind: String { case linear, angular, radial }
@@ -92,7 +111,8 @@ public enum AnnotationsTools {
             let dimension = DimensionAnnotation(
                 id: dimId, kind: "linear",
                 anchors: ["from": fromId, "to": toId],
-                value: value, label: label, anchorPoints: points
+                value: value, label: label, anchorPoints: points,
+                anchorBodies: await pickedBodies(of: ["from": fromId, "to": toId], in: registry)
             )
             if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(
@@ -128,7 +148,9 @@ public enum AnnotationsTools {
             let dimension = DimensionAnnotation(
                 id: dimId, kind: "angular",
                 anchors: ["armA": armA, "apex": apex, "armB": armB],
-                value: degrees, label: label, anchorPoints: points
+                value: degrees, label: label, anchorPoints: points,
+                anchorBodies: await pickedBodies(
+                    of: ["armA": armA, "apex": apex, "armB": armB], in: registry)
             )
             if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(
@@ -171,7 +193,8 @@ public enum AnnotationsTools {
             let dimension = DimensionAnnotation(
                 id: dimId, kind: "radial",
                 anchors: ["circularEdge": edgeId],
-                value: value, label: label, anchorPoints: points
+                value: value, label: label, anchorPoints: points,
+                anchorBodies: await pickedBodies(of: ["circularEdge": edgeId], in: registry)
             )
             if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(

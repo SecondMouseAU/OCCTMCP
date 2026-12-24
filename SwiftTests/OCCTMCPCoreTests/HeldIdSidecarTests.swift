@@ -58,7 +58,7 @@ struct HeldIdSidecarTests {
 
     @Test("the rule has cases")
     func theCasesAreThere() {
-        #expect(BooleanAndScriptSidecarTests.cases("held").count == 4)
+        #expect(BooleanAndScriptSidecarTests.cases("held").count == 5)
         #expect(Self.notStillRenamed().count == 2)
         #expect(Self.stillMoved().count == 2)
     }

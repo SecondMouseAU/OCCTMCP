@@ -288,6 +288,12 @@ public actor SelectionRegistry {
     public static var shared: SelectionRegistry { scope.current }
 
     private var snapshots: [String: AnchorSnapshot] = [:]
+    /// selectionId → the body a picked point is on (SecondMouseAU/OCCTMCP#399).
+    ///
+    /// The id of a point is `pick:<bodyId>#<tag>` unless the caller chose it, and a chosen id names
+    /// no body. `add_dimension` writes this into the dimension, so that the dimension goes and is
+    /// renamed with the body.
+    private var pointBodies: [String: String] = [:]
     /// selectionId → the recorded anchor, `uid` (#182) included: there is
     /// no separate GraphUID table any more. A `TopologyAnchor`'s uid is
     /// just one more field on the same value already keyed by
@@ -311,6 +317,7 @@ public actor SelectionRegistry {
         let id = anchor.selectionId
         anchors[id] = anchor
         snapshots[id] = snapshot
+        pointBodies[id] = nil
     }
 
     /// Record a snapshot under an arbitrary selectionId that isn't a
@@ -320,8 +327,28 @@ public actor SelectionRegistry {
     /// There's no `TopologyAnchor` for a free point,
     /// so only the snapshot is stored; `add_dimension` resolves anchors via
     /// `snapshot(for:)`, so the picked point composes as a dimension anchor.
-    public func recordPointSnapshot(selectionId: String, snapshot: AnchorSnapshot) {
+    ///
+    /// `bodyId` is the body the point was picked on, kept for `pointBody(for:)`.
+    public func recordPointSnapshot(
+        selectionId: String, snapshot: AnchorSnapshot, bodyId: String? = nil
+    ) {
         snapshots[selectionId] = snapshot
+        pointBodies[selectionId] = bodyId
+    }
+
+    /// The body the point `selectionId` was picked on, or nil when it is not a picked point.
+    public func pointBody(for selectionId: String) -> String? {
+        pointBodies[selectionId]
+    }
+
+    /// Says that the body `bodyId` is now `newBodyId`, for the points picked on it.
+    ///
+    /// A point's own id is not changed: `pick:<bodyId>#<tag>` still names the old id, as a selection
+    /// of a renamed body does.
+    public func renamePointBody(from bodyId: String, to newBodyId: String) {
+        for (selectionId, body) in pointBodies where body == bodyId {
+            pointBodies[selectionId] = newBodyId
+        }
     }
 
     public func anchor(for selectionId: String) -> TopologyAnchor? {
@@ -380,6 +407,7 @@ public actor SelectionRegistry {
         let cleared = totalEntryCount
         snapshots.removeAll()
         anchors.removeAll()
+        pointBodies.removeAll()
         return cleared
     }
 
