@@ -825,6 +825,14 @@ describe("a dimension on a named picked point follows the body its anchorBodies 
     assert.deepEqual(dimensions(), [misnamed("delta")]);
   });
 
+  it("keeps the id of an anchor that has an entry, even one that names the renamed body", async () => {
+    const both = (body) => named({ to: body }, { from: "sel:gamma#vertex[0]", to: "pick:beta#1a2b3c4d" });
+    setScene(["gamma", "delta"]);
+    write(both("beta"));
+    assert.equal(await sidecars.renameSidecarRecords("beta", "delta"), "");
+    assert.deepEqual(dimensions(), [both("delta")]);
+  });
+
   it("goes by the entry, not by what the anchor's id reads as, in a clear", async () => {
     setScene(["gamma", "alpha"]);
     write(misnamed("beta"));

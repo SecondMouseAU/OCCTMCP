@@ -219,6 +219,13 @@ struct DimensionAnchorBodyTests {
         let again = try #require(late.renamed(from: "delta", to: "epsilon"))
         #expect(again.anchors == late.anchors)
         #expect(again.anchorBodies == ["to": "epsilon"])
+        // An id that names the body its entry names is kept all the same: the entry is what moves.
+        let both = DimensionAnnotation(
+            id: "d", kind: "linear", anchors: ["to": "pick:beta#1a2b3c4d"],
+            anchorBodies: ["to": "beta"])
+        let moved = try #require(both.renamed(from: "beta", to: "delta"))
+        #expect(moved.anchors == both.anchors)
+        #expect(moved.anchorBodies == ["to": "delta"])
     }
 
     @Test("a point named as a selection of another body is on the body it was picked on")
