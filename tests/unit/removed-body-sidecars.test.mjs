@@ -795,10 +795,53 @@ describe("a dimension on a named picked point follows the body its anchorBodies 
     assert.deepEqual(dimensions(), []);
   });
 
-  it("still drops by an entry for a role the dimension has no anchor for", async () => {
-    setScene(["alpha", "gamma"]);
+  it("takes no notice of an entry for a role the dimension has no anchor for", async () => {
+    setScene(["alpha", "gamma", "delta"]);
     write(named({ apex: "beta" }));
     assert.equal(await sidecars.dropSidecarRecords(["beta"]), "");
+    assert.equal(await sidecars.renameSidecarRecords("beta", "delta"), "");
+    assert.deepEqual(dimensions(), [named({ apex: "beta" })]);
+  });
+
+  // A point picked on `beta` under an id that reads as a point of `alpha`: the entry says where it is.
+  const misnamed = (body) => named({ to: body }, { from: "sel:gamma#vertex[0]", to: "pick:alpha#mine" });
+
+  it("goes by the entry, not by what the anchor's id reads as, when a body is dropped", async () => {
+    setScene(["gamma"]);
+    write(misnamed("beta"));
+    assert.equal(await sidecars.dropSidecarRecords(["alpha"]), "");
+    assert.deepEqual(dimensions(), [misnamed("beta")]);
+    assert.equal(await sidecars.dropSidecarRecords(["beta"]), "");
+    assert.deepEqual(dimensions(), []);
+  });
+
+  it("goes by the entry, not by what the anchor's id reads as, when a body is renamed", async () => {
+    setScene(["gamma", "delta"]);
+    write(misnamed("beta"));
+    assert.equal(await sidecars.renameSidecarRecords("alpha", "delta"), "");
+    assert.deepEqual(dimensions(), [misnamed("beta")]);
+    // The id is a name and no more: it is kept, and the entry is what changes.
+    assert.equal(await sidecars.renameSidecarRecords("beta", "delta"), "");
+    assert.deepEqual(dimensions(), [misnamed("delta")]);
+  });
+
+  it("goes by the entry, not by what the anchor's id reads as, in a clear", async () => {
+    setScene(["gamma", "alpha"]);
+    write(misnamed("beta"));
+    assert.equal(await sidecars.dropSidecarRecords(undefined), "");
+    assert.deepEqual(dimensions(), []);
+  });
+
+  it("does not take an entry called after something every object has for one", async () => {
+    setScene(["gamma", "delta"]);
+    const inherited = (body) => ({ id: "dim_named", kind: "linear", anchors: { constructor: `sel:${body}#body` } });
+    write(inherited("beta"));
+    assert.equal(await sidecars.renameSidecarRecords("beta", "delta"), "");
+    assert.deepEqual(dimensions(), [inherited("delta")]);
+    assert.equal(await sidecars.dropSidecarRecords(["delta"]), "");
+    assert.deepEqual(dimensions(), [inherited("delta")]);
+    setScene(["gamma"]);
+    assert.equal(await sidecars.dropSidecarRecords(["delta"]), "");
     assert.deepEqual(dimensions(), []);
   });
 

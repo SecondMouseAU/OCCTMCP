@@ -43,7 +43,7 @@ Compute a linear, angular, or radial dimension from `selectionId` anchors and pe
 
 **Returns** — Confirmation with the assigned `id` and the persisted dimension record, or an error if an anchor `selectionId` cannot be resolved.
 
-**Notes**: A dimension belongs to the bodies its anchors name (`sel:<bodyId>#...`, or a point picked on a body, `pick:<bodyId>#...`) and to the bodies its `anchorBodies` names, and follows them:
+**Notes**: A dimension belongs to the bodies its anchors name (`sel:<bodyId>#...`, or a point picked on a body, `pick:<bodyId>#...`) or, for an anchor with an entry in its `anchorBodies`, the body the entry names, and follows them:
 
 - [`remove_body`](scene-mutation.md#remove_body) drops every dimension with an anchor on the body, and [`clear_scene`](scene-mutation.md#clear_scene) drops all of them ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393), [#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)). So do [`boolean_op`](construction.md#boolean_op) with `removeInputs` (for an input whose id the result does not take) and the promotion of an [`execute_script`](core.md#execute_script) run (for a body the new scene lacks) ([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399)).
 - [`rename_body`](scene-mutation.md#rename_body) writes the new id into every such anchor, so `sel:<old>#face[0]` becomes `sel:<new>#face[0]` ([#400](https://github.com/SecondMouseAU/OCCTMCP/issues/400)).
@@ -57,11 +57,12 @@ Compute a linear, angular, or radial dimension from `selectionId` anchors and pe
   "anchorBodies": { "to": "cyl" }, "value": 12.5 }
 ```
 
-The dimension is then on that body as well, and everything above holds for it: it goes with the body, and `rename_body` writes the new id into the entry. The field is optional and is written only for such a point; a dimension whose anchors all name their body has none, and the file's `version` stays 1. Three things to know:
+An entry says where its anchor is, whatever the anchor's id reads as, so the dimension is on that body and everything above holds for it: it goes with the body, and `rename_body` writes the new id into the entry and leaves the anchor's id, which is a name and no more. The field is optional and is written only for such a point; a dimension whose anchors all name their body has none, and the file's `version` stays 1. Three things to know:
 
 - A dimension written before the field existed has no entry, and a named point in it is still on no body.
 - A program that reads `annotations.json` into a fixed type and writes it back drops the field, and the dimension is then on no body again. A Swift server older than this one does that on its next annotation write. The Node server keeps fields it does not know.
-- An id that reads as a selection or point of another body (`pick:other#mine`, given to a point picked on `cyl`) puts the dimension on both bodies.
+- The entry is also written for a point whose id names another body than the one it is on: an id of your own that reads that way (`pick:other#mine`, given to a point picked on `cyl`), or a point picked before its body was renamed, whose id still says the old name. The dimension is on the body the entry names, not the one the id reads as.
+- An entry for a role the dimension has no anchor for means nothing and is left as it is.
 
 **Example**
 

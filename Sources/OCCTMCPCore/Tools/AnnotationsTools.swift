@@ -45,8 +45,9 @@ public enum AnnotationsTools {
     /// The body of each of `anchors` that is a picked point whose id does not name it, by role.
     ///
     /// Nil when there is none. A point picked without an id is `pick:<bodyId>#<tag>` and needs no
-    /// entry; one `pick_surface_point` was given an id for names no body, so the dimension says
-    /// which body it is on (SecondMouseAU/OCCTMCP#399).
+    /// entry; one `pick_surface_point` was given an id for names no body, and one whose body has
+    /// been renamed since names the old id, so the dimension says which body it is on
+    /// (SecondMouseAU/OCCTMCP#399).
     private static func pickedBodies(
         of anchors: [String: String], in registry: SelectionRegistry
     ) async -> [String: String]? {
@@ -148,7 +149,8 @@ public enum AnnotationsTools {
                 id: dimId, kind: "angular",
                 anchors: ["armA": armA, "apex": apex, "armB": armB],
                 value: degrees, label: label, anchorPoints: points,
-                anchorBodies: await pickedBodies(of: ["armA": armA, "apex": apex, "armB": armB], in: registry)
+                anchorBodies: await pickedBodies(
+                    of: ["armA": armA, "apex": apex, "armB": armB], in: registry)
             )
             if let failure = save(dimension, in: sidecar) { return failure }
             return IntrospectionTools.encode(

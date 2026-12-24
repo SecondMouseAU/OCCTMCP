@@ -207,25 +207,25 @@ function zoneRecords(document: unknown): { sidecar: Json; zones: Json[] } {
 /** A dimension of `annotations.json`, with its anchors and the bodies its `anchorBodies` gives them, by role. */
 type Dimension = { record: Json; anchors: Json; bodies: Json };
 
-/** Whether an anchor of `dimension` is on any of the bodies `ids`, by its id or by `anchorBodies`. */
-function isOn({ anchors, bodies }: Dimension, ids: readonly string[]): boolean {
-  return (
-    Object.values(anchors).some((anchor) => ids.some((id) => anchorNamesBody(anchor as string, id))) ||
-    Object.values(bodies).some((body) => isAnyOf(body as string, ids))
-  );
+/**
+ * Whether the anchor of `role` is on any of the bodies `ids`: by its `anchorBodies` entry when it has
+ * one, which says where the anchor is whatever its id reads as, and by its id otherwise.
+ */
+function anchorIsOn({ anchors, bodies }: Dimension, role: string, ids: readonly string[]): boolean {
+  const body = Object.hasOwn(bodies, role) ? bodies[role] : undefined;
+  if (typeof body === "string") return isAnyOf(body, ids);
+  return ids.some((id) => anchorNamesBody(anchors[role] as string, id));
+}
+
+/** Whether an anchor of `dimension` is on any of the bodies `ids`. */
+function isOn(dimension: Dimension, ids: readonly string[]): boolean {
+  return Object.keys(dimension.anchors).some((role) => anchorIsOn(dimension, role, ids));
 }
 
 /** Whether `dimension` has an anchor and each one is on a body of `ids`. */
-function isWhollyOn({ anchors, bodies }: Dimension, ids: readonly string[]): boolean {
-  const all = Object.entries(anchors);
-  return (
-    all.length > 0 &&
-    all.every(([role, anchor]) =>
-      ids.some(
-        (id) => anchorNamesBody(anchor as string, id) || (typeof bodies[role] === "string" && sameId(bodies[role], id))
-      )
-    )
-  );
+function isWhollyOn(dimension: Dimension, ids: readonly string[]): boolean {
+  const roles = Object.keys(dimension.anchors);
+  return roles.length > 0 && roles.every((role) => anchorIsOn(dimension, role, ids));
 }
 
 /** The dimensions of `annotations.json`, each checked, with their anchors, and the document that holds them. */
@@ -336,12 +336,14 @@ const SIDECARS: Sidecar[] = [
       const kept = dimensions.filter((dimension) => !isOn(dimension, [to]));
       let changed = kept.length !== dimensions.length;
       for (const { anchors, bodies } of kept) {
-        for (const [role, body] of Object.entries(bodies)) {
-          if (!sameId(body as string, from)) continue;
-          bodies[role] = to;
-          changed = true;
-        }
         for (const [role, anchor] of Object.entries(anchors)) {
+          // An anchor with an entry has the entry renamed and keeps its id, which is a name and no more.
+          if (Object.hasOwn(bodies, role)) {
+            if (!sameId(bodies[role] as string, from)) continue;
+            bodies[role] = to;
+            changed = true;
+            continue;
+          }
           const renamed = renamedAnchor(anchor as string, from, to);
           if (renamed === undefined) continue;
           anchors[role] = renamed;

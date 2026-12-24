@@ -1,5 +1,5 @@
-// A dimension on a point that pick_surface_point was given an id for (SecondMouseAU/OCCTMCP#399). The id
-// names no body, so add_dimension writes the body into the dimension's `anchorBodies`, and the dimension
+// A dimension on a point that pick_surface_point was given an id for (SecondMouseAU/OCCTMCP#399). The
+// id names no body, so add_dimension writes the body into the dimension's `anchorBodies`, and the dimension
 // then goes and is renamed with the body. What the cleanup does with the field is held to the shared
 // fixture by the sidecar suites; this suite holds how the field gets there.
 
@@ -157,7 +157,7 @@ struct DimensionAnchorBodyTests {
         #expect(await registry.pointBody(for: "again") == nil)
     }
 
-    @Test("a clear keeps a dimension only when each anchor is on a body of the scene, by its own role")
+    @Test("a clear keeps a dimension only when each anchor is on a body of the scene, by its role")
     func whollyOnByRole() {
         let anchors = ["from": "sel:gamma#vertex[0]", "to": "corner"]
         let named = DimensionAnnotation(
@@ -168,11 +168,60 @@ struct DimensionAnchorBodyTests {
         let stray = DimensionAnnotation(
             id: "d", kind: "linear", anchors: anchors, anchorBodies: ["apex": "beta"])
         #expect(!stray.isWhollyOn(["beta", "gamma"]))
-        #expect(stray.isOn("beta"))
+        #expect(!stray.isOn("beta"))
+        #expect(stray.renamed(from: "beta", to: "delta") == nil)
         #expect(!DimensionAnnotation(id: "d", kind: "linear", anchors: [:]).isWhollyOn(["beta"]))
     }
 
-    @Test("a point named as a selection of another body puts the dimension on both")
+    @Test("add_dimension writes the body for an angular and a radial dimension too")
+    func everyKind() async throws {
+        let fixture = try RemovedBodySidecarTests.scene()
+        defer { fixture.remove() }
+        let registry = await registry()
+        var rim = AnchorSnapshot(center: [5, 0, 0])
+        rim.circleCenter = [0, 0, 0]
+        await registry.recordPointSnapshot(selectionId: "rim", snapshot: rim, bodyId: "alpha")
+
+        let angular = await AnnotationsTools.addDimension(
+            kind: .angular,
+            anchors: ["armA": "sel:gamma#vertex[0]", "apex": "corner", "armB": "pick:beta#1a2b3c4d"],
+            id: "angle", store: fixture.store, registry: registry)
+        #expect(!angular.isError, "\(angular.text)")
+        #expect(try #require(try dimension("angle", in: fixture)).anchorBodies == ["apex": "beta"])
+
+        let radial = await AnnotationsTools.addDimension(
+            kind: .radial, anchors: ["circularEdge": "rim"], id: "radius", store: fixture.store,
+            registry: registry)
+        #expect(!radial.isError, "\(radial.text)")
+        let radius = try #require(try dimension("radius", in: fixture))
+        #expect(radius.anchorBodies == ["circularEdge": "alpha"])
+    }
+
+    @Test("a point picked without an id, on a body renamed since, is on the body as it is called now")
+    func anUnnamedPointOfARenamedBody() async throws {
+        let fixture = try RemovedBodySidecarTests.scene()
+        defer { fixture.remove() }
+        let registry = await registry()
+        let renamed = await SceneTools.renameBody(
+            bodyId: "beta", newBodyId: "delta", store: fixture.store, history: SceneHistory(),
+            zones: ZoneRegistry(), selections: registry)
+        #expect(!renamed.isError, "\(renamed.text)")
+
+        // The point's id still says `beta`, as a selection of a renamed body does.
+        let late = try await add(
+            "late", from: "sel:gamma#vertex[0]", to: "pick:beta#1a2b3c4d", in: fixture,
+            registry: registry)
+
+        #expect(late.anchorBodies == ["to": "delta"])
+        #expect(late.isOn("delta") && !late.isOn("beta"))
+        // So a body that takes the old id later has nothing to do with it.
+        #expect(late.renamed(from: "beta", to: "epsilon") == nil)
+        let again = try #require(late.renamed(from: "delta", to: "epsilon"))
+        #expect(again.anchors == late.anchors)
+        #expect(again.anchorBodies == ["to": "epsilon"])
+    }
+
+    @Test("a point named as a selection of another body is on the body it was picked on")
     func aNameThatReadsAsAnotherBody() async throws {
         let fixture = try RemovedBodySidecarTests.scene()
         defer { fixture.remove() }
@@ -186,7 +235,7 @@ struct DimensionAnchorBodyTests {
             registry: registry)
 
         #expect(both.anchorBodies == ["to": "beta"])
-        #expect(both.isOn("alpha") && both.isOn("beta") && both.isOn("gamma"))
-        #expect(!both.isOn("delta"))
+        #expect(!both.isOn("alpha") && both.isOn("beta") && both.isOn("gamma"))
+        #expect(both.renamed(from: "alpha", to: "delta") == nil)
     }
 }

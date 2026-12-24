@@ -154,7 +154,7 @@ in the sidecars of the output directory, by one rule
 |------|-------|---------------|
 | `provenance.json` | the record kept under the old id is kept under the new one, and the `sourceBodyId` of every record made from the body says the new id | the other records |
 | `zones.json` | every zone of the body takes the new `bodyId`, and the new `zoneId` where it is the id a segmentation mints, `zone:<bodyId>#<index>` (`list_zones` for the new id finds them, and `zone_continuity_sweep` takes `zone:<newBodyId>#<index>`); a `zoneId` of another shape is kept | the zones of other bodies |
-| `annotations.json` | the id in every anchor on the body: `sel:<old>#face[0]` becomes `sel:<new>#face[0]`, `pick:<old>#<tag>` becomes `pick:<new>#<tag>`, and an `anchorBodies` entry that says `<old>` says `<new>` | the other dimensions, every primitive, and a dimension's `id`, `value`, `label` and `anchorPoints` |
+| `annotations.json` | the id in every anchor on the body: `sel:<old>#face[0]` becomes `sel:<new>#face[0]`, and `pick:<old>#<tag>` becomes `pick:<new>#<tag>`; for an anchor with an `anchorBodies` entry, the entry that says `<old>` says `<new>` and the anchor's id is kept | the other dimensions, every primitive, and a dimension's `id`, `value`, `label` and `anchorPoints` |
 
 A record already under the new id belongs to a body that is gone (the rename is refused while the id
 is in use), so it is dropped first: the body has the records it had, or none, and two zones never
