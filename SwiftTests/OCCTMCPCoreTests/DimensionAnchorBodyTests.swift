@@ -184,7 +184,9 @@ struct DimensionAnchorBodyTests {
 
         let angular = await AnnotationsTools.addDimension(
             kind: .angular,
-            anchors: ["armA": "sel:gamma#vertex[0]", "apex": "corner", "armB": "pick:beta#1a2b3c4d"],
+            anchors: [
+                "armA": "sel:gamma#vertex[0]", "apex": "corner", "armB": "pick:beta#1a2b3c4d",
+            ],
             id: "angle", store: fixture.store, registry: registry)
         #expect(!angular.isError, "\(angular.text)")
         #expect(try #require(try dimension("angle", in: fixture)).anchorBodies == ["apex": "beta"])
@@ -197,7 +199,7 @@ struct DimensionAnchorBodyTests {
         #expect(radius.anchorBodies == ["circularEdge": "alpha"])
     }
 
-    @Test("a point picked without an id, on a body renamed since, is on the body as it is called now")
+    @Test("a point picked without an id, on a body renamed since, is on the body as it is now")
     func anUnnamedPointOfARenamedBody() async throws {
         let fixture = try RemovedBodySidecarTests.scene()
         defer { fixture.remove() }
