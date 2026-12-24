@@ -157,6 +157,21 @@ struct DimensionAnchorBodyTests {
         #expect(await registry.pointBody(for: "again") == nil)
     }
 
+    @Test("a clear keeps a dimension only when each anchor is on a body of the scene, by its own role")
+    func whollyOnByRole() {
+        let anchors = ["from": "sel:gamma#vertex[0]", "to": "corner"]
+        let named = DimensionAnnotation(
+            id: "d", kind: "linear", anchors: anchors, anchorBodies: ["to": "beta"])
+        #expect(named.isWhollyOn(["beta", "gamma"]))
+        #expect(!named.isWhollyOn(["gamma"]))
+        // An entry for a role the dimension has no anchor for says nothing of `corner`.
+        let stray = DimensionAnnotation(
+            id: "d", kind: "linear", anchors: anchors, anchorBodies: ["apex": "beta"])
+        #expect(!stray.isWhollyOn(["beta", "gamma"]))
+        #expect(stray.isOn("beta"))
+        #expect(!DimensionAnnotation(id: "d", kind: "linear", anchors: [:]).isWhollyOn(["beta"]))
+    }
+
     @Test("a point named as a selection of another body puts the dimension on both")
     func aNameThatReadsAsAnotherBody() async throws {
         let fixture = try RemovedBodySidecarTests.scene()
