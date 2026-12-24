@@ -15,7 +15,10 @@
 //   "dimensions": [
 //     { "id": "dim_overall", "kind": "linear",
 //       "anchors": { "from": "sel:cyl#vertex[0]", "to": "sel:cyl#vertex[1]" },
-//       "value": 50.2, "label": null }
+//       "value": 50.2, "label": null },
+//     { "id": "dim_corner", "kind": "linear",
+//       "anchors": { "from": "sel:cyl#vertex[0]", "to": "corner" },
+//       "anchorBodies": { "to": "cyl" }, "value": 12.5 }
 //   ],
 //   "primitives": [
 //     { "id": "wp_sketch", "kind": "workPlane",
@@ -49,13 +52,19 @@ public struct DimensionAnnotation: Codable, Sendable {
     public var value: Double?  // computed at write-time
     public var label: String?
     public var anchorPoints: [[Double]]?  // resolved at write-time
+    /// role → the body an anchor is on, for an anchor whose id does not name it.
+    ///
+    /// That is a point `pick_surface_point` was given an id for (SecondMouseAU/OCCTMCP#399). Absent
+    /// when every anchor names its body, and in a file written before the field was there.
+    public var anchorBodies: [String: String]?
     public init(
         id: String,
         kind: String,
         anchors: [String: String],
         value: Double? = nil,
         label: String? = nil,
-        anchorPoints: [[Double]]? = nil
+        anchorPoints: [[Double]]? = nil,
+        anchorBodies: [String: String]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -63,6 +72,35 @@ public struct DimensionAnnotation: Codable, Sendable {
         self.value = value
         self.label = label
         self.anchorPoints = anchorPoints
+        self.anchorBodies = anchorBodies
+    }
+
+    /// Whether an anchor of the dimension is on the body `bodyId`, by its id or by `anchorBodies`.
+    func isOn(_ bodyId: String) -> Bool {
+        anchors.values.contains { SceneSidecars.anchor($0, names: bodyId) }
+            || anchorBodies?.values.contains(bodyId) == true
+    }
+
+    /// Whether the dimension has an anchor and each one is on a body of `bodyIds`.
+    func isWhollyOn(_ bodyIds: [String]) -> Bool {
+        !anchors.isEmpty
+            && anchors.allSatisfy { role, anchor in
+                bodyIds.contains {
+                    SceneSidecars.anchor(anchor, names: $0) || anchorBodies?[role] == $0
+                }
+            }
+    }
+
+    /// The dimension with the body `bodyId` called `newBodyId`, or nil when it is not on that body.
+    func renamed(from bodyId: String, to newBodyId: String) -> DimensionAnnotation? {
+        let anchors = self.anchors.mapValues {
+            SceneSidecars.anchor($0, renamedFrom: bodyId, to: newBodyId) ?? $0
+        }
+        let bodies = anchorBodies?.mapValues { $0 == bodyId ? newBodyId : $0 }
+        guard anchors != self.anchors || bodies != anchorBodies else { return nil }
+        return DimensionAnnotation(
+            id: id, kind: kind, anchors: anchors, value: value, label: label,
+            anchorPoints: anchorPoints, anchorBodies: bodies)
     }
 }
 

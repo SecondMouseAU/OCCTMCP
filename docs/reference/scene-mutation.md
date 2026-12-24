@@ -46,7 +46,7 @@ servers then drop what the body leaves in the sidecars of the output directory
 |------|---------|------|
 | `provenance.json` | the record kept under the body's id | the record of a body that was made from it, which is that body's |
 | `zones.json` | every zone of the body | the zones of other bodies |
-| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...` | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it. A dimension anchored on a point that `pick_surface_point` was given an explicit `id` for stays too: that id names no body, and the server does not record which body the point was picked on (see [`add_dimension`](annotations.md#add_dimension) for why, and what a fix would cost) |
+| `annotations.json` | every dimension with an anchor on the body: `sel:<bodyId>#...` or `pick:<bodyId>#...`, or a point with an id of its own that the dimension's `anchorBodies` puts on the body (see [`add_dimension`](annotations.md#add_dimension)) | the other dimensions, and every primitive: a primitive belongs to no body, and [`remove_scene_annotation`](annotations.md#remove_scene_annotation) removes it. |
 
 Each file is changed under its own lock (`provenance.lock`, `zones.lock`, `annotations.lock`, shared
 with the Swift server), a file that is not there is not made, and a file is written only when a
@@ -154,7 +154,7 @@ in the sidecars of the output directory, by one rule
 |------|-------|---------------|
 | `provenance.json` | the record kept under the old id is kept under the new one, and the `sourceBodyId` of every record made from the body says the new id | the other records |
 | `zones.json` | every zone of the body takes the new `bodyId`, and the new `zoneId` where it is the id a segmentation mints, `zone:<bodyId>#<index>` (`list_zones` for the new id finds them, and `zone_continuity_sweep` takes `zone:<newBodyId>#<index>`); a `zoneId` of another shape is kept | the zones of other bodies |
-| `annotations.json` | the id in every anchor on the body: `sel:<old>#face[0]` becomes `sel:<new>#face[0]`, and `pick:<old>#<tag>` becomes `pick:<new>#<tag>` | the other dimensions, every primitive, and a dimension's `id`, `value`, `label` and `anchorPoints` |
+| `annotations.json` | the id in every anchor on the body: `sel:<old>#face[0]` becomes `sel:<new>#face[0]`, `pick:<old>#<tag>` becomes `pick:<new>#<tag>`, and an `anchorBodies` entry that says `<old>` says `<new>` | the other dimensions, every primitive, and a dimension's `id`, `value`, `label` and `anchorPoints` |
 
 A record already under the new id belongs to a body that is gone (the rename is refused while the id
 is in use), so it is dropped first: the body has the records it had, or none, and two zones never

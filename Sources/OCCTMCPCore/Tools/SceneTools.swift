@@ -140,7 +140,8 @@ public enum SceneTools {
         newBodyId: String,
         store: ManifestStore = ManifestStore(),
         history: SceneHistory = .shared,
-        zones: ZoneRegistry = .shared
+        zones: ZoneRegistry = .shared,
+        selections: SelectionRegistry = .shared
     ) async -> ToolText {
         if let refusal = IDArguments.refusal(
             newBodyId, tool: "rename_body", argument: "newBodyId",
@@ -193,6 +194,9 @@ public enum SceneTools {
         // only keeps the GRAPH itself (and any future mutation chained
         // off it) alive under the new id.
         await HistoryRegistry.shared.rename(bodyId: bodyId, to: newBodyId)
+        // A point picked on the body is on the renamed body, so a dimension added on it from now on
+        // names the new id (SecondMouseAU/OCCTMCP#399).
+        await selections.renamePointBody(from: bodyId, to: newBodyId)
         // What the sidecars hold under the old id moves to the new one. Best effort by design, as in
         // remove_body: the manifest write above is what renamed the body (#236, #400).
         let outputDir = (store.path as NSString).deletingLastPathComponent

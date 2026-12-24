@@ -43,13 +43,25 @@ Compute a linear, angular, or radial dimension from `selectionId` anchors and pe
 
 **Returns** — Confirmation with the assigned `id` and the persisted dimension record, or an error if an anchor `selectionId` cannot be resolved.
 
-**Notes**: A dimension belongs to the bodies its anchors name (`sel:<bodyId>#...`, or a point picked on a body, `pick:<bodyId>#...`), and follows them:
+**Notes**: A dimension belongs to the bodies its anchors name (`sel:<bodyId>#...`, or a point picked on a body, `pick:<bodyId>#...`) and to the bodies its `anchorBodies` names, and follows them:
 
 - [`remove_body`](scene-mutation.md#remove_body) drops every dimension with an anchor on the body, and [`clear_scene`](scene-mutation.md#clear_scene) drops all of them ([#393](https://github.com/SecondMouseAU/OCCTMCP/issues/393), [#395](https://github.com/SecondMouseAU/OCCTMCP/issues/395)). So do [`boolean_op`](construction.md#boolean_op) with `removeInputs` (for an input whose id the result does not take) and the promotion of an [`execute_script`](core.md#execute_script) run (for a body the new scene lacks) ([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399)).
 - [`rename_body`](scene-mutation.md#rename_body) writes the new id into every such anchor, so `sel:<old>#face[0]` becomes `sel:<new>#face[0]` ([#400](https://github.com/SecondMouseAU/OCCTMCP/issues/400)).
 - Scene primitives belong to no body and stay in all of them.
 
-**One limit**: a dimension anchored on a point that [`pick_surface_point`](mesh-visualization.md#pick_surface_point) was given an explicit `id` for is not tied to its body. The anchor is that id (`p1`), which names no body. The server keeps only the point's coordinates under that id (the body is in `pick_surface_point`'s reply and nowhere else), and `annotations.json` does not say which body an anchor is on, so none of the above finds the dimension: it stays when its body is removed or renamed. A point picked without an `id` is `pick:<bodyId>#<tag>` and is handled. The sidecar is shared by both servers and by other programs, so its schema is not changed for this. A fix would have `pick_surface_point` keep the body in the point's snapshot in the selection registry, and `add_dimension` store the body of each anchor it resolves in the dimension (a new optional field, such as `anchorBodies`, a role-to-body map); it would touch every reader of the file (the Swift `AnnotationsSidecar` type, `render_preview`'s overlay, `list_annotations`, `remove_scene_annotation`, the Node server's `src/scene-sidecars.ts` and the shared fixture, and any other program that reads or rewrites `annotations.json`: one that decodes into a fixed type and writes the file back would drop the new field, so the body would be lost on its next write); and dimensions already in a file would still have no body.
+**A point with an id of its own**: [`pick_surface_point`](mesh-visualization.md#pick_surface_point) can be given an `id` for the point (`p1`), and such an id names no body. The server remembers which body the point was picked on, and `add_dimension` writes it into the dimension as `anchorBodies`, a map from the anchor's role to the body's id ([#399](https://github.com/SecondMouseAU/OCCTMCP/issues/399)):
+
+```json
+{ "id": "dim_corner", "kind": "linear",
+  "anchors": { "from": "sel:cyl#vertex[0]", "to": "p1" },
+  "anchorBodies": { "to": "cyl" }, "value": 12.5 }
+```
+
+The dimension is then on that body as well, and everything above holds for it: it goes with the body, and `rename_body` writes the new id into the entry. The field is optional and is written only for such a point; a dimension whose anchors all name their body has none, and the file's `version` stays 1. Three things to know:
+
+- A dimension written before the field existed has no entry, and a named point in it is still on no body.
+- A program that reads `annotations.json` into a fixed type and writes it back drops the field, and the dimension is then on no body again. A Swift server older than this one does that on its next annotation write. The Node server keeps fields it does not know.
+- An id that reads as a selection or point of another body (`pick:other#mine`, given to a point picked on `cyl`) puts the dimension on both bodies.
 
 **Example**
 

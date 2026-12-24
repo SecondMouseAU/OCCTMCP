@@ -727,3 +727,86 @@ describe("which anchor names which body (#393, #395)", () => {
     });
   }
 });
+
+describe("a dimension on a named picked point follows the body its anchorBodies names (#399)", () => {
+  // `café` as one code point, and as `e` with an accent: one id to the Swift server, and to this one.
+  const composed = "caf\u00e9";
+  const decomposed = "cafe\u0301";
+  const setScene = (bodyIds) =>
+    writeFileSync(
+      join(scene, "manifest.json"),
+      JSON.stringify({ version: 1, bodies: bodyIds.map((id) => ({ id, file: `${id}.brep`, format: "brep" })) })
+    );
+  const named = (bodies, anchors = { from: "sel:gamma#vertex[0]", to: "corner" }) => ({
+    id: "dim_named",
+    kind: "linear",
+    anchors,
+    ...(bodies === undefined ? {} : { anchorBodies: bodies }),
+  });
+  const write = (dimension) =>
+    writeFileSync(path("annotations"), JSON.stringify({ version: 1, dimensions: [dimension], primitives: [] }));
+  const dimensions = () => read("annotations").dimensions;
+
+  it("drops it with the body, whatever the spelling of the id", async () => {
+    write(named({ to: decomposed }));
+    assert.equal(await sidecars.dropSidecarRecords([composed]), "");
+    assert.deepEqual(dimensions(), []);
+  });
+
+  it("keeps it when the body named is another", async () => {
+    setScene(["beta", "gamma"]);
+    write(named({ to: "beta" }));
+    assert.equal(await sidecars.dropSidecarRecords(["alpha"]), "");
+    assert.deepEqual(dimensions(), [named({ to: "beta" })]);
+  });
+
+  it("gives it the body's new id, whatever the spelling of the old one", async () => {
+    write(named({ to: decomposed }));
+    assert.equal(await sidecars.renameSidecarRecords(composed, "delta"), "");
+    assert.deepEqual(dimensions(), [named({ to: "delta" })]);
+  });
+
+  it("leaves the entry of another body as it is when a body is renamed", async () => {
+    setScene(["alpha", "delta", "gamma"]);
+    write(named({ to: "gamma" }, { from: "sel:beta#vertex[0]", to: "corner" }));
+    assert.equal(await sidecars.renameSidecarRecords("beta", "delta"), "");
+    assert.deepEqual(dimensions(), [named({ to: "gamma" }, { from: "sel:delta#vertex[0]", to: "corner" })]);
+  });
+
+  it("keeps it through a clear when the scene has its bodies again, whatever the spelling", async () => {
+    setScene(["gamma", composed]);
+    write(named({ to: decomposed }));
+    assert.equal(await sidecars.dropSidecarRecords(undefined), "");
+    assert.deepEqual(dimensions(), [named({ to: decomposed })]);
+  });
+
+  it("drops it in a clear when the body its entry names is not in the scene", async () => {
+    setScene(["gamma"]);
+    write(named({ to: "beta" }));
+    assert.equal(await sidecars.dropSidecarRecords(undefined), "");
+    assert.deepEqual(dimensions(), []);
+  });
+
+  it("drops it in a clear when an entry is for a role the dimension has no anchor for", async () => {
+    // `corner` is on no body the file says, so the dimension is not wholly on bodies of the scene.
+    setScene(["gamma", "beta"]);
+    write(named({ apex: "beta" }));
+    assert.equal(await sidecars.dropSidecarRecords(undefined), "");
+    assert.deepEqual(dimensions(), []);
+  });
+
+  it("still drops by an entry for a role the dimension has no anchor for", async () => {
+    setScene(["alpha", "gamma"]);
+    write(named({ apex: "beta" }));
+    assert.equal(await sidecars.dropSidecarRecords(["beta"]), "");
+    assert.deepEqual(dimensions(), []);
+  });
+
+  it("takes a null anchorBodies as none, and leaves the file as it is", async () => {
+    setScene(["alpha", "gamma"]);
+    write(named(null));
+    const before = bytes("annotations");
+    assert.equal(await sidecars.dropSidecarRecords(["beta"]), "");
+    assert.deepEqual(bytes("annotations"), before);
+  });
+});

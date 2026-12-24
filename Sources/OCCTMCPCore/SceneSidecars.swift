@@ -9,7 +9,8 @@
 //   delete the file. A rename moves the record to the new id.
 // - `zones.json`: every zone of the body. `clear_scene` and a promotion empty the list. A rename
 //   gives the zones the new `bodyId` and, where it is the id a segmentation mints, the new `zoneId`.
-// - `annotations.json`: every dimension with an anchor on the body, `sel:<id>#...` or `pick:<id>#...`.
+// - `annotations.json`: every dimension with an anchor on the body, `sel:<id>#...` or `pick:<id>#...`,
+//   or a point of another id that the dimension's `anchorBodies` puts on the body.
 //   `clear_scene` and a promotion drop every dimension. A rename writes the new id into those
 //   anchors. Primitives belong to no body and stay: they are removed with `remove_scene_annotation`.
 //
@@ -88,17 +89,10 @@ enum SceneSidecars {
                     let held = held()
                     let gone = bodyIds?.filter { !held.contains($0) }
                     sidecar.dimensions.removeAll { dimension in
-                        let anchors = dimension.anchors.values
-                        guard let gone else {
-                            // Every dimension goes but one that is wholly on bodies the scene has.
-                            return anchors.isEmpty
-                                || !anchors.allSatisfy { anchor in
-                                    held.contains { Self.anchor(anchor, names: $0) }
-                                }
-                        }
-                        return anchors.contains { anchor in
-                            gone.contains { Self.anchor(anchor, names: $0) }
-                        }
+                        // With no list, every dimension goes but one that is wholly on bodies the
+                        // scene has.
+                        guard let gone else { return !dimension.isWhollyOn(held) }
+                        return gone.contains { dimension.isOn($0) }
                     }
                 }
             } catch {
@@ -150,18 +144,9 @@ enum SceneSidecars {
             do {
                 try annotations.update { sidecar in
                     guard stillRenamed() else { return }
-                    sidecar.dimensions.removeAll { dimension in
-                        dimension.anchors.values.contains { Self.anchor($0, names: newBodyId) }
-                    }
-                    sidecar.dimensions = sidecar.dimensions.map { dimension in
-                        let anchors = dimension.anchors.mapValues {
-                            Self.anchor($0, renamedFrom: bodyId, to: newBodyId) ?? $0
-                        }
-                        guard anchors != dimension.anchors else { return dimension }
-                        return DimensionAnnotation(
-                            id: dimension.id, kind: dimension.kind, anchors: anchors,
-                            value: dimension.value, label: dimension.label,
-                            anchorPoints: dimension.anchorPoints)
+                    sidecar.dimensions.removeAll { $0.isOn(newBodyId) }
+                    sidecar.dimensions = sidecar.dimensions.map {
+                        $0.renamed(from: bodyId, to: newBodyId) ?? $0
                     }
                 }
             } catch {

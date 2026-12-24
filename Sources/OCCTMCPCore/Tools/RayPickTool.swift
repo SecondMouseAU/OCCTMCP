@@ -111,7 +111,8 @@ public enum RayPickTool {
         let pickId = id ?? "pick:\(hit.bodyID)#\(UUID().uuidString.prefix(8))"
         await registry.recordPointSnapshot(
             selectionId: pickId,
-            snapshot: AnchorSnapshot(center: [Double(p.x), Double(p.y), Double(p.z)])
+            snapshot: AnchorSnapshot(center: [Double(p.x), Double(p.y), Double(p.z)]),
+            bodyId: hit.bodyID
         )
 
         return IntrospectionTools.encode(
